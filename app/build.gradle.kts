@@ -7,7 +7,12 @@ plugins {
 
 android {
   namespace = "com.yahtzeedice.app"
-  compileSdk = 37
+  compileSdk {
+    version =
+      release(37) {
+        minorApiLevel = 1
+      }
+  }
 
   defaultConfig {
     applicationId = "com.yahtzeedice.app"

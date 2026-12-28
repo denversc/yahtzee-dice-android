@@ -175,15 +175,12 @@ fun DieView(
       border = BorderStroke(borderWidth, borderColor),
       shadowElevation = elevation,
       modifier =
-        Modifier
-          .fillMaxWidth()
-          .aspectRatio(1f)
-          .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            rotationZ = rotation.value
-            translationY = hopOffset.value
-          },
+        Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+          rotationZ = rotation.value
+          translationY = hopOffset.value
+        },
     ) {
       Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(8.dp)) {
         if (isRolled) {

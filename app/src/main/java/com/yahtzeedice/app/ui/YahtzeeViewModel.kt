@@ -100,12 +100,15 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
       return
     }
     val names =
-      current.game.players.map { it.name }.ifEmpty { current.setupPlayerNames.ifEmpty { listOf("Player 1") } }
+      current.game.players
+        .map { it.name }
+        .ifEmpty { current.setupPlayerNames.ifEmpty { listOf("Player 1") } }
     _uiState.update {
       it.copy(
         setupPlayerNames = names,
         game = it.game.copy(phase = GamePhase.SETUP),
-        canCancelSetup = current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
+        canCancelSetup =
+          current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
         showNewGameConfirm = false,
       )
     }

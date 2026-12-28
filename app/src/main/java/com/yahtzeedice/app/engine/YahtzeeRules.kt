@@ -39,7 +39,7 @@ object YahtzeeRules {
       YahtzeeCategory.THREES,
       YahtzeeCategory.FOURS,
       YahtzeeCategory.FIVES,
-      YahtzeeCategory.SIXES, -> {
+      YahtzeeCategory.SIXES -> {
         val face = requireNotNull(category.faceValue)
         dice.count { it == face } * face
       }
@@ -49,8 +49,10 @@ object YahtzeeRules {
         val sortedCounts = counts.values.sorted()
         if (sortedCounts == listOf(2, 3)) FULL_HOUSE_POINTS else 0
       }
-      YahtzeeCategory.SMALL_STRAIGHT -> if (hasStraightOfLength(dice, 4)) SMALL_STRAIGHT_POINTS else 0
-      YahtzeeCategory.LARGE_STRAIGHT -> if (hasStraightOfLength(dice, 5)) LARGE_STRAIGHT_POINTS else 0
+      YahtzeeCategory.SMALL_STRAIGHT ->
+        if (hasStraightOfLength(dice, 4)) SMALL_STRAIGHT_POINTS else 0
+      YahtzeeCategory.LARGE_STRAIGHT ->
+        if (hasStraightOfLength(dice, 5)) LARGE_STRAIGHT_POINTS else 0
       YahtzeeCategory.YAHTZEE -> if (counts.size == 1) YAHTZEE_POINTS else 0
       YahtzeeCategory.CHANCE -> sum
     }
@@ -62,8 +64,8 @@ object YahtzeeRules {
    *
    * Applies official Joker rules when [isBonusYahtzee] is true:
    * 1. If the matching upper-section box is open, it MUST be used.
-   * 2. Otherwise, if any lower-section box is open, it may be used (Full House = 25,
-   *    Sm. Straight = 30, Lg. Straight = 40, 3/4 of a Kind & Chance = sum of all 5 dice).
+   * 2. Otherwise, if any lower-section box is open, it may be used (Full House = 25, Sm. Straight =
+   *    30, Lg. Straight = 40, 3/4 of a Kind & Chance = sum of all 5 dice).
    * 3. Otherwise, any remaining open upper-section box must be used and scores 0.
    */
   fun eligibleScores(dice: List<Int>, scorecard: PlayerScorecard): Map<YahtzeeCategory, Int> {
@@ -97,7 +99,7 @@ object YahtzeeRules {
       YahtzeeCategory.LARGE_STRAIGHT -> LARGE_STRAIGHT_POINTS
       YahtzeeCategory.THREE_OF_A_KIND,
       YahtzeeCategory.FOUR_OF_A_KIND,
-      YahtzeeCategory.CHANCE, -> sum
+      YahtzeeCategory.CHANCE -> sum
       else -> standardScore(dice, category)
     }
   }
@@ -120,11 +122,10 @@ object YahtzeeRules {
   fun startNewGame(playerNames: List<String>): YahtzeeGameState {
     val clamped = playerNames.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
-    val players =
-      clamped.mapIndexed { index, raw ->
-        val trimmed = raw.trim()
-        PlayerScorecard(name = trimmed.ifEmpty { "Player ${index + 1}" })
-      }
+    val players = clamped.mapIndexed { index, raw ->
+      val trimmed = raw.trim()
+      PlayerScorecard(name = trimmed.ifEmpty { "Player ${index + 1}" })
+    }
     return YahtzeeGameState(
       phase = GamePhase.PLAYING,
       players = players,
@@ -159,8 +160,7 @@ object YahtzeeRules {
     val player = state.currentPlayer
     val message =
       when {
-        player != null && isBonusYahtzee(newDice, player) ->
-          "Bonus Yahtzee! +100 & Joker rule"
+        player != null && isBonusYahtzee(newDice, player) -> "Bonus Yahtzee! +100 & Joker rule"
         isYahtzee(newDice) && player != null && YahtzeeCategory.YAHTZEE !in player.scores ->
           "Yahtzee!"
         isYahtzee(newDice) -> "Five of a kind!"

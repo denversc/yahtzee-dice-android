@@ -80,8 +80,7 @@ class YahtzeeRulesTest {
     val dice = listOf(4, 4, 4, 4, 4)
 
     YahtzeeRules.isBonusYahtzee(dice, card) shouldBe true
-    YahtzeeRules.eligibleScores(dice, card) shouldContainExactly
-      mapOf(YahtzeeCategory.FOURS to 20)
+    YahtzeeRules.eligibleScores(dice, card) shouldContainExactly mapOf(YahtzeeCategory.FOURS to 20)
   }
 
   @Test

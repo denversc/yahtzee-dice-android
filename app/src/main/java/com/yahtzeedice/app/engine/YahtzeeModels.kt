@@ -112,7 +112,8 @@ data class YahtzeeGameState(
     }
 
   fun rankings(): List<PlayerRanking> {
-    val sorted = players.mapIndexed { idx, card -> idx to card }.sortedByDescending { it.second.grandTotal }
+    val sorted =
+      players.mapIndexed { idx, card -> idx to card }.sortedByDescending { it.second.grandTotal }
     var currentRank = 1
     return sorted.mapIndexed { pos, (playerIndex, card) ->
       if (pos > 0 && card.grandTotal < sorted[pos - 1].second.grandTotal) {

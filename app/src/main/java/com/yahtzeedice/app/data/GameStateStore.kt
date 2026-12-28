@@ -26,8 +26,11 @@ class GameStateStore(private val context: Context) {
   suspend fun load(): PersistedData {
     val prefs = context.yahtzeeDataStore.data.first()
     val namesJson = prefs[lastPlayerNamesKey]
-    val lastNames =
-      runCatching { decodeStringList(namesJson) }.getOrDefault(emptyList()).ifEmpty {
+    val lastNames = runCatching {
+      decodeStringList(namesJson)
+    }
+      .getOrDefault(emptyList())
+      .ifEmpty {
         listOf("Player 1")
       }
     val stateJson = prefs[stateKey] ?: return PersistedData(YahtzeeGameState(), lastNames)
@@ -79,7 +82,10 @@ class GameStateStore(private val context: Context) {
 
   private fun decodeState(raw: String): YahtzeeGameState {
     val obj = JSONObject(raw)
-    val phase = runCatching { GamePhase.valueOf(obj.getString("phase")) }.getOrDefault(GamePhase.SETUP)
+    val phase = runCatching {
+      GamePhase.valueOf(obj.getString("phase"))
+    }
+      .getOrDefault(GamePhase.SETUP)
     val players = decodePlayers(obj.optJSONArray("players") ?: JSONArray())
     if (phase != GamePhase.SETUP && players.isEmpty()) {
       return YahtzeeGameState(phase = GamePhase.SETUP)
@@ -101,7 +107,8 @@ class GameStateStore(private val context: Context) {
     val undoArray = obj.optJSONArray("undoHistory") ?: JSONArray()
     val undoHistory = List(undoArray.length()) { decodeSnapshot(undoArray.getJSONObject(it)) }
     val currentIndex =
-      if (players.isEmpty()) 0 else obj.optInt("currentPlayerIndex", 0).coerceIn(0, players.lastIndex)
+      if (players.isEmpty()) 0
+      else obj.optInt("currentPlayerIndex", 0).coerceIn(0, players.lastIndex)
     return YahtzeeGameState(
       phase = phase,
       players = players,

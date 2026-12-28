@@ -51,8 +51,7 @@ fun SetupScreen(
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier =
-      Modifier
-        .fillMaxSize()
+      Modifier.fillMaxSize()
         .safeDrawingPadding()
         .imePadding()
         .verticalScroll(rememberScrollState())

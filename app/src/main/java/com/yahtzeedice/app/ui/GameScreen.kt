@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,14 +82,12 @@ fun GameScreen(
   onPlayAgain: () -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
-  var showGameOverDialog by remember(game.phase) { mutableStateOf(game.phase == GamePhase.GAME_OVER) }
+  var showGameOverDialog by
+    remember(game.phase) { mutableStateOf(game.phase == GamePhase.GAME_OVER) }
 
   Column(
     modifier =
-      Modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
-        .safeDrawingPadding(),
+      Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
   ) {
     GameTopBar(
       game = game,
@@ -130,7 +127,8 @@ fun GameScreen(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onScoreCategory(category)
       },
-      modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
+      modifier =
+        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
     )
   }
 
@@ -171,7 +169,8 @@ private fun GameTopBar(
   val activeName = game.currentPlayer?.name ?: "Yahtzee"
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
+    modifier =
+      Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
   ) {
     Column(modifier = Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,8 +282,7 @@ private fun DiceTrayCard(
               val used = idx < game.rollCount
               Box(
                 modifier =
-                  Modifier
-                    .size(9.dp)
+                  Modifier.size(9.dp)
                     .clip(CircleShape)
                     .background(
                       if (used) MaterialTheme.colorScheme.primary
@@ -311,7 +309,7 @@ private fun DiceTrayCard(
               when (game.rollCount) {
                 0 -> "Tap Roll Dice below"
                 1,
-                2, -> "Tap dice to hold · Sum ${game.diceSum}"
+                2 -> "Tap dice to hold · Sum ${game.diceSum}"
                 else -> "Final roll · Sum ${game.diceSum}"
               },
             style = MaterialTheme.typography.bodySmall,
@@ -336,7 +334,7 @@ private fun DiceTrayCard(
               when (game.rollCount) {
                 0 -> "Roll Dice"
                 1,
-                2, -> "Roll Again"
+                2 -> "Roll Again"
                 else -> "Score"
               },
             fontWeight = FontWeight.SemiBold,
@@ -412,8 +410,7 @@ private fun ScorecardSection(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
       val playerCount = game.players.size.coerceAtLeast(1)
       val availableForPlayers = (maxWidth - CategoryColumnWidth).coerceAtLeast(MinPlayerColumnWidth)
-      val columnWidth: Dp =
-        maxOf(MinPlayerColumnWidth, availableForPlayers / playerCount)
+      val columnWidth: Dp = maxOf(MinPlayerColumnWidth, availableForPlayers / playerCount)
 
       LaunchedEffect(game.currentPlayerIndex, columnWidth) {
         if (game.phase == GamePhase.PLAYING && game.players.size > 1) {
@@ -434,9 +431,7 @@ private fun ScorecardSection(
         // Sticky player header row
         Row(
           modifier =
-            Modifier
-              .fillMaxWidth()
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
           Box(
             contentAlignment = Alignment.CenterStart,
@@ -495,7 +490,12 @@ private fun ScorecardSection(
             ThinRowDivider()
             SummaryLabelCell(label = "Lower Total", height = 34.dp, emphasize = true)
             HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            SummaryLabelCell(label = "GRAND TOTAL", height = 42.dp, emphasize = true, isGrand = true)
+            SummaryLabelCell(
+              label = "GRAND TOTAL",
+              height = 42.dp,
+              emphasize = true,
+              isGrand = true,
+            )
           }
 
           // Horizontally scrollable player columns (shared scroll state with header)
@@ -505,8 +505,7 @@ private fun ScorecardSection(
                 game.phase == GamePhase.PLAYING && playerIndex == game.currentPlayerIndex
               Column(
                 modifier =
-                  Modifier
-                    .width(columnWidth)
+                  Modifier.width(columnWidth)
                     .background(
                       if (isActive) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
@@ -566,8 +565,7 @@ private fun ScorecardSection(
                   ThinRowDivider()
                 }
                 SummaryValueCell(
-                  text =
-                    if (card.yahtzeeBonusCount > 0) "+${card.yahtzeeBonusPoints}" else "—",
+                  text = if (card.yahtzeeBonusCount > 0) "+${card.yahtzeeBonusPoints}" else "—",
                   height = 31.dp,
                   accent = card.yahtzeeBonusCount > 0,
                   muted = card.yahtzeeBonusCount == 0,
@@ -607,8 +605,7 @@ private fun PlayerHeaderCell(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
     modifier =
-      Modifier
-        .width(width)
+      Modifier.width(width)
         .height(46.dp)
         .background(
           if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
@@ -623,10 +620,7 @@ private fun PlayerHeaderCell(
       if (isActive) {
         Box(
           modifier =
-            Modifier
-              .size(6.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.primary),
+            Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
         )
         Spacer(modifier = Modifier.width(4.dp))
       }
@@ -679,8 +673,7 @@ private fun SummaryLabelCell(
   Box(
     contentAlignment = Alignment.CenterStart,
     modifier =
-      Modifier
-        .fillMaxWidth()
+      Modifier.fillMaxWidth()
         .height(height)
         .background(
           when {
@@ -694,8 +687,7 @@ private fun SummaryLabelCell(
     Text(
       text = label,
       style =
-        if (isGrand) MaterialTheme.typography.labelMedium
-        else MaterialTheme.typography.bodySmall,
+        if (isGrand) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
       fontWeight = if (emphasize || isGrand) FontWeight.Bold else FontWeight.Medium,
       maxLines = 1,
       color =
@@ -718,16 +710,14 @@ private fun ScoreCell(
     when {
       isSelectable && preview != null && preview > 0 ->
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-      isSelectable ->
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f)
+      isSelectable -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f)
       else -> Color.Transparent
     }
 
   Box(
     contentAlignment = Alignment.Center,
     modifier =
-      Modifier
-        .fillMaxWidth()
+      Modifier.fillMaxWidth()
         .height(height)
         .background(bgColor)
         .clickable(enabled = isSelectable, onClick = onClick),
@@ -779,8 +769,7 @@ private fun SummaryValueCell(
   Box(
     contentAlignment = Alignment.Center,
     modifier =
-      Modifier
-        .fillMaxWidth()
+      Modifier.fillMaxWidth()
         .height(height)
         .background(
           when {
@@ -837,8 +826,7 @@ private fun GameOverDialog(
     title = {
       Text(
         text =
-          if (rankings.size == 1) "Final Score"
-          else "${rankings.first().scorecard.name} Wins!",
+          if (rankings.size == 1) "Final Score" else "${rankings.first().scorecard.name} Wins!",
         textAlign = TextAlign.Center,
       )
     },

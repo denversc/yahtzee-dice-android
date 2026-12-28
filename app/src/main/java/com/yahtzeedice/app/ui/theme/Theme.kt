@@ -64,7 +64,8 @@ fun YahtzeeTheme(
   val context = LocalContext.current
   val colorScheme =
     when {
-      dynamicColor -> if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+      dynamicColor ->
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
       darkTheme -> EmeraldDarkColors
       else -> EmeraldLightColors
     }

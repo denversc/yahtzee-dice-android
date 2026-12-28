@@ -57,7 +57,7 @@ private fun YahtzeeApp(viewModel: YahtzeeViewModel = viewModel()) {
         onCancel = viewModel::cancelSetup,
       )
     GamePhase.PLAYING,
-    GamePhase.GAME_OVER, ->
+    GamePhase.GAME_OVER ->
       GameScreen(
         game = uiState.game,
         showNewGameConfirm = uiState.showNewGameConfirm,
