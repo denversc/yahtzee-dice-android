@@ -91,18 +91,7 @@ import com.yahtzeedice.app.ui.dice.DiePose
 import com.yahtzeedice.app.ui.dice.DieRollTrajectory
 import com.yahtzeedice.app.ui.dice.Quat
 import com.yahtzeedice.app.ui.theme.DieFinish
-import com.yahtzeedice.app.ui.theme.FeltTrayDarkBottom
-import com.yahtzeedice.app.ui.theme.FeltTrayDarkRim
-import com.yahtzeedice.app.ui.theme.FeltTrayDarkTop
-import com.yahtzeedice.app.ui.theme.FeltTrayLightBottom
-import com.yahtzeedice.app.ui.theme.FeltTrayLightRim
-import com.yahtzeedice.app.ui.theme.FeltTrayLightTop
-import com.yahtzeedice.app.ui.theme.FeltTrayOnText
-import com.yahtzeedice.app.ui.theme.FeltTraySubtleDot
-import com.yahtzeedice.app.ui.theme.HeldAccentGold
-import com.yahtzeedice.app.ui.theme.IvoryDieSurface
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
-import kotlin.random.Random
 
 private val CategoryColumnWidth = 112.dp
 private val MinPlayerColumnWidth = 78.dp
@@ -290,13 +279,21 @@ private fun DiceTrayCard(
 ) {
   val density = LocalDensity.current
   val isDark = LocalIsDarkTheme.current
-  val topColor = if (isDark) FeltTrayDarkTop else FeltTrayLightTop
-  val bottomColor = if (isDark) FeltTrayDarkBottom else FeltTrayLightBottom
-  val rimColor = if (isDark) FeltTrayDarkRim else FeltTrayLightRim
-  val grainPoints = remember {
-    val rng = Random(42)
-    List(140) { Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat()) }
-  }
+  val trayTopColor = MaterialTheme.colorScheme.surfaceContainerHighest
+  val trayBottomColor = MaterialTheme.colorScheme.surfaceContainerHigh
+  val trayBorderColor = MaterialTheme.colorScheme.outlineVariant
+  val slotWellFill =
+    if (isDark) {
+      MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f)
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f)
+    }
+  val slotWellBorder =
+    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.5f else 0.75f)
+  val heldRingColor = MaterialTheme.colorScheme.primary
+  val rollDotActiveColor = MaterialTheme.colorScheme.primary
+  val rollDotInactiveColor = MaterialTheme.colorScheme.outlineVariant
+  val rollHeaderColor = MaterialTheme.colorScheme.onSurface
 
   val shaderController = remember { DiceTrayShaderController() }
   val shaderBrush = remember(shaderController) { ShaderBrush(shaderController.shader) }
@@ -405,7 +402,7 @@ private fun DiceTrayCard(
         trayRootOffset = coords.positionInRoot()
       },
   ) {
-    // Layer 1: Recessed emerald felt tray background + BrassRing outlines behind held dice.
+    // Layer 1: Recessed DynamicSurface tray background + SlotWells + Primary held outlines.
     Canvas(modifier = Modifier.matchParentSize()) {
       val cornerPx = 20.dp.toPx()
       val corner = CornerRadius(cornerPx, cornerPx)
@@ -414,19 +411,11 @@ private fun DiceTrayCard(
           addRoundRect(RoundRect(0f, 0f, size.width, size.height, corner))
         }
 
-      // Outer subtle drop shadow for the tray frame.
-      drawRoundRect(
-        color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
-        topLeft = Offset(0f, 2.dp.toPx()),
-        size = Size(size.width, size.height),
-        cornerRadius = corner,
-      )
-
-      // Felt gradient surface.
+      // DynamicSurface tonal gradient (slightly deeper at top to reinforce recessed tray feel).
       drawRoundRect(
         brush =
           Brush.verticalGradient(
-            colors = listOf(topColor, bottomColor),
+            colors = listOf(trayTopColor, trayBottomColor),
             startY = 0f,
             endY = size.height,
           ),
@@ -435,53 +424,60 @@ private fun DiceTrayCard(
       )
 
       clipPath(trayPath) {
-        // Subtle procedural felt fiber grain.
-        grainPoints.forEach { (fx, fy, alphaSeed) ->
-          val isLightSpeck = alphaSeed > 0.5f
-          val speckColor =
-            if (isLightSpeck) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.055f)
-          drawCircle(
-            color = speckColor,
-            radius = 1.dp.toPx() * (0.7f + alphaSeed * 0.9f),
-            center = Offset(fx * size.width, fy * size.height),
-          )
-        }
-
-        // Recessed top inner shadow so the felt looks inset inside a rim.
+        // Subtle top inner shadow reinforcing the recessed tray feel.
         drawRect(
           brush =
             Brush.verticalGradient(
-              colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+              colors =
+                listOf(
+                  Color.Black.copy(alpha = if (isDark) 0.24f else 0.06f),
+                  Color.Transparent,
+                ),
               startY = 0f,
-              endY = 18.dp.toPx(),
+              endY = 14.dp.toPx(),
             ),
-          size = Size(size.width, 18.dp.toPx()),
+          size = Size(size.width, 14.dp.toPx()),
         )
 
-        // Subtle radial center spotlight lifting the dice visually.
-        drawRect(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
-              center = Offset(size.width * 0.5f, size.height * 0.6f),
-              radius = size.width * 0.55f,
-            ),
-          size = size,
-        )
-
-        // BrassRing outlines around held dice slots (drawn on the felt beneath the 3D cubes).
+        // SlotWells: 5 subtle individual recessed bays partitioning the dice row cleanly.
         if (game.rollCount > 0 && slotSizePx > 0f) {
-          val outset = 2.dp.toPx()
+          val wellPad = 3.dp.toPx()
+          val wellCorner = CornerRadius(slotSizePx * 0.22f + wellPad)
+          val wellStroke = 1.dp.toPx()
+          for (i in 0 until YahtzeeRules.DICE_COUNT) {
+            val cx = slotCentersInRoot[i].x - trayRootOffset.x
+            val cy = slotCentersInRoot[i].y - trayRootOffset.y
+            val wellSize = slotSizePx + wellPad * 2f
+            val topLeft = Offset(cx - wellSize * 0.5f, cy - wellSize * 0.5f)
+            drawRoundRect(
+              color = slotWellFill,
+              topLeft = topLeft,
+              size = Size(wellSize, wellSize),
+              cornerRadius = wellCorner,
+            )
+            drawRoundRect(
+              color = slotWellBorder,
+              topLeft = topLeft,
+              size = Size(wellSize, wellSize),
+              cornerRadius = wellCorner,
+              style = Stroke(width = wellStroke),
+            )
+          }
+        }
+
+        // Primary-colored held rings around held dice slots (beneath the 3D cubes).
+        if (game.rollCount > 0 && slotSizePx > 0f) {
+          val ringOutset = 3.dp.toPx()
           val ringStroke = 2.5.dp.toPx()
-          val ringCorner = CornerRadius(slotSizePx * 0.22f + outset)
+          val ringCorner = CornerRadius(slotSizePx * 0.22f + ringOutset)
           for (i in 0 until YahtzeeRules.DICE_COUNT) {
             val hp = heldProgress[i]
             if (hp > 0.01f) {
               val cx = slotCentersInRoot[i].x - trayRootOffset.x
               val cy = slotCentersInRoot[i].y - trayRootOffset.y + heldShiftPx * hp
-              val ringSize = slotSizePx * (1f - 0.06f * hp) + outset * 2f
+              val ringSize = slotSizePx * (0.98f - 0.05f * hp) + ringOutset * 2f
               drawRoundRect(
-                color = HeldAccentGold.copy(alpha = hp),
+                color = heldRingColor.copy(alpha = hp),
                 topLeft = Offset(cx - ringSize * 0.5f, cy - ringSize * 0.5f),
                 size = Size(ringSize, ringSize),
                 cornerRadius = ringCorner,
@@ -492,12 +488,12 @@ private fun DiceTrayCard(
         }
       }
 
-      // Outer rim border stroke.
+      // Hairline outer tray border.
       drawRoundRect(
-        color = rimColor,
+        color = trayBorderColor,
         size = size,
         cornerRadius = corner,
-        style = Stroke(width = 1.5.dp.toPx()),
+        style = Stroke(width = 1.dp.toPx()),
       )
     }
 
@@ -508,7 +504,8 @@ private fun DiceTrayCard(
         val unusedTick = frameTick
         if (unusedTick < 0 || slotSizePx <= 0f) return@Canvas
 
-        val dieHalfPx = slotSizePx * 0.5f
+        // Slightly inset die within each slot bay for extra Spacing between pip clusters.
+        val dieHalfPx = slotSizePx * 0.455f
         shaderController.setDieHalfPx(dieHalfPx)
         shaderController.setCameraZ(9.0f)
         shaderController.setFinish(dieFinish)
@@ -535,7 +532,7 @@ private fun DiceTrayCard(
     // pills.
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -548,7 +545,7 @@ private fun DiceTrayCard(
             modifier =
               Modifier.size(9.dp)
                 .clip(CircleShape)
-                .background(if (used) IvoryDieSurface else FeltTraySubtleDot),
+                .background(if (used) rollDotActiveColor else rollDotInactiveColor),
           )
           if (idx < YahtzeeRules.MAX_ROLLS_PER_TURN - 1) {
             Spacer(modifier = Modifier.width(5.dp))
@@ -565,14 +562,14 @@ private fun DiceTrayCard(
             },
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.SemiBold,
-          color = FeltTrayOnText,
+          color = rollHeaderColor,
         )
       }
 
       Spacer(modifier = Modifier.height(14.dp))
 
       Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
         game.dice.forEachIndexed { index, value ->

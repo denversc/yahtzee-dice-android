@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -37,27 +36,27 @@ import com.yahtzeedice.app.ui.dice.DiceTrayShaderController
 import com.yahtzeedice.app.ui.dice.DiePose
 import com.yahtzeedice.app.ui.dice.Quat
 import com.yahtzeedice.app.ui.theme.DieFinish
-import com.yahtzeedice.app.ui.theme.FeltTrayOnText
-import com.yahtzeedice.app.ui.theme.HeldAccentGold
-import com.yahtzeedice.app.ui.theme.HeldAccentOnGold
 import kotlin.math.PI
 
-/** Subtle dashed empty slot rendered on the felt tray before the first roll of a turn. */
+/** Subtle dashed empty slot rendered on the tray before the first roll of a turn. */
 @Composable
 fun UnrolledDieSlot(modifier: Modifier = Modifier) {
+  val fillColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f)
+  val dashColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+  val glyphColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
   Box(contentAlignment = Alignment.Center, modifier = modifier) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val inset = 1.5.dp.toPx()
       val corner = CornerRadius(size.minDimension * 0.22f)
       val slotSize = Size(size.width - inset * 2f, size.height - inset * 2f)
       drawRoundRect(
-        color = Color.Black.copy(alpha = 0.16f),
+        color = fillColor,
         topLeft = Offset(inset, inset),
         size = slotSize,
         cornerRadius = corner,
       )
       drawRoundRect(
-        color = FeltTrayOnText.copy(alpha = 0.28f),
+        color = dashColor,
         topLeft = Offset(inset, inset),
         size = slotSize,
         cornerRadius = corner,
@@ -72,23 +71,23 @@ fun UnrolledDieSlot(modifier: Modifier = Modifier) {
       text = "?",
       style = MaterialTheme.typography.titleLarge,
       fontWeight = FontWeight.Medium,
-      color = FeltTrayOnText.copy(alpha = 0.45f),
+      color = glyphColor,
     )
   }
 }
 
-/** Compact brass HELD badge placed under a held die slot. */
+/** Compact primary-colored HELD badge placed under a held die slot. */
 @Composable
 fun HeldBadge(modifier: Modifier = Modifier) {
   Surface(
     shape = RoundedCornerShape(99.dp),
-    color = HeldAccentGold,
+    color = MaterialTheme.colorScheme.primary,
     modifier = modifier.height(16.dp),
   ) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
       Text(
         text = "HELD",
-        color = HeldAccentOnGold,
+        color = MaterialTheme.colorScheme.onPrimary,
         fontSize = 9.sp,
         lineHeight = 11.sp,
         fontWeight = FontWeight.Bold,
@@ -117,8 +116,8 @@ fun StaticDicePreviewRow(
 
   // Extra vertical headroom so tilted corners and cast shadows never clip.
   val verticalPad = 14.dp
-  val horizontalPad = 8.dp
-  val spacing = 8.dp
+  val horizontalPad = 6.dp
+  val spacing = 12.dp
 
   Box(
     modifier =
@@ -148,7 +147,7 @@ fun StaticDicePreviewRow(
       val spacingPx = with(density) { spacing.toPx() }
       val count = faces.size.coerceAtMost(5)
       val dieSizePx = ((w - hPadPx * 2f - spacingPx * (count - 1)) / count).coerceAtLeast(1f)
-      val dieHalfPx = dieSizePx * 0.5f
+      val dieHalfPx = dieSizePx * 0.47f
       val centerY = h * 0.5f
 
       controller.setDieHalfPx(dieHalfPx)
@@ -158,7 +157,7 @@ fun StaticDicePreviewRow(
       for (i in 0..4) {
         if (i < count) {
           val yawRad = tiltsDeg.getOrElse(i) { 0f } * (PI.toFloat() / 180f)
-          val slotX = hPadPx + i * (dieSizePx + spacingPx) + dieHalfPx
+          val slotX = hPadPx + i * (dieSizePx + spacingPx) + dieSizePx * 0.5f
           controller.updateDie(
             index = i,
             slotX = slotX,
