@@ -37,13 +37,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.theme.DieFinish
 
 @Composable
 fun SetupScreen(
   playerNames: List<String>,
   canCancel: Boolean,
-  dieFinish: DieFinish,
   onNameChange: (Int, String) -> Unit,
   onAddPlayer: () -> Unit,
   onRemovePlayer: (Int) -> Unit,
@@ -64,7 +62,6 @@ fun SetupScreen(
     StaticDicePreviewRow(
       faces = listOf(1, 2, 3, 4, 5),
       tiltsDeg = listOf(-8f, 5f, -3f, 6f, -5f),
-      dieFinish = dieFinish,
       modifier = Modifier.fillMaxWidth(0.92f),
     )
 

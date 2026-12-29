@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Gavel
@@ -47,7 +46,6 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Texture
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,7 +89,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
-import com.yahtzeedice.app.ui.theme.DieFinish
 import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -146,34 +143,12 @@ private val THEME_OPTIONS =
     ),
   )
 
-private data class DieFinishOption(
-  val finish: DieFinish,
-  val labelRes: Int,
-  val icon: ImageVector,
-)
-
-private val DIE_FINISH_OPTIONS =
-  listOf(
-    DieFinishOption(
-      finish = DieFinish.GLOSSY,
-      labelRes = R.string.settings_die_finish_glossy,
-      icon = Icons.Rounded.AutoAwesome,
-    ),
-    DieFinishOption(
-      finish = DieFinish.MATTE,
-      labelRes = R.string.settings_die_finish_matte,
-      icon = Icons.Rounded.Texture,
-    ),
-  )
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
   themeMode: ThemeMode,
-  dieFinish: DieFinish,
   fullScreenEnabled: Boolean,
   onThemeModeSelected: (ThemeMode) -> Unit,
-  onDieFinishSelected: (DieFinish) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
   onNavigateBack: () -> Unit,
 ) {
@@ -241,11 +216,9 @@ fun SettingsScreen(
         SettingsSubpage.APPEARANCE ->
           AppearanceSettingsPage(
             themeMode = themeMode,
-            dieFinish = dieFinish,
             fullScreenEnabled = fullScreenEnabled,
             innerPadding = innerPadding,
             onThemeModeSelected = onThemeModeSelected,
-            onDieFinishSelected = onDieFinishSelected,
             onFullScreenChanged = onFullScreenChanged,
           )
         SettingsSubpage.ABOUT ->
@@ -349,11 +322,9 @@ private fun SettingsHubCard(
 @Composable
 private fun AppearanceSettingsPage(
   themeMode: ThemeMode,
-  dieFinish: DieFinish,
   fullScreenEnabled: Boolean,
   innerPadding: PaddingValues,
   onThemeModeSelected: (ThemeMode) -> Unit,
-  onDieFinishSelected: (DieFinish) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
@@ -375,41 +346,6 @@ private fun AppearanceSettingsPage(
             shape = SegmentedButtonDefaults.itemShape(index = index, count = THEME_OPTIONS.size),
             onClick = { onThemeModeSelected(option.mode) },
             selected = themeMode == option.mode,
-            icon = {
-              Icon(
-                imageVector = option.icon,
-                contentDescription = null,
-                modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-              )
-            },
-          ) {
-            Text(text = stringResource(option.labelRes), maxLines = 1)
-          }
-        }
-      }
-    }
-
-    HorizontalDivider()
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = stringResource(R.string.settings_die_finish_label),
-          style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-          text = stringResource(R.string.settings_die_finish_subtitle),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        DIE_FINISH_OPTIONS.forEachIndexed { index, option ->
-          SegmentedButton(
-            shape =
-              SegmentedButtonDefaults.itemShape(index = index, count = DIE_FINISH_OPTIONS.size),
-            onClick = { onDieFinishSelected(option.finish) },
-            selected = dieFinish == option.finish,
             icon = {
               Icon(
                 imageVector = option.icon,

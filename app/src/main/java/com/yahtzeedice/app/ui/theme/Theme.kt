@@ -60,11 +60,6 @@ enum class ThemeMode {
   SYSTEM,
 }
 
-enum class DieFinish {
-  GLOSSY,
-  MATTE,
-}
-
 @Composable
 fun ThemeMode.isDarkTheme(): Boolean =
   when (this) {

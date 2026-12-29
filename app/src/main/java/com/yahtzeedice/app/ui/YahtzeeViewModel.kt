@@ -8,7 +8,6 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.theme.DieFinish
 import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +22,6 @@ data class YahtzeeUiState(
   val canCancelSetup: Boolean = false,
   val showNewGameConfirm: Boolean = false,
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
-  val dieFinish: DieFinish = DieFinish.GLOSSY,
   val fullScreenEnabled: Boolean = true,
 )
 
@@ -49,7 +47,6 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
           setupPlayerNames = initialNames,
           canCancelSetup = false,
           themeMode = persisted.themeMode,
-          dieFinish = persisted.dieFinish,
           fullScreenEnabled = persisted.fullScreenEnabled,
         )
     }
@@ -58,11 +55,6 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
   fun setThemeMode(mode: ThemeMode) {
     _uiState.update { it.copy(themeMode = mode) }
     viewModelScope.launch { store.saveThemeMode(mode) }
-  }
-
-  fun setDieFinish(finish: DieFinish) {
-    _uiState.update { it.copy(dieFinish = finish) }
-    viewModelScope.launch { store.saveDieFinish(finish) }
   }
 
   fun setFullScreenEnabled(enabled: Boolean) {
