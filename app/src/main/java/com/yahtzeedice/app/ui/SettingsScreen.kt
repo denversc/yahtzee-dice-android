@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,8 +29,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,8 +39,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Monitor
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,9 +54,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -77,10 +86,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
 private const val GITHUB_REPO_URL = "https://github.com/denversc/yahtzee-dice-android"
@@ -96,15 +105,53 @@ private enum class SettingsSubpage(
   val titleRes: Int,
   val icon: ImageVector,
 ) {
+  APPEARANCE(
+    titleRes = R.string.settings_section_appearance,
+    icon = Icons.Rounded.Palette,
+  ),
   ABOUT(
     titleRes = R.string.settings_section_about,
     icon = Icons.Rounded.Info,
   ),
 }
 
+private val PRIMARY_HUB_SUBPAGES = listOf(SettingsSubpage.APPEARANCE)
+private val META_HUB_SUBPAGES = listOf(SettingsSubpage.ABOUT)
+
+private data class ThemeOption(
+  val mode: ThemeMode,
+  val labelRes: Int,
+  val icon: ImageVector,
+)
+
+private val THEME_OPTIONS =
+  listOf(
+    ThemeOption(
+      mode = ThemeMode.LIGHT,
+      labelRes = R.string.settings_theme_light,
+      icon = Icons.Rounded.LightMode,
+    ),
+    ThemeOption(
+      mode = ThemeMode.DARK,
+      labelRes = R.string.settings_theme_dark,
+      icon = Icons.Rounded.DarkMode,
+    ),
+    ThemeOption(
+      mode = ThemeMode.SYSTEM,
+      labelRes = R.string.settings_theme_auto,
+      icon = Icons.Rounded.Monitor,
+    ),
+  )
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onNavigateBack: () -> Unit) {
+fun SettingsScreen(
+  themeMode: ThemeMode,
+  fullScreenEnabled: Boolean,
+  onThemeModeSelected: (ThemeMode) -> Unit,
+  onFullScreenChanged: (Boolean) -> Unit,
+  onNavigateBack: () -> Unit,
+) {
   var activeSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
@@ -119,10 +166,15 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
   }
   BackHandler(onBack = handleBack)
 
+  val rootModifier =
+    if (fullScreenEnabled) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()
+
   Scaffold(
-    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+    modifier = rootModifier,
+    contentWindowInsets = WindowInsets(0),
     topBar = {
       TopAppBar(
+        windowInsets = WindowInsets(0),
         title = {
           Text(
             text =
@@ -164,6 +216,14 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
             innerPadding = innerPadding,
             onSubpageClick = { activeSubpage = it },
           )
+        SettingsSubpage.APPEARANCE ->
+          AppearanceSettingsPage(
+            themeMode = themeMode,
+            fullScreenEnabled = fullScreenEnabled,
+            innerPadding = innerPadding,
+            onThemeModeSelected = onThemeModeSelected,
+            onFullScreenChanged = onFullScreenChanged,
+          )
         SettingsSubpage.ABOUT ->
           AboutSettingsPage(
             innerPadding = innerPadding,
@@ -177,9 +237,9 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsHubPage(
+private fun SettingsSubpageColumn(
   innerPadding: PaddingValues,
-  onSubpageClick: (SettingsSubpage) -> Unit,
+  content: @Composable () -> Unit,
 ) {
   val layoutDirection = LocalLayoutDirection.current
   Column(
@@ -199,46 +259,134 @@ private fun SettingsHubPage(
         ),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
-    Surface(
-      modifier = Modifier.fillMaxWidth(),
-      shape = HUB_CARD_SHAPE,
-      color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-      Column(modifier = Modifier.fillMaxWidth()) {
-        SettingsSubpage.entries.forEachIndexed { index, subpage ->
-          Row(
-            modifier =
-              Modifier.fillMaxWidth()
-                .heightIn(min = 60.dp)
-                .clickable(role = Role.Button) { onSubpageClick(subpage) }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+    content()
+  }
+}
+
+@Composable
+private fun SettingsHubPage(
+  innerPadding: PaddingValues,
+  onSubpageClick: (SettingsSubpage) -> Unit,
+) {
+  SettingsSubpageColumn(innerPadding = innerPadding) {
+    SettingsHubCard(subpages = PRIMARY_HUB_SUBPAGES, onSubpageClick = onSubpageClick)
+    SettingsHubCard(subpages = META_HUB_SUBPAGES, onSubpageClick = onSubpageClick)
+  }
+}
+
+@Composable
+private fun SettingsHubCard(
+  subpages: List<SettingsSubpage>,
+  onSubpageClick: (SettingsSubpage) -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = HUB_CARD_SHAPE,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      subpages.forEachIndexed { index, subpage ->
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(min = 60.dp)
+              .clickable(role = Role.Button) { onSubpageClick(subpage) }
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          Icon(
+            imageVector = subpage.icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = stringResource(subpage.titleRes),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+          )
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (index < subpages.lastIndex) {
+          HorizontalDivider(
+            modifier = Modifier.padding(start = 56.dp, end = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AppearanceSettingsPage(
+  themeMode: ThemeMode,
+  fullScreenEnabled: Boolean,
+  innerPadding: PaddingValues,
+  onThemeModeSelected: (ThemeMode) -> Unit,
+  onFullScreenChanged: (Boolean) -> Unit,
+) {
+  SettingsSubpageColumn(innerPadding = innerPadding) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = stringResource(R.string.settings_theme_label),
+          style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+          text = stringResource(R.string.settings_theme_subtitle),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        THEME_OPTIONS.forEachIndexed { index, option ->
+          SegmentedButton(
+            shape = SegmentedButtonDefaults.itemShape(index = index, count = THEME_OPTIONS.size),
+            onClick = { onThemeModeSelected(option.mode) },
+            selected = themeMode == option.mode,
+            icon = {
+              Icon(
+                imageVector = option.icon,
+                contentDescription = null,
+                modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+              )
+            },
           ) {
-            Icon(
-              imageVector = subpage.icon,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              text = stringResource(subpage.titleRes),
-              style = MaterialTheme.typography.bodyLarge,
-              modifier = Modifier.weight(1f),
-            )
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          if (index < SettingsSubpage.entries.lastIndex) {
-            HorizontalDivider(
-              modifier = Modifier.padding(start = 56.dp, end = 16.dp),
-              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            )
+            Text(text = stringResource(option.labelRes), maxLines = 1)
           }
         }
       }
+    }
+
+    HorizontalDivider()
+
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .heightIn(min = 56.dp)
+          .clip(MaterialTheme.shapes.small)
+          .clickable(role = Role.Switch) { onFullScreenChanged(!fullScreenEnabled) }
+          .padding(vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = stringResource(R.string.settings_full_screen_label),
+          style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+          text = stringResource(R.string.settings_full_screen_subtitle),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(checked = fullScreenEnabled, onCheckedChange = null)
     }
   }
 }
@@ -248,24 +396,7 @@ private fun AboutSettingsPage(
   innerPadding: PaddingValues,
   onLinkCopied: () -> Unit,
 ) {
-  val layoutDirection = LocalLayoutDirection.current
-  Column(
-    modifier =
-      Modifier.fillMaxSize()
-        .padding(
-          top = innerPadding.calculateTopPadding(),
-          start = innerPadding.calculateStartPadding(layoutDirection),
-          end = innerPadding.calculateEndPadding(layoutDirection),
-        )
-        .verticalScroll(rememberScrollState())
-        .padding(
-          start = 16.dp,
-          end = 16.dp,
-          top = 12.dp,
-          bottom = 16.dp + innerPadding.calculateBottomPadding(),
-        ),
-    verticalArrangement = Arrangement.spacedBy(20.dp),
-  ) {
+  SettingsSubpageColumn(innerPadding = innerPadding) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -285,14 +416,12 @@ private fun AboutSettingsPage(
       Spacer(modifier = Modifier.size(6.dp))
       Text(
         text = stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
-        style = MaterialTheme.typography.bodyMedium,
-        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.titleMedium,
       )
       Text(
         text = BuildConfig.BUILD_TIME_UTC,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
       )
     }
     HorizontalDivider()
