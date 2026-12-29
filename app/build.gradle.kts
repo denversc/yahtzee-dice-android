@@ -14,7 +14,8 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.options.Option
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.jvm.toolchain.JvmVendorSpec
 
 plugins {
   alias(libs.plugins.android.application)
@@ -97,8 +98,9 @@ android {
 }
 
 kotlin {
-  compilerOptions {
-    jvmTarget.set(JvmTarget.JVM_25)
+  jvmToolchain {
+    languageVersion.set(JavaLanguageVersion.of(25))
+    vendor.set(JvmVendorSpec.ADOPTIUM)
   }
 }
 
