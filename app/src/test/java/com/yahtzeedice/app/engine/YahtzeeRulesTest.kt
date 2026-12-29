@@ -126,7 +126,8 @@ class YahtzeeRulesTest {
     state.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
     state.canUndo shouldBe true
 
-    // Undo restores Alice's exact roll state so she can choose a different box, and disables itself.
+    // Undo restores Alice's exact roll state so she can choose a different box, and disables
+    // itself.
     state = YahtzeeRules.undoLastScore(state)
     state.currentPlayerIndex shouldBe 0
     state.rollCount shouldBe 2
