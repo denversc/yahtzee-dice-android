@@ -44,7 +44,8 @@ class DiePhysicsTest {
   fun trajectorySettlesExactlyAtTargetFaceWithZeroHeight() {
     val rng = Random(1234)
     for (face in 1..6) {
-      val traj = DieRollTrajectory.create(face, delaySec = 0.02f, totalDurationSec = 0.9f, rng = rng)
+      val traj =
+        DieRollTrajectory.create(face, delaySec = 0.02f, totalDurationSec = 0.9f, rng = rng)
       val end = traj.evaluate(traj.finishTimeSec + 0.1f)
       assertNear(end.heightNorm, 0f, 1e-5f, "height")
       assertNear(end.offsetXNorm, 0f, 1e-5f, "offsetX")
