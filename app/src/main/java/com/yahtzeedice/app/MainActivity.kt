@@ -41,12 +41,11 @@ import com.yahtzeedice.app.ui.theme.isDarkTheme
 private const val SETTINGS_TRANSITION_MS = 280
 
 class MainActivity : ComponentActivity() {
-  private var keepFullScreen: Boolean = true
+  private var keepFullScreen: Boolean = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    applyFullScreen(enabled = keepFullScreen)
     setContent {
       YahtzeeApp(
         onFullScreenChanged = { enabled ->
@@ -75,6 +74,7 @@ class MainActivity : ComponentActivity() {
         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
       controller.hide(WindowInsetsCompat.Type.systemBars())
     } else {
+      controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
       controller.show(WindowInsetsCompat.Type.systemBars())
     }
   }
@@ -89,8 +89,13 @@ private fun YahtzeeApp(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   var showSettings by remember { mutableStateOf(false) }
   val darkTheme = uiState.themeMode.isDarkTheme()
+  val useImmersive =
+    uiState.isLoaded &&
+      uiState.fullScreenEnabled &&
+      !showSettings &&
+      uiState.game.phase != GamePhase.SETUP
 
-  LaunchedEffect(uiState.fullScreenEnabled) { onFullScreenChanged(uiState.fullScreenEnabled) }
+  LaunchedEffect(useImmersive) { onFullScreenChanged(useImmersive) }
   LaunchedEffect(darkTheme) { onDarkThemeChanged(darkTheme) }
 
   YahtzeeTheme(darkTheme = darkTheme) {
