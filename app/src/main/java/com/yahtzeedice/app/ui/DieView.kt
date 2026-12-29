@@ -59,6 +59,8 @@ import com.yahtzeedice.app.ui.theme.DiePipDark
 import com.yahtzeedice.app.ui.theme.DiePipInnerShadow
 import com.yahtzeedice.app.ui.theme.DiePipRimHighlight
 import com.yahtzeedice.app.ui.theme.FeltTrayOnText
+import com.yahtzeedice.app.ui.theme.HeldAccentGold
+import com.yahtzeedice.app.ui.theme.HeldAccentOnGold
 import com.yahtzeedice.app.ui.theme.IvoryDieBorder
 import com.yahtzeedice.app.ui.theme.IvoryDieEdge
 import com.yahtzeedice.app.ui.theme.IvoryDieEdgeDeep
@@ -249,7 +251,7 @@ fun DieView(
       label = "die_held_shift",
     )
 
-  val heldBorderColor = MaterialTheme.colorScheme.primary
+  val heldBorderColor = HeldAccentGold
   val liftFraction = (-hopDp.value / 24f).coerceIn(0f, 1f)
 
   val description =
@@ -318,11 +320,11 @@ fun DieView(
       if (isHeld) {
         Surface(
           shape = RoundedCornerShape(99.dp),
-          color = MaterialTheme.colorScheme.primary,
+          color = HeldAccentGold,
         ) {
           Text(
             text = "HELD",
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = HeldAccentOnGold,
             fontSize = 9.sp,
             lineHeight = 11.sp,
             fontWeight = FontWeight.Bold,

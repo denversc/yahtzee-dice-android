@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,13 +41,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -62,6 +72,17 @@ import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.theme.FeltTrayDarkBottom
+import com.yahtzeedice.app.ui.theme.FeltTrayDarkRim
+import com.yahtzeedice.app.ui.theme.FeltTrayDarkTop
+import com.yahtzeedice.app.ui.theme.FeltTrayLightBottom
+import com.yahtzeedice.app.ui.theme.FeltTrayLightRim
+import com.yahtzeedice.app.ui.theme.FeltTrayLightTop
+import com.yahtzeedice.app.ui.theme.FeltTrayOnText
+import com.yahtzeedice.app.ui.theme.FeltTraySubtleDot
+import com.yahtzeedice.app.ui.theme.IvoryDieSurface
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
+import kotlin.random.Random
 
 private val CategoryColumnWidth = 112.dp
 private val MinPlayerColumnWidth = 78.dp
@@ -129,6 +150,7 @@ fun GameScreen(
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onToggleHold(index)
         },
+        onRollSettled = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
         modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
       )
 
@@ -242,15 +264,102 @@ private fun GameTopBar(
 private fun DiceTrayCard(
   game: YahtzeeGameState,
   onToggleHold: (Int) -> Unit,
+  onRollSettled: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  ElevatedCard(
-    shape = RoundedCornerShape(18.dp),
-    modifier = modifier.fillMaxWidth(),
-  ) {
+  val isDark = LocalIsDarkTheme.current
+  val topColor = if (isDark) FeltTrayDarkTop else FeltTrayLightTop
+  val bottomColor = if (isDark) FeltTrayDarkBottom else FeltTrayLightBottom
+  val rimColor = if (isDark) FeltTrayDarkRim else FeltTrayLightRim
+  val grainPoints = remember {
+    val rng = Random(42)
+    List(140) { Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat()) }
+  }
+  var lastRollHapticSeq by remember { mutableIntStateOf(game.rollSequence) }
+  var settledCountForSeq by remember { mutableIntStateOf(0) }
+  val rollingDieCount = if (game.rollCount > 0) game.held.count { !it } else 0
+  LaunchedEffect(game.rollSequence) { settledCountForSeq = 0 }
+
+  Box(modifier = modifier.fillMaxWidth()) {
+    // Recessed felt background drawn inside rounded tray bounds; dice sit above without clipping
+    // so mid-hop tumbles remain unobstructed.
+    Canvas(modifier = Modifier.matchParentSize()) {
+      val cornerPx = 20.dp.toPx()
+      val corner = CornerRadius(cornerPx, cornerPx)
+      val trayPath =
+        Path().apply {
+          addRoundRect(RoundRect(0f, 0f, size.width, size.height, corner))
+        }
+
+      // Outer subtle drop shadow for the tray frame.
+      drawRoundRect(
+        color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
+        topLeft = Offset(0f, 2.dp.toPx()),
+        size = Size(size.width, size.height),
+        cornerRadius = corner,
+      )
+
+      // Felt gradient surface.
+      drawRoundRect(
+        brush =
+          Brush.verticalGradient(
+            colors = listOf(topColor, bottomColor),
+            startY = 0f,
+            endY = size.height,
+          ),
+        size = size,
+        cornerRadius = corner,
+      )
+
+      clipPath(trayPath) {
+        // Subtle procedural felt fiber grain.
+        grainPoints.forEach { (fx, fy, alphaSeed) ->
+          val isLightSpeck = alphaSeed > 0.5f
+          val speckColor =
+            if (isLightSpeck) Color.White.copy(alpha = 0.03f)
+            else Color.Black.copy(alpha = 0.055f)
+          drawCircle(
+            color = speckColor,
+            radius = 1.dp.toPx() * (0.7f + alphaSeed * 0.9f),
+            center = Offset(fx * size.width, fy * size.height),
+          )
+        }
+
+        // Recessed top inner shadow so the felt looks inset inside a rim.
+        drawRect(
+          brush =
+            Brush.verticalGradient(
+              colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+              startY = 0f,
+              endY = 18.dp.toPx(),
+            ),
+          size = Size(size.width, 18.dp.toPx()),
+        )
+
+        // Subtle radial center spotlight lifting the dice visually.
+        drawRect(
+          brush =
+            Brush.radialGradient(
+              colors = listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
+              center = Offset(size.width * 0.5f, size.height * 0.58f),
+              radius = size.width * 0.55f,
+            ),
+          size = size,
+        )
+      }
+
+      // Outer rim border stroke.
+      drawRoundRect(
+        color = rimColor,
+        size = size,
+        cornerRadius = corner,
+        style = Stroke(width = 1.5.dp.toPx()),
+      )
+    }
+
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -263,10 +372,7 @@ private fun DiceTrayCard(
             modifier =
               Modifier.size(9.dp)
                 .clip(CircleShape)
-                .background(
-                  if (used) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.outlineVariant,
-                ),
+                .background(if (used) IvoryDieSurface else FeltTraySubtleDot),
           )
           if (idx < YahtzeeRules.MAX_ROLLS_PER_TURN - 1) {
             Spacer(modifier = Modifier.width(5.dp))
@@ -283,11 +389,11 @@ private fun DiceTrayCard(
             },
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = FeltTrayOnText,
         )
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(12.dp))
 
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -302,6 +408,15 @@ private fun DiceTrayCard(
             rollSequence = game.rollSequence,
             index = index,
             onToggleHold = { onToggleHold(index) },
+            onSettled = {
+              if (lastRollHapticSeq != game.rollSequence) {
+                settledCountForSeq += 1
+                if (settledCountForSeq >= rollingDieCount.coerceAtLeast(1)) {
+                  lastRollHapticSeq = game.rollSequence
+                  onRollSettled()
+                }
+              }
+            },
             modifier = Modifier.weight(1f),
           )
         }

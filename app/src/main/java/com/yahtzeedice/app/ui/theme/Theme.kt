@@ -72,6 +72,8 @@ val FeltTrayDarkBottom = Color(0xFF10251E)
 val FeltTrayDarkRim = Color(0xFF091813)
 val FeltTrayOnText = Color(0xFFF0F5F2)
 val FeltTraySubtleDot = Color(0x55DCE9E2)
+val HeldAccentGold = Color(0xFFEFC152)
+val HeldAccentOnGold = Color(0xFF2B2005)
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
