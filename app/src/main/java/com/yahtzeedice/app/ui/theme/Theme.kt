@@ -7,6 +7,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -51,8 +53,27 @@ private val EmeraldDarkColors =
   )
 
 val IvoryDieSurface = Color(0xFFFAF7F0)
-val IvoryDieBorder = Color(0xFFD4CEC2)
-val DiePipDark = Color(0xFF1E1E24)
+val IvoryDieFaceLight = Color(0xFFFFFEFA)
+val IvoryDieFaceMid = Color(0xFFF3ECE0)
+val IvoryDieBorder = Color(0xFFD0C8B8)
+val IvoryDieEdge = Color(0xFFCFC5B3)
+val IvoryDieEdgeDeep = Color(0xFFB3A793)
+val IvoryDieHighlight = Color(0xFFFFFFFF)
+val DiePipDark = Color(0xFF1F1F26)
+val DiePipInnerShadow = Color(0xFF0A0A0E)
+val DiePipRimHighlight = Color(0xFFFFFFFF)
+val DiePipAceRed = Color(0xFFB33A2E)
+
+val FeltTrayLightTop = Color(0xFF215D49)
+val FeltTrayLightBottom = Color(0xFF164334)
+val FeltTrayLightRim = Color(0xFF0E2E23)
+val FeltTrayDarkTop = Color(0xFF19372D)
+val FeltTrayDarkBottom = Color(0xFF10251E)
+val FeltTrayDarkRim = Color(0xFF091813)
+val FeltTrayOnText = Color(0xFFF0F5F2)
+val FeltTraySubtleDot = Color(0x55DCE9E2)
+
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 enum class ThemeMode {
   LIGHT,
@@ -83,8 +104,10 @@ fun YahtzeeTheme(
       else -> EmeraldLightColors
     }
 
-  MaterialTheme(
-    colorScheme = colorScheme,
-    content = content,
-  )
+  CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      content = content,
+    )
+  }
 }
