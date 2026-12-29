@@ -41,8 +41,10 @@ object YahtzeeRules {
         val sortedCounts = counts.values.sorted()
         if (sortedCounts == listOf(2, 3)) FULL_HOUSE_POINTS else 0
       }
-      YahtzeeCategory.SMALL_STRAIGHT -> if (hasStraightOfLength(dice, 4)) SMALL_STRAIGHT_POINTS else 0
-      YahtzeeCategory.LARGE_STRAIGHT -> if (hasStraightOfLength(dice, 5)) LARGE_STRAIGHT_POINTS else 0
+      YahtzeeCategory.SMALL_STRAIGHT ->
+        if (hasStraightOfLength(dice, 4)) SMALL_STRAIGHT_POINTS else 0
+      YahtzeeCategory.LARGE_STRAIGHT ->
+        if (hasStraightOfLength(dice, 5)) LARGE_STRAIGHT_POINTS else 0
       YahtzeeCategory.YAHTZEE -> if (counts.size == 1) YAHTZEE_POINTS else 0
       YahtzeeCategory.CHANCE -> sum
     }
@@ -74,11 +76,10 @@ object YahtzeeRules {
   fun startNewGame(playerNames: List<String>): YahtzeeGameState {
     val clamped = playerNames.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
-    val players =
-      clamped.mapIndexed { index, raw ->
-        val trimmed = raw.trim()
-        PlayerScorecard(name = trimmed.ifEmpty { "Player ${index + 1}" })
-      }
+    val players = clamped.mapIndexed { index, raw ->
+      val trimmed = raw.trim()
+      PlayerScorecard(name = trimmed.ifEmpty { "Player ${index + 1}" })
+    }
     return YahtzeeGameState(
       phase = GamePhase.PLAYING,
       players = players,
