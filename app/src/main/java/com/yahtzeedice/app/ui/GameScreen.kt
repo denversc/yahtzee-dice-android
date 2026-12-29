@@ -1,15 +1,10 @@
 package com.yahtzeedice.app.ui
 
-import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.Intent
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -31,18 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,24 +45,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,17 +60,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yahtzeedice.app.BuildConfig
-import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import kotlinx.coroutines.launch
 
-private const val GITHUB_REPO_URL = "https://github.com/denversc/yahtzee-dice-android"
-private const val APACHE_LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 private val CategoryColumnWidth = 112.dp
 private val MinPlayerColumnWidth = 78.dp
 
@@ -108,11 +81,11 @@ fun GameScreen(
   onDismissNewGameConfirm: () -> Unit,
   onConfirmNewGame: () -> Unit,
   onPlayAgain: () -> Unit,
+  onSettingsClick: () -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
   var showGameOverDialog by
     remember(game.phase) { mutableStateOf(game.phase == GamePhase.GAME_OVER) }
-  var showAboutDialog by remember { mutableStateOf(false) }
 
   Column(
     modifier =
@@ -125,7 +98,7 @@ fun GameScreen(
         onUndo()
       },
       onNewGameClick = onNewGameClick,
-      onAboutClick = { showAboutDialog = true },
+      onSettingsClick = onSettingsClick,
     )
 
     if (game.phase == GamePhase.GAME_OVER) {
@@ -209,10 +182,6 @@ fun GameScreen(
     )
   }
 
-  if (showAboutDialog) {
-    AboutDialog(onDismiss = { showAboutDialog = false })
-  }
-
   if (game.phase == GamePhase.GAME_OVER && showGameOverDialog) {
     GameOverDialog(
       game = game,
@@ -228,7 +197,7 @@ private fun GameTopBar(
   game: YahtzeeGameState,
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
-  onAboutClick: () -> Unit,
+  onSettingsClick: () -> Unit,
 ) {
   val activeName = game.currentPlayer?.name ?: "Yahtzee"
   Row(
@@ -275,10 +244,10 @@ private fun GameTopBar(
         contentDescription = "New game",
       )
     }
-    IconButton(onClick = onAboutClick) {
+    IconButton(onClick = onSettingsClick) {
       Icon(
-        imageVector = Icons.Filled.Info,
-        contentDescription = "About",
+        imageVector = Icons.Rounded.Settings,
+        contentDescription = "Settings",
       )
     }
   }
@@ -925,165 +894,4 @@ private fun GameOverDialog(
       }
     },
   )
-}
-
-@Composable
-private fun AboutDialog(onDismiss: () -> Unit) {
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    icon = {
-      Icon(
-        imageVector = Icons.Filled.Casino,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-    },
-    title = { Text("Yahtzee Dice") },
-    text = {
-      Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(
-            text = stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-          )
-          Text(
-            text = BuildConfig.BUILD_TIME_UTC,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-          )
-        }
-        HorizontalDivider()
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          AboutLinkRow(
-            iconPainter = painterResource(R.drawable.ic_github_mark),
-            title = stringResource(R.string.about_github_title),
-            subtitle = stringResource(R.string.about_github_subtitle),
-            url = GITHUB_REPO_URL,
-          )
-          AboutLinkRow(
-            iconPainter = rememberVectorPainter(Icons.Rounded.Gavel),
-            title = stringResource(R.string.about_license_title),
-            subtitle = stringResource(R.string.about_license_subtitle),
-            url = APACHE_LICENSE_URL,
-          )
-        }
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Close")
-      }
-    },
-  )
-}
-
-@Composable
-private fun AboutLinkRow(
-  iconPainter: Painter,
-  title: String,
-  subtitle: String,
-  url: String,
-) {
-  val uriHandler = LocalUriHandler.current
-  val context = LocalContext.current
-  val clipboard = LocalClipboard.current
-  val hapticFeedback = LocalHapticFeedback.current
-  val coroutineScope = rememberCoroutineScope()
-  val longClickLabel = stringResource(R.string.about_link_more_options)
-  val copyLabel = stringResource(R.string.about_link_copy)
-  val shareLabel = stringResource(R.string.about_link_share)
-  val linkCopiedMessage = stringResource(R.string.about_link_copied)
-  var menuExpanded by remember { mutableStateOf(false) }
-
-  Box(modifier = Modifier.fillMaxWidth()) {
-    Row(
-      modifier =
-        Modifier.fillMaxWidth()
-          .heightIn(min = 48.dp)
-          .clip(MaterialTheme.shapes.small)
-          .combinedClickable(
-            role = Role.Button,
-            onLongClickLabel = longClickLabel,
-            onLongClick = {
-              hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-              menuExpanded = true
-            },
-            onClick = {
-              try {
-                uriHandler.openUri(url)
-              } catch (_: IllegalArgumentException) {
-                // AndroidUriHandler rethrows ActivityNotFoundException as IllegalArgumentException.
-              } catch (_: ActivityNotFoundException) {
-                // Ignore when no browser or activity is available to handle the URL.
-              }
-            },
-          )
-          .padding(vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Icon(
-        painter = iconPainter,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(24.dp),
-      )
-      Column(modifier = Modifier.weight(1f)) {
-        Text(text = title, style = MaterialTheme.typography.bodyLarge)
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      Icon(
-        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-
-    DropdownMenu(
-      expanded = menuExpanded,
-      onDismissRequest = { menuExpanded = false },
-    ) {
-      DropdownMenuItem(
-        text = { Text(text = copyLabel) },
-        leadingIcon = { Icon(imageVector = Icons.Rounded.ContentCopy, contentDescription = null) },
-        onClick = {
-          menuExpanded = false
-          coroutineScope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, url)))
-            Toast.makeText(context, linkCopiedMessage, Toast.LENGTH_SHORT).show()
-          }
-        },
-      )
-      DropdownMenuItem(
-        text = { Text(text = shareLabel) },
-        leadingIcon = { Icon(imageVector = Icons.Rounded.Share, contentDescription = null) },
-        onClick = {
-          menuExpanded = false
-          val shareIntent =
-            Intent(Intent.ACTION_SEND).apply {
-              type = "text/plain"
-              putExtra(Intent.EXTRA_TEXT, url)
-            }
-          try {
-            context.startActivity(Intent.createChooser(shareIntent, shareLabel))
-          } catch (_: ActivityNotFoundException) {
-            // Ignore when no activity is available to handle sharing.
-          }
-        },
-      )
-    }
-  }
 }
