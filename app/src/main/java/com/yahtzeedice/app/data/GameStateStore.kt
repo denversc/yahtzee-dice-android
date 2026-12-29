@@ -3,6 +3,7 @@ package com.yahtzeedice.app.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -12,6 +13,7 @@ import com.yahtzeedice.app.engine.TurnSnapshot
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +24,8 @@ private val Context.yahtzeeDataStore: DataStore<Preferences> by
 class GameStateStore(private val context: Context) {
   private val stateKey = stringPreferencesKey("game_state_json")
   private val lastPlayerNamesKey = stringPreferencesKey("last_player_names_json")
+  private val themeModeKey = stringPreferencesKey("theme_mode")
+  private val fullScreenEnabledKey = booleanPreferencesKey("full_screen_enabled")
 
   suspend fun load(): PersistedData {
     val prefs = context.yahtzeeDataStore.data.first()
@@ -33,9 +37,25 @@ class GameStateStore(private val context: Context) {
       .ifEmpty {
         listOf("Player 1")
       }
-    val stateJson = prefs[stateKey] ?: return PersistedData(YahtzeeGameState(), lastNames)
+    val themeMode =
+      prefs[themeModeKey]?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
+        ?: ThemeMode.SYSTEM
+    val fullScreenEnabled = prefs[fullScreenEnabledKey] ?: true
+    val stateJson =
+      prefs[stateKey]
+        ?: return PersistedData(
+          state = YahtzeeGameState(),
+          lastPlayerNames = lastNames,
+          themeMode = themeMode,
+          fullScreenEnabled = fullScreenEnabled,
+        )
     val state = runCatching { decodeState(stateJson) }.getOrDefault(YahtzeeGameState())
-    return PersistedData(state = state, lastPlayerNames = lastNames)
+    return PersistedData(
+      state = state,
+      lastPlayerNames = lastNames,
+      themeMode = themeMode,
+      fullScreenEnabled = fullScreenEnabled,
+    )
   }
 
   suspend fun saveState(state: YahtzeeGameState) {
@@ -48,7 +68,20 @@ class GameStateStore(private val context: Context) {
     context.yahtzeeDataStore.edit { prefs -> prefs[lastPlayerNamesKey] = encoded }
   }
 
-  data class PersistedData(val state: YahtzeeGameState, val lastPlayerNames: List<String>)
+  suspend fun saveThemeMode(mode: ThemeMode) {
+    context.yahtzeeDataStore.edit { prefs -> prefs[themeModeKey] = mode.name }
+  }
+
+  suspend fun saveFullScreenEnabled(enabled: Boolean) {
+    context.yahtzeeDataStore.edit { prefs -> prefs[fullScreenEnabledKey] = enabled }
+  }
+
+  data class PersistedData(
+    val state: YahtzeeGameState,
+    val lastPlayerNames: List<String>,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val fullScreenEnabled: Boolean = true,
+  )
 
   private fun encodeStringList(items: List<String>): String =
     JSONArray().apply { items.forEach(::put) }.toString()
@@ -69,14 +102,7 @@ class GameStateStore(private val context: Context) {
         put("rollCount", state.rollCount)
         put("rollSequence", state.rollSequence)
         put("players", encodePlayers(state.players))
-        put(
-          "undoHistory",
-          JSONArray().apply {
-            state.undoHistory.takeLast(MAX_PERSISTED_UNDO).forEach { snap ->
-              put(encodeSnapshot(snap))
-            }
-          },
-        )
+        state.lastScoreSnapshot?.let { snap -> put("lastScoreSnapshot", encodeSnapshot(snap)) }
       }
       .toString()
 
@@ -104,8 +130,8 @@ class GameStateStore(private val context: Context) {
       } else {
         List(YahtzeeRules.DICE_COUNT) { false }
       }
-    val undoArray = obj.optJSONArray("undoHistory") ?: JSONArray()
-    val undoHistory = List(undoArray.length()) { decodeSnapshot(undoArray.getJSONObject(it)) }
+    val lastScoreSnapshot =
+      obj.optJSONObject("lastScoreSnapshot")?.let { snapObj -> decodeSnapshot(snapObj) }
     val currentIndex =
       if (players.isEmpty()) 0
       else obj.optInt("currentPlayerIndex", 0).coerceIn(0, players.lastIndex)
@@ -117,8 +143,7 @@ class GameStateStore(private val context: Context) {
       held = held,
       rollCount = obj.optInt("rollCount", 0).coerceIn(0, YahtzeeRules.MAX_ROLLS_PER_TURN),
       rollSequence = obj.optInt("rollSequence", 0),
-      lastEventMessage = null,
-      undoHistory = undoHistory,
+      lastScoreSnapshot = lastScoreSnapshot,
     )
   }
 
@@ -150,7 +175,6 @@ class GameStateStore(private val context: Context) {
         put(
           JSONObject().apply {
             put("name", card.name)
-            put("yahtzeeBonusCount", card.yahtzeeBonusCount)
             put(
               "scores",
               JSONObject().apply {
@@ -179,11 +203,6 @@ class GameStateStore(private val context: Context) {
       PlayerScorecard(
         name = obj.getString("name"),
         scores = scores,
-        yahtzeeBonusCount = obj.optInt("yahtzeeBonusCount", 0).coerceAtLeast(0),
       )
     }
-
-  companion object {
-    private const val MAX_PERSISTED_UNDO = 10
-  }
 }

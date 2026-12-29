@@ -2,7 +2,7 @@ package com.yahtzeedice.app.engine
 
 import kotlin.random.Random
 
-/** Official Hasbro Yahtzee scoring rules and pure game state transitions. */
+/** Yahtzee scoring rules and pure game state transitions (no +100 Yahtzee bonus or Joker rules). */
 object YahtzeeRules {
   const val DICE_COUNT = 5
   const val MAX_ROLLS_PER_TURN = 3
@@ -14,21 +14,13 @@ object YahtzeeRules {
   const val SMALL_STRAIGHT_POINTS = 30
   const val LARGE_STRAIGHT_POINTS = 40
   const val YAHTZEE_POINTS = 50
-  const val YAHTZEE_BONUS_POINTS = 100
 
   fun isYahtzee(dice: List<Int>): Boolean {
     validateDice(dice)
     return dice.distinct().size == 1
   }
 
-  /**
-   * True when the player rolled 5 of a kind and has already scored 50 (not 0) in the Yahtzee box.
-   * Per official rules, this awards a +100 Yahtzee bonus and activates Joker placement rules.
-   */
-  fun isBonusYahtzee(dice: List<Int>, scorecard: PlayerScorecard): Boolean =
-    isYahtzee(dice) && scorecard.hasScoredYahtzee50
-
-  /** Standard score for [category] given [dice], ignoring Joker overrides. */
+  /** Standard score for [category] given [dice]. */
   fun standardScore(dice: List<Int>, category: YahtzeeCategory): Int {
     validateDice(dice)
     val counts = dice.groupingBy { it }.eachCount()
@@ -58,50 +50,12 @@ object YahtzeeRules {
     }
   }
 
-  /**
-   * Returns every category the player is legally allowed to score with [dice], mapped to the points
-   * they will earn in that category (excluding the separate +100 Yahtzee bonus).
-   *
-   * Applies official Joker rules when [isBonusYahtzee] is true:
-   * 1. If the matching upper-section box is open, it MUST be used.
-   * 2. Otherwise, if any lower-section box is open, it may be used (Full House = 25, Sm. Straight =
-   *    30, Lg. Straight = 40, 3/4 of a Kind & Chance = sum of all 5 dice).
-   * 3. Otherwise, any remaining open upper-section box must be used and scores 0.
-   */
+  /** Returns every open category mapped to its standard score for [dice]. */
   fun eligibleScores(dice: List<Int>, scorecard: PlayerScorecard): Map<YahtzeeCategory, Int> {
     validateDice(dice)
-    val openCategories = YahtzeeCategory.entries.filter { it !in scorecard.scores }
-    if (openCategories.isEmpty()) return emptyMap()
-
-    if (!isBonusYahtzee(dice, scorecard)) {
-      return openCategories.associateWith { standardScore(dice, it) }
-    }
-
-    val matchingUpper = YahtzeeCategory.upperForFace(dice.first())
-    if (matchingUpper !in scorecard.scores) {
-      return mapOf(matchingUpper to dice.sum())
-    }
-
-    val openLower = openCategories.filter { it.isLower }
-    if (openLower.isNotEmpty()) {
-      return openLower.associateWith { jokerLowerScore(dice, it) }
-    }
-
-    // All lower boxes and the matching upper box are filled: must take 0 in another upper box.
-    return openCategories.associateWith { 0 }
-  }
-
-  private fun jokerLowerScore(dice: List<Int>, category: YahtzeeCategory): Int {
-    val sum = dice.sum()
-    return when (category) {
-      YahtzeeCategory.FULL_HOUSE -> FULL_HOUSE_POINTS
-      YahtzeeCategory.SMALL_STRAIGHT -> SMALL_STRAIGHT_POINTS
-      YahtzeeCategory.LARGE_STRAIGHT -> LARGE_STRAIGHT_POINTS
-      YahtzeeCategory.THREE_OF_A_KIND,
-      YahtzeeCategory.FOUR_OF_A_KIND,
-      YahtzeeCategory.CHANCE -> sum
-      else -> standardScore(dice, category)
-    }
+    return YahtzeeCategory.entries
+      .filter { it !in scorecard.scores }
+      .associateWith { standardScore(dice, it) }
   }
 
   private fun hasStraightOfLength(dice: List<Int>, requiredLength: Int): Boolean {
@@ -134,8 +88,7 @@ object YahtzeeRules {
       held = List(DICE_COUNT) { false },
       rollCount = 0,
       rollSequence = 0,
-      lastEventMessage = null,
-      undoHistory = emptyList(),
+      lastScoreSnapshot = null,
     )
   }
 
@@ -157,21 +110,12 @@ object YahtzeeRules {
         }
       }
     val newHeld = if (state.rollCount == 0) List(DICE_COUNT) { false } else state.held
-    val player = state.currentPlayer
-    val message =
-      when {
-        player != null && isBonusYahtzee(newDice, player) -> "Bonus Yahtzee! +100 & Joker rule"
-        isYahtzee(newDice) && player != null && YahtzeeCategory.YAHTZEE !in player.scores ->
-          "Yahtzee!"
-        isYahtzee(newDice) -> "Five of a kind!"
-        else -> null
-      }
     return state.copy(
       dice = newDice,
       held = newHeld,
       rollCount = nextRollCount,
       rollSequence = state.rollSequence + 1,
-      lastEventMessage = message,
+      lastScoreSnapshot = null,
     )
   }
 
@@ -187,12 +131,7 @@ object YahtzeeRules {
     val eligible = eligibleScores(state.dice, player)
     val points = eligible[category] ?: return state
 
-    val bonusEarned = isBonusYahtzee(state.dice, player)
-    val updatedPlayer =
-      player.copy(
-        scores = player.scores + (category to points),
-        yahtzeeBonusCount = player.yahtzeeBonusCount + if (bonusEarned) 1 else 0,
-      )
+    val updatedPlayer = player.copy(scores = player.scores + (category to points))
     val updatedPlayers =
       state.players.toMutableList().apply { this[state.currentPlayerIndex] = updatedPlayer }
 
@@ -213,17 +152,11 @@ object YahtzeeRules {
         dice = List(DICE_COUNT) { 1 },
         held = List(DICE_COUNT) { false },
         rollCount = 0,
-        lastEventMessage = if (bonusEarned) "+100 Yahtzee Bonus!" else null,
-        undoHistory = state.undoHistory + snapshot,
+        lastScoreSnapshot = snapshot,
       )
     }
 
     val nextIndex = findNextPlayerIndex(updatedPlayers, state.currentPlayerIndex)
-    val message =
-      when {
-        bonusEarned -> "${updatedPlayer.name}: +$points & +100 Yahtzee Bonus"
-        else -> null
-      }
     return state.copy(
       phase = GamePhase.PLAYING,
       players = updatedPlayers,
@@ -231,13 +164,13 @@ object YahtzeeRules {
       dice = List(DICE_COUNT) { 1 },
       held = List(DICE_COUNT) { false },
       rollCount = 0,
-      lastEventMessage = message,
-      undoHistory = state.undoHistory + snapshot,
+      lastScoreSnapshot = snapshot,
     )
   }
 
   fun undoLastScore(state: YahtzeeGameState): YahtzeeGameState {
-    val snapshot = state.undoHistory.lastOrNull() ?: return state
+    if (!state.canUndo) return state
+    val snapshot = state.lastScoreSnapshot ?: return state
     return state.copy(
       phase = GamePhase.PLAYING,
       players = snapshot.players,
@@ -245,8 +178,7 @@ object YahtzeeRules {
       dice = snapshot.dice,
       held = snapshot.held,
       rollCount = snapshot.rollCount,
-      lastEventMessage = "Undid last score",
-      undoHistory = state.undoHistory.dropLast(1),
+      lastScoreSnapshot = null,
     )
   }
 

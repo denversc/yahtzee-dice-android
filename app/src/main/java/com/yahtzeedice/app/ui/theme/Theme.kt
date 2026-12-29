@@ -53,7 +53,20 @@ private val EmeraldDarkColors =
 val IvoryDieSurface = Color(0xFFFAF7F0)
 val IvoryDieBorder = Color(0xFFD4CEC2)
 val DiePipDark = Color(0xFF1E1E24)
-val DiePipRed = Color(0xFFC63D2F)
+
+enum class ThemeMode {
+  LIGHT,
+  DARK,
+  SYSTEM,
+}
+
+@Composable
+fun ThemeMode.isDarkTheme(): Boolean =
+  when (this) {
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+  }
 
 @Composable
 fun YahtzeeTheme(

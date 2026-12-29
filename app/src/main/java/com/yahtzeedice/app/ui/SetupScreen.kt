@@ -82,12 +82,6 @@ fun SetupScreen(
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onBackground,
     )
-    Spacer(modifier = Modifier.height(4.dp))
-    Text(
-      text = "Official rules · 1 to 6 players",
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 
     Spacer(modifier = Modifier.height(28.dp))
 
@@ -187,7 +181,7 @@ fun SetupScreen(
 
     Spacer(modifier = Modifier.height(20.dp))
     Text(
-      text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TIME_UTC}",
+      text = "v${BuildConfig.VERSION_NAME}",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )

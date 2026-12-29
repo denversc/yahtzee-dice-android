@@ -9,7 +9,6 @@ enum class GamePhase {
 data class PlayerScorecard(
   val name: String,
   val scores: Map<YahtzeeCategory, Int> = emptyMap(),
-  val yahtzeeBonusCount: Int = 0,
 ) {
   val upperSubtotal: Int
     get() = YahtzeeCategory.upperCategories.sumOf { scores[it] ?: 0 }
@@ -25,20 +24,14 @@ data class PlayerScorecard(
   val lowerSubtotal: Int
     get() = YahtzeeCategory.lowerCategories.sumOf { scores[it] ?: 0 }
 
-  val yahtzeeBonusPoints: Int
-    get() = yahtzeeBonusCount * YahtzeeRules.YAHTZEE_BONUS_POINTS
-
   val lowerTotal: Int
-    get() = lowerSubtotal + yahtzeeBonusPoints
+    get() = lowerSubtotal
 
   val grandTotal: Int
     get() = upperTotal + lowerTotal
 
   val isComplete: Boolean
     get() = scores.size == YahtzeeCategory.entries.size
-
-  val hasScoredYahtzee50: Boolean
-    get() = scores[YahtzeeCategory.YAHTZEE] == YahtzeeRules.YAHTZEE_POINTS
 
   val upperComplete: Boolean
     get() = YahtzeeCategory.upperCategories.all { it in scores }
@@ -67,8 +60,7 @@ data class YahtzeeGameState(
   val held: List<Boolean> = List(YahtzeeRules.DICE_COUNT) { false },
   val rollCount: Int = 0,
   val rollSequence: Int = 0,
-  val lastEventMessage: String? = null,
-  val undoHistory: List<TurnSnapshot> = emptyList(),
+  val lastScoreSnapshot: TurnSnapshot? = null,
 ) {
   val currentPlayer: PlayerScorecard?
     get() = players.getOrNull(currentPlayerIndex)
@@ -83,19 +75,10 @@ data class YahtzeeGameState(
     get() = phase == GamePhase.PLAYING && rollCount > 0 && currentPlayer != null
 
   val canUndo: Boolean
-    get() = undoHistory.isNotEmpty()
+    get() = lastScoreSnapshot != null && rollCount == 0
 
   val diceSum: Int
     get() = if (rollCount > 0) dice.sum() else 0
-
-  val isBonusYahtzeeRoll: Boolean
-    get() {
-      val player = currentPlayer ?: return false
-      return rollCount > 0 && YahtzeeRules.isBonusYahtzee(dice, player)
-    }
-
-  val isJokerActive: Boolean
-    get() = isBonusYahtzeeRoll
 
   val eligibleScores: Map<YahtzeeCategory, Int>
     get() {

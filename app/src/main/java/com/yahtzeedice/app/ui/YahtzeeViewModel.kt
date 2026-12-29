@@ -8,6 +8,7 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,8 @@ data class YahtzeeUiState(
   val setupPlayerNames: List<String> = listOf("Player 1"),
   val canCancelSetup: Boolean = false,
   val showNewGameConfirm: Boolean = false,
+  val themeMode: ThemeMode = ThemeMode.SYSTEM,
+  val fullScreenEnabled: Boolean = true,
 )
 
 class YahtzeeViewModel(application: Application) : AndroidViewModel(application) {
@@ -43,14 +46,26 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
           game = persisted.state,
           setupPlayerNames = initialNames,
           canCancelSetup = false,
+          themeMode = persisted.themeMode,
+          fullScreenEnabled = persisted.fullScreenEnabled,
         )
     }
+  }
+
+  fun setThemeMode(mode: ThemeMode) {
+    _uiState.update { it.copy(themeMode = mode) }
+    viewModelScope.launch { store.saveThemeMode(mode) }
+  }
+
+  fun setFullScreenEnabled(enabled: Boolean) {
+    _uiState.update { it.copy(fullScreenEnabled = enabled) }
+    viewModelScope.launch { store.saveFullScreenEnabled(enabled) }
   }
 
   fun updateSetupPlayerName(index: Int, name: String) {
     _uiState.update { current ->
       if (index !in current.setupPlayerNames.indices) return@update current
-      val updated = current.setupPlayerNames.toMutableList().apply { this[index] = name.take(18) }
+      val updated = current.setupPlayerNames.toMutableList().apply { this[index] = name.take(100) }
       current.copy(setupPlayerNames = updated)
     }
   }

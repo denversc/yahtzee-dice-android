@@ -20,8 +20,8 @@
       android:fillColor="#1E1E24"
       android:pathData="M70,40 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
   <path
-      android:fillColor="#C63D2F"
-      android:pathData="M54,54 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+      android:fillColor="#1E1E24"
+      android:pathData="M54,54 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
   <path
       android:fillColor="#1E1E24"
       android:pathData="M38,68 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />

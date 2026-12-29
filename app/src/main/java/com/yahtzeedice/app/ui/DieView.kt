@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.ui.theme.DiePipDark
-import com.yahtzeedice.app.ui.theme.DiePipRed
 import com.yahtzeedice.app.ui.theme.IvoryDieBorder
 import com.yahtzeedice.app.ui.theme.IvoryDieSurface
 import kotlin.random.Random
@@ -186,7 +185,7 @@ fun DieView(
         if (isRolled) {
           DiePips(
             face = displayValue,
-            pipColor = if (displayValue == 1) DiePipRed else DiePipDark,
+            pipColor = DiePipDark,
             modifier = Modifier.fillMaxSize(),
           )
         } else {
@@ -232,7 +231,7 @@ fun StaticDiePreview(face: Int, modifier: Modifier = Modifier) {
   ) {
     DiePips(
       face = face,
-      pipColor = if (face == 1) DiePipRed else DiePipDark,
+      pipColor = DiePipDark,
       modifier = Modifier.fillMaxSize().padding(7.dp),
     )
   }
@@ -247,7 +246,7 @@ private fun DiePips(face: Int, pipColor: Color, modifier: Modifier = Modifier) {
     val top = size.height * 0.2f
     val middle = size.height * 0.5f
     val bottom = size.height * 0.8f
-    val radius = (minOf(size.width, size.height) * if (face == 1) 0.14f else 0.115f)
+    val radius = minOf(size.width, size.height) * 0.115f
 
     val positions =
       when (face) {

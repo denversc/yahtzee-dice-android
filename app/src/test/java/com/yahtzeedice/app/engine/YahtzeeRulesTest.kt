@@ -1,7 +1,5 @@
 package com.yahtzeedice.app.engine
 
-import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.maps.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import org.junit.Test
 
@@ -28,7 +26,7 @@ class YahtzeeRulesTest {
   }
 
   @Test
-  fun fullHouseRequiresExactThreeAndTwoWithoutJoker() {
+  fun fullHouseRequiresExactThreeAndTwo() {
     YahtzeeRules.standardScore(listOf(2, 2, 5, 5, 5), YahtzeeCategory.FULL_HOUSE) shouldBe 25
     YahtzeeRules.standardScore(listOf(5, 5, 5, 5, 5), YahtzeeCategory.FULL_HOUSE) shouldBe 0
     YahtzeeRules.standardScore(listOf(2, 2, 2, 2, 5), YahtzeeCategory.FULL_HOUSE) shouldBe 0
@@ -71,93 +69,35 @@ class YahtzeeRulesTest {
   }
 
   @Test
-  fun jokerRuleForcesMatchingUpperBoxFirst() {
-    val card =
+  fun subsequentYahtzeeAfter50UsesStandardScoringWithoutBonusOrJoker() {
+    val alice =
       PlayerScorecard(
-        name = "A",
+        name = "Alice",
         scores = mapOf(YahtzeeCategory.YAHTZEE to 50),
       )
     val dice = listOf(4, 4, 4, 4, 4)
 
-    YahtzeeRules.isBonusYahtzee(dice, card) shouldBe true
-    YahtzeeRules.eligibleScores(dice, card) shouldContainExactly mapOf(YahtzeeCategory.FOURS to 20)
-  }
-
-  @Test
-  fun jokerRuleAllowsAnyOpenLowerBoxWhenMatchingUpperIsFilled() {
-    val card =
-      PlayerScorecard(
-        name = "A",
-        scores =
-          mapOf(
-            YahtzeeCategory.YAHTZEE to 50,
-            YahtzeeCategory.FOURS to 16,
-            YahtzeeCategory.CHANCE to 22,
-          ),
-      )
-    val dice = listOf(4, 4, 4, 4, 4)
-
-    val eligible = YahtzeeRules.eligibleScores(dice, card)
-    eligible.keys.shouldContainExactlyInAnyOrder(
-      YahtzeeCategory.THREE_OF_A_KIND,
-      YahtzeeCategory.FOUR_OF_A_KIND,
-      YahtzeeCategory.FULL_HOUSE,
-      YahtzeeCategory.SMALL_STRAIGHT,
-      YahtzeeCategory.LARGE_STRAIGHT,
-    )
+    val eligible = YahtzeeRules.eligibleScores(dice, alice)
+    eligible.size shouldBe 12
+    eligible[YahtzeeCategory.FOURS] shouldBe 20
     eligible[YahtzeeCategory.THREE_OF_A_KIND] shouldBe 20
     eligible[YahtzeeCategory.FOUR_OF_A_KIND] shouldBe 20
-    eligible[YahtzeeCategory.FULL_HOUSE] shouldBe 25
-    eligible[YahtzeeCategory.SMALL_STRAIGHT] shouldBe 30
-    eligible[YahtzeeCategory.LARGE_STRAIGHT] shouldBe 40
-  }
-
-  @Test
-  fun jokerRuleForcesZeroInRemainingUpperBoxWhenAllLowerBoxesAreFilled() {
-    val card =
-      PlayerScorecard(
-        name = "A",
-        scores =
-          mapOf(
-            YahtzeeCategory.YAHTZEE to 50,
-            YahtzeeCategory.FIVES to 20,
-            YahtzeeCategory.THREE_OF_A_KIND to 18,
-            YahtzeeCategory.FOUR_OF_A_KIND to 24,
-            YahtzeeCategory.FULL_HOUSE to 25,
-            YahtzeeCategory.SMALL_STRAIGHT to 30,
-            YahtzeeCategory.LARGE_STRAIGHT to 40,
-            YahtzeeCategory.CHANCE to 20,
-          ),
-      )
-    val dice = listOf(5, 5, 5, 5, 5)
-    val eligible = YahtzeeRules.eligibleScores(dice, card)
-    eligible shouldContainExactly
-      mapOf(
-        YahtzeeCategory.ONES to 0,
-        YahtzeeCategory.TWOS to 0,
-        YahtzeeCategory.THREES to 0,
-        YahtzeeCategory.FOURS to 0,
-        YahtzeeCategory.SIXES to 0,
-      )
-  }
-
-  @Test
-  fun scratchedYahtzeeDoesNotAwardBonusOrTriggerJokerRules() {
-    val card =
-      PlayerScorecard(
-        name = "A",
-        scores = mapOf(YahtzeeCategory.YAHTZEE to 0),
-      )
-    val dice = listOf(6, 6, 6, 6, 6)
-
-    YahtzeeRules.isBonusYahtzee(dice, card) shouldBe false
-    val eligible = YahtzeeRules.eligibleScores(dice, card)
-    eligible.size shouldBe 12
+    eligible[YahtzeeCategory.CHANCE] shouldBe 20
     eligible[YahtzeeCategory.FULL_HOUSE] shouldBe 0
     eligible[YahtzeeCategory.SMALL_STRAIGHT] shouldBe 0
     eligible[YahtzeeCategory.LARGE_STRAIGHT] shouldBe 0
-    eligible[YahtzeeCategory.SIXES] shouldBe 30
-    eligible[YahtzeeCategory.CHANCE] shouldBe 30
+
+    var state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players = listOf(alice),
+        currentPlayerIndex = 0,
+        dice = dice,
+        rollCount = 1,
+      )
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.FOURS)
+    state.players[0].scores[YahtzeeCategory.FOURS] shouldBe 20
+    state.players[0].grandTotal shouldBe 70
   }
 
   @Test
@@ -186,37 +126,54 @@ class YahtzeeRulesTest {
     state.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
     state.canUndo shouldBe true
 
-    // Undo restores Alice's exact roll state so she can choose a different box.
+    // Undo restores Alice's exact roll state so she can choose a different box, and disables
+    // itself.
     state = YahtzeeRules.undoLastScore(state)
     state.currentPlayerIndex shouldBe 0
     state.rollCount shouldBe 2
     state.dice shouldBe listOf(5, 5, 5, 5, 5)
     state.players[0].scores.isEmpty() shouldBe true
+    state.canUndo shouldBe false
   }
 
   @Test
-  fun bonusYahtzeeAdds100AndUndoRevertsBonusCount() {
-    val alice =
-      PlayerScorecard(
-        name = "Alice",
-        scores = mapOf(YahtzeeCategory.YAHTZEE to 50),
-      )
+  fun undoIsDisabledAsSoonAsDiceAreRolledAgain() {
+    var state = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    state.canUndo shouldBe false
+
+    val aliceRoll = listOf(1, 1, 1, 2, 3).iterator()
+    state = YahtzeeRules.roll(state) { aliceRoll.next() }
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.ONES)
+    state.canUndo shouldBe true
+
+    val bobRoll = listOf(2, 3, 4, 5, 6).iterator()
+    state = YahtzeeRules.roll(state) { bobRoll.next() }
+    state.canUndo shouldBe false
+    state.lastScoreSnapshot shouldBe null
+    YahtzeeRules.undoLastScore(state) shouldBe state
+  }
+
+  @Test
+  fun undoRemainsEnabledOnGameOverImmediatelyAfterFinalScore() {
+    val almostDone =
+      YahtzeeCategory.entries.filter { it != YahtzeeCategory.CHANCE }.associateWith { 10 }
     var state =
       YahtzeeGameState(
         phase = GamePhase.PLAYING,
-        players = listOf(alice),
+        players = listOf(PlayerScorecard(name = "Alice", scores = almostDone)),
         currentPlayerIndex = 0,
-        dice = listOf(3, 3, 3, 3, 3),
-        rollCount = 1,
+        dice = listOf(3, 4, 5, 6, 6),
+        rollCount = 2,
       )
-    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.THREES)
-    state.players[0].scores[YahtzeeCategory.THREES] shouldBe 15
-    state.players[0].yahtzeeBonusCount shouldBe 1
-    state.players[0].yahtzeeBonusPoints shouldBe 100
-    state.players[0].grandTotal shouldBe 165
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.CHANCE)
+    state.phase shouldBe GamePhase.GAME_OVER
+    state.canUndo shouldBe true
 
     state = YahtzeeRules.undoLastScore(state)
-    state.players[0].yahtzeeBonusCount shouldBe 0
-    state.players[0].scores.containsKey(YahtzeeCategory.THREES) shouldBe false
+    state.phase shouldBe GamePhase.PLAYING
+    state.rollCount shouldBe 2
+    state.dice shouldBe listOf(3, 4, 5, 6, 6)
+    state.players[0].scores.containsKey(YahtzeeCategory.CHANCE) shouldBe false
+    state.canUndo shouldBe false
   }
 }
