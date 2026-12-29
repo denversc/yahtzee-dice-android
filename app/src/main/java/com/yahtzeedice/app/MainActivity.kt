@@ -139,6 +139,7 @@ private fun YahtzeeApp(
               SetupScreen(
                 playerNames = uiState.setupPlayerNames,
                 canCancel = uiState.canCancelSetup,
+                dieFinish = uiState.dieFinish,
                 onNameChange = viewModel::updateSetupPlayerName,
                 onAddPlayer = viewModel::addSetupPlayer,
                 onRemovePlayer = viewModel::removeSetupPlayer,
@@ -151,6 +152,7 @@ private fun YahtzeeApp(
                 game = uiState.game,
                 showNewGameConfirm = uiState.showNewGameConfirm,
                 fullScreenEnabled = uiState.fullScreenEnabled,
+                dieFinish = uiState.dieFinish,
                 onRoll = viewModel::roll,
                 onToggleHold = viewModel::toggleHold,
                 onScoreCategory = viewModel::scoreCategory,

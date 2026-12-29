@@ -1,15 +1,19 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,10 +45,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,11 +63,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +86,11 @@ import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.dice.DiceTrayShaderController
+import com.yahtzeedice.app.ui.dice.DiePose
+import com.yahtzeedice.app.ui.dice.DieRollTrajectory
+import com.yahtzeedice.app.ui.dice.Quat
+import com.yahtzeedice.app.ui.theme.DieFinish
 import com.yahtzeedice.app.ui.theme.FeltTrayDarkBottom
 import com.yahtzeedice.app.ui.theme.FeltTrayDarkRim
 import com.yahtzeedice.app.ui.theme.FeltTrayDarkTop
@@ -80,6 +99,7 @@ import com.yahtzeedice.app.ui.theme.FeltTrayLightRim
 import com.yahtzeedice.app.ui.theme.FeltTrayLightTop
 import com.yahtzeedice.app.ui.theme.FeltTrayOnText
 import com.yahtzeedice.app.ui.theme.FeltTraySubtleDot
+import com.yahtzeedice.app.ui.theme.HeldAccentGold
 import com.yahtzeedice.app.ui.theme.IvoryDieSurface
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 import kotlin.random.Random
@@ -92,6 +112,7 @@ fun GameScreen(
   game: YahtzeeGameState,
   showNewGameConfirm: Boolean,
   fullScreenEnabled: Boolean,
+  dieFinish: DieFinish,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
@@ -146,11 +167,11 @@ fun GameScreen(
     if (game.phase != GamePhase.GAME_OVER) {
       DiceTrayCard(
         game = game,
+        dieFinish = dieFinish,
         onToggleHold = { index ->
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onToggleHold(index)
         },
-        onRollSettled = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
         modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
       )
 
@@ -263,10 +284,11 @@ private fun GameTopBar(
 @Composable
 private fun DiceTrayCard(
   game: YahtzeeGameState,
+  dieFinish: DieFinish,
   onToggleHold: (Int) -> Unit,
-  onRollSettled: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val density = LocalDensity.current
   val isDark = LocalIsDarkTheme.current
   val topColor = if (isDark) FeltTrayDarkTop else FeltTrayLightTop
   val bottomColor = if (isDark) FeltTrayDarkBottom else FeltTrayLightBottom
@@ -275,14 +297,115 @@ private fun DiceTrayCard(
     val rng = Random(42)
     List(140) { Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat()) }
   }
-  var lastRollHapticSeq by remember { mutableIntStateOf(game.rollSequence) }
-  var settledCountForSeq by remember { mutableIntStateOf(0) }
-  val rollingDieCount = if (game.rollCount > 0) game.held.count { !it } else 0
-  LaunchedEffect(game.rollSequence) { settledCountForSeq = 0 }
 
-  Box(modifier = modifier.fillMaxWidth()) {
-    // Recessed felt background drawn inside rounded tray bounds; dice sit above without clipping
-    // so mid-hop tumbles remain unobstructed.
+  val shaderController = remember { DiceTrayShaderController() }
+  val shaderBrush = remember(shaderController) { ShaderBrush(shaderController.shader) }
+
+  var trayRootOffset by remember { mutableStateOf(Offset.Zero) }
+  val slotCentersInRoot = remember {
+    mutableStateListOf(Offset.Zero, Offset.Zero, Offset.Zero, Offset.Zero, Offset.Zero)
+  }
+  var slotSizePx by remember { mutableFloatStateOf(0f) }
+
+  var lastAnimatedSeq by remember { mutableIntStateOf(game.rollSequence) }
+  val diePoses = remember {
+    mutableStateListOf<DiePose>().apply {
+      repeat(YahtzeeRules.DICE_COUNT) { idx ->
+        add(DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(idx) { 1 })))
+      }
+    }
+  }
+  var frameTick by remember { mutableIntStateOf(0) }
+  val latestHeld by rememberUpdatedState(game.held)
+  val latestDice by rememberUpdatedState(game.dice)
+
+  val heldProgress =
+    List(YahtzeeRules.DICE_COUNT) { idx ->
+      animateFloatAsState(
+          targetValue = if (game.rollCount > 0 && game.held.getOrElse(idx) { false }) 1f else 0f,
+          animationSpec = spring(),
+          label = "held_progress_$idx",
+        )
+        .value
+    }
+
+  LaunchedEffect(game.rollSequence, game.rollCount, game.dice) {
+    val isRolled = game.rollCount > 0
+    if (!isRolled) {
+      lastAnimatedSeq = game.rollSequence
+      for (i in 0 until YahtzeeRules.DICE_COUNT) {
+        diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
+      }
+      frameTick++
+      return@LaunchedEffect
+    }
+
+    if (game.rollSequence == lastAnimatedSeq) {
+      for (i in 0 until YahtzeeRules.DICE_COUNT) {
+        diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
+      }
+      frameTick++
+      return@LaunchedEffect
+    }
+
+    lastAnimatedSeq = game.rollSequence
+    val plan =
+      DieRollTrajectory.createTrayPlan(
+        diceValues = game.dice,
+        held = game.held,
+        rollSequence = game.rollSequence,
+      )
+    val maxFinish = plan.filterNotNull().maxOfOrNull { it.finishTimeSec } ?: 0f
+    if (maxFinish <= 0f) {
+      for (i in 0 until YahtzeeRules.DICE_COUNT) {
+        diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
+      }
+      frameTick++
+      return@LaunchedEffect
+    }
+
+    val startNanos = withFrameNanos { it }
+    var elapsedSec = 0f
+    while (elapsedSec < maxFinish) {
+      elapsedSec = withFrameNanos { now -> ((now - startNanos) / 1_000_000_000.0).toFloat() }
+      for (i in 0 until YahtzeeRules.DICE_COUNT) {
+        val traj = plan[i]
+        val isHeldNow = latestHeld.getOrElse(i) { false }
+        diePoses[i] =
+          if (traj != null && !isHeldNow) {
+            traj.evaluate(elapsedSec)
+          } else {
+            DiePose(rotation = Quat.targetForFace(latestDice.getOrElse(i) { 1 }))
+          }
+      }
+      frameTick++
+    }
+
+    for (i in 0 until YahtzeeRules.DICE_COUNT) {
+      diePoses[i] = DiePose(rotation = Quat.targetForFace(latestDice.getOrElse(i) { 1 }))
+    }
+    frameTick++
+  }
+
+  // Snap any die immediately flat when toggled to HELD mid-roll.
+  LaunchedEffect(game.held) {
+    for (i in 0 until YahtzeeRules.DICE_COUNT) {
+      if (game.held.getOrElse(i) { false }) {
+        diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
+      }
+    }
+    frameTick++
+  }
+
+  val heldShiftPx = with(density) { 2.5.dp.toPx() }
+
+  Box(
+    modifier =
+      modifier.fillMaxWidth().onGloballyPositioned { coords ->
+        trayRootOffset = coords.positionInRoot()
+      },
+  ) {
+    // Layer 1: Recessed emerald felt tray background + BrassRing outlines behind held dice.
     Canvas(modifier = Modifier.matchParentSize()) {
       val cornerPx = 20.dp.toPx()
       val corner = CornerRadius(cornerPx, cornerPx)
@@ -340,11 +463,33 @@ private fun DiceTrayCard(
           brush =
             Brush.radialGradient(
               colors = listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
-              center = Offset(size.width * 0.5f, size.height * 0.58f),
+              center = Offset(size.width * 0.5f, size.height * 0.6f),
               radius = size.width * 0.55f,
             ),
           size = size,
         )
+
+        // BrassRing outlines around held dice slots (drawn on the felt beneath the 3D cubes).
+        if (game.rollCount > 0 && slotSizePx > 0f) {
+          val outset = 2.dp.toPx()
+          val ringStroke = 2.5.dp.toPx()
+          val ringCorner = CornerRadius(slotSizePx * 0.22f + outset)
+          for (i in 0 until YahtzeeRules.DICE_COUNT) {
+            val hp = heldProgress[i]
+            if (hp > 0.01f) {
+              val cx = slotCentersInRoot[i].x - trayRootOffset.x
+              val cy = slotCentersInRoot[i].y - trayRootOffset.y + heldShiftPx * hp
+              val ringSize = slotSizePx * (1f - 0.06f * hp) + outset * 2f
+              drawRoundRect(
+                color = HeldAccentGold.copy(alpha = hp),
+                topLeft = Offset(cx - ringSize * 0.5f, cy - ringSize * 0.5f),
+                size = Size(ringSize, ringSize),
+                cornerRadius = ringCorner,
+                style = Stroke(width = ringStroke),
+              )
+            }
+          }
+        }
       }
 
       // Outer rim border stroke.
@@ -356,6 +501,38 @@ private fun DiceTrayCard(
       )
     }
 
+    // Layer 2: Single tray-wide AGSL ray-marched rounded 3D dice shader (PerDie centered camera).
+    if (game.rollCount > 0) {
+      Canvas(modifier = Modifier.matchParentSize()) {
+        // State read guarantees Compose redraws the RuntimeShader on every animation frame.
+        val unusedTick = frameTick
+        if (unusedTick < 0 || slotSizePx <= 0f) return@Canvas
+
+        val dieHalfPx = slotSizePx * 0.5f
+        shaderController.setDieHalfPx(dieHalfPx)
+        shaderController.setCameraZ(9.0f)
+        shaderController.setFinish(dieFinish)
+
+        for (i in 0 until YahtzeeRules.DICE_COUNT) {
+          val hp = heldProgress[i]
+          val cx = slotCentersInRoot[i].x - trayRootOffset.x
+          val cy = slotCentersInRoot[i].y - trayRootOffset.y + heldShiftPx * hp
+          val dieScale = 1f - 0.06f * hp
+          shaderController.updateDie(
+            index = i,
+            slotX = cx,
+            slotY = cy,
+            pose = diePoses[i],
+            scale = dieScale,
+          )
+        }
+
+        drawRect(brush = shaderBrush)
+      }
+    }
+
+    // Layer 3: Header label, unrolled dashed slots, invisible accessibility targets, and HELD
+    // pills.
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -392,32 +569,60 @@ private fun DiceTrayCard(
         )
       }
 
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
         game.dice.forEachIndexed { index, value ->
-          DieView(
-            value = value,
-            isRolled = game.rollCount > 0,
-            isHeld = game.held[index],
-            canToggleHold = game.canHold,
-            rollSequence = game.rollSequence,
-            index = index,
-            onToggleHold = { onToggleHold(index) },
-            onSettled = {
-              if (lastRollHapticSeq != game.rollSequence) {
-                settledCountForSeq += 1
-                if (settledCountForSeq >= rollingDieCount.coerceAtLeast(1)) {
-                  lastRollHapticSeq = game.rollSequence
-                  onRollSettled()
-                }
+          val isRolled = game.rollCount > 0
+          val isHeld = game.held[index]
+          val description =
+            if (!isRolled) {
+              "Die ${index + 1}, not rolled yet"
+            } else if (isHeld) {
+              "Die ${index + 1}, showing $value, held"
+            } else {
+              "Die ${index + 1}, showing $value"
+            }
+
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier =
+              Modifier.weight(1f)
+                .semantics { contentDescription = description }
+                .clickable(
+                  enabled = game.canHold,
+                  role = Role.Checkbox,
+                  interactionSource = remember { MutableInteractionSource() },
+                  indication = null,
+                  onClick = { onToggleHold(index) },
+                ),
+          ) {
+            Box(
+              modifier =
+                Modifier.fillMaxWidth().aspectRatio(1f).onGloballyPositioned { coords ->
+                  val pos = coords.positionInRoot()
+                  slotSizePx = coords.size.width.toFloat()
+                  slotCentersInRoot[index] =
+                    Offset(
+                      pos.x + coords.size.width * 0.5f,
+                      pos.y + coords.size.height * 0.5f,
+                    )
+                },
+            ) {
+              if (!isRolled) {
+                UnrolledDieSlot(modifier = Modifier.fillMaxSize())
               }
-            },
-            modifier = Modifier.weight(1f),
-          )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(modifier = Modifier.height(16.dp), contentAlignment = Alignment.Center) {
+              if (isRolled && isHeld) {
+                HeldBadge()
+              }
+            }
+          }
         }
       }
     }

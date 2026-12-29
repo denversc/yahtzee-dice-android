@@ -46,9 +46,9 @@ data class Quat(
   }
 
   /**
-   * Writes the 3x3 rotation matrix rows of the **conjugate** (inverse) rotation into [out]
-   * starting at [offset] (9 floats: row0.xyz, row1.xyz, row2.xyz). Multiplying a world-space
-   * vector by these rows transforms it straight into the die's local SDF coordinate frame.
+   * Writes the 3x3 rotation matrix rows of the **conjugate** (inverse) rotation into [out] starting
+   * at [offset] (9 floats: row0.xyz, row1.xyz, row2.xyz). Multiplying a world-space vector by these
+   * rows transforms it straight into the die's local SDF coordinate frame.
    */
   fun writeInverseRowsInto(out: FloatArray, offset: Int) {
     val qx = -x
@@ -294,7 +294,8 @@ class DieRollTrajectory(
         val speed =
           when {
             sampleT < imp0 -> speeds[0] * (1f - 0.14f * (sampleT / max(0.001f, imp0)))
-            sampleT < imp1 -> speeds[1] * (1f - 0.22f * ((sampleT - imp0) / max(0.001f, imp1 - imp0)))
+            sampleT < imp1 ->
+              speeds[1] * (1f - 0.22f * ((sampleT - imp0) / max(0.001f, imp1 - imp0)))
             else -> {
               val frac = ((sampleT - imp1) / max(0.001f, airTotal - imp1)).coerceIn(0f, 1f)
               speeds[2] * (1f - frac).toDouble().pow(1.35).toFloat()
@@ -319,7 +320,8 @@ class DieRollTrajectory(
       val fullTurns = 2 + rng.nextInt(2) // 2 or 3 full revolutions
       val dir = if (rng.nextBoolean()) 1f else -1f
       val totalAngle1 = fullTurns * (PI.toFloat() * 2f) * dir
-      val totalAngle2 = (0.45f + rng.nextFloat() * 0.65f) * PI.toFloat() * (if (rng.nextBoolean()) 1f else -1f)
+      val totalAngle2 =
+        (0.45f + rng.nextFloat() * 0.65f) * PI.toFloat() * (if (rng.nextBoolean()) 1f else -1f)
       val rockAmp = (0.08f + rng.nextFloat() * 0.055f) * dir
 
       return DieRollTrajectory(
@@ -362,8 +364,11 @@ class DieRollTrajectory(
         if (held.getOrElse(index) { false }) {
           null
         } else {
-          val offset = (baseOffsets[index % baseOffsets.size] + (rng.nextFloat() - 0.5f) * 0.02f)
-            .coerceIn(0f, STAGGER_WINDOW_SEC)
+          val offset =
+            (baseOffsets[index % baseOffsets.size] + (rng.nextFloat() - 0.5f) * 0.02f).coerceIn(
+              0f,
+              STAGGER_WINDOW_SEC,
+            )
           val delay = index * 0.014f + rng.nextFloat() * 0.012f
           val duration = BASE_DURATION_SEC + offset
           create(
