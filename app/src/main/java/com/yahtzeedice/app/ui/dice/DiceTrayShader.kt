@@ -62,11 +62,11 @@ uniform float3 uR4a;
 uniform float3 uR4b;
 uniform float3 uR4c;
 
-const float3 LIGHT_DIR = float3(-0.37139, 0.44567, 0.81706); // normalize(-0.38, 0.45, 0.82)
+const float3 LIGHT_DIR = float3(-0.20, 0.24, 0.95); // steeper overhead for tight soft shadows
 const float CORNER_R = 0.175;
-const float PIP_OFFSET = 0.47;
-const float PIP_OFFSET_6Y = 0.50;
-const float PIP_DEPTH_RATIO = 0.58;
+const float PIP_OFFSET = 0.435;
+const float PIP_OFFSET_6Y = 0.535;
+const float PIP_DEPTH_RATIO = 0.62;
 
 float3 toLocal(float3 v, float3 ra, float3 rb, float3 rc) {
   return float3(dot(ra, v), dot(rb, v), dot(rc, v));
@@ -88,7 +88,7 @@ float sdRoundBox(float3 p) {
 float2 pipField(float3 p) {
   float3 ap = abs(p);
   float minD = 10.0;
-  float pr = 0.21;
+  float pr = 0.22;
   float2 uv = float2(0.0);
   float face = 0.0;
   float signAxis = 1.0;
@@ -115,7 +115,7 @@ float2 pipField(float3 p) {
 
   float dz = signAxis - (1.0 + pr * PIP_DEPTH_RATIO);
   if (face == 1.0) {
-    pr = 0.23;
+    pr = 0.255;
     float dz1 = signAxis - (1.0 + pr * PIP_DEPTH_RATIO);
     minD = length(float3(uv, dz1)) - pr;
   } else if (face == 2.0) {
@@ -136,18 +136,21 @@ float2 pipField(float3 p) {
     float dMid = length(float3(uv, dz)) - pr;
     minD = min(dCorners, dMid);
   } else {
-    // Face 6: 2 columns x 3 rows using symmetry.
+    // Face 6: 2 columns x 3 rows using symmetry; slightly tighter Y radius for crisp row gaps.
+    float pr6 = 0.205;
+    float dz6 = signAxis - (1.0 + pr6 * PIP_DEPTH_RATIO);
     float ax = abs(uv.x) - PIP_OFFSET;
     float ay = abs(uv.y) - PIP_OFFSET_6Y;
-    float dOuter = length(float3(ax, ay, dz)) - pr;
-    float dMid = length(float3(ax, uv.y, dz)) - pr;
+    float dOuter = length(float3(ax, ay, dz6)) - pr6;
+    float dMid = length(float3(ax, uv.y, dz6)) - pr6;
     minD = min(dOuter, dMid);
+    pr = pr6;
   }
 
   return float2(minD, pr);
 }
 
-// Smooth maximum for crisp yet slightly chamfered dimple rims.
+// Tight smooth maximum for crisp carved dimple lips without fuzzy outer halos.
 float smax(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(a, b, h) + k * h * (1.0 - h);
@@ -155,9 +158,9 @@ float smax(float a, float b, float k) {
 
 float sdDie(float3 p) {
   float box = sdRoundBox(p);
-  if (box > 0.25) return box;
+  if (box > 0.20) return box;
   float2 pf = pipField(p);
-  return smax(box, -pf.x, 0.032);
+  return smax(box, -pf.x, 0.008);
 }
 
 float3 calcNormal(float3 p) {
@@ -176,7 +179,7 @@ float hash21(float2 p) {
   return fract(p.x * p.y);
 }
 
-// Evaluates shadow darkness on the felt plane z = 0 for a single die.
+// Evaluates tight, soft shadow darkness on the felt/tray plane z = 0 for a single die.
 float evalShadow(
   float2 fragCoord,
   float2 slot,
@@ -191,15 +194,15 @@ float evalShadow(
   // Cast point slightly offset along inverse light direction onto z=0 plane.
   float3 shadowTarget = center - LIGHT_DIR * (center.z / LIGHT_DIR.z);
   float dxy = length(pNorm - shadowTarget.xy);
-  if (dxy > dieScale * 2.5 + pos.z * 0.65) return 0.0;
+  if (dxy > dieScale * 1.95 + pos.z * 0.45) return 0.0;
 
-  // March short soft-shadow ray from felt surface point toward light source.
+  // Short soft-shadow ray from tray surface point toward overhead light source.
   float3 ro = float3(pNorm.x, pNorm.y, 0.01);
   float3 rd = LIGHT_DIR;
   float t = 0.0;
   float minSoft = 1.0;
-  float k = mix(5.8, 2.2, clamp(pos.z * 0.65, 0.0, 1.0));
-  for (int i = 0; i < 12; i++) {
+  float k = mix(4.0, 2.0, clamp(pos.z * 0.65, 0.0, 1.0));
+  for (int i = 0; i < 10; i++) {
     float3 wp = ro + rd * t;
     float3 lp = toLocal(wp - center, ra, rb, rc) / dieScale;
     float d = sdRoundBox(lp) * dieScale;
@@ -207,13 +210,14 @@ float evalShadow(
       minSoft = 0.0;
       break;
     }
-    minSoft = min(minSoft, k * d / max(t, 0.14));
-    t += clamp(d, 0.08, 0.55);
-    if (t > 4.2) break;
+    minSoft = min(minSoft, k * d / max(t, 0.16));
+    t += clamp(d, 0.08, 0.45);
+    if (t > 2.4) break;
   }
   float occ = 1.0 - clamp(minSoft, 0.0, 1.0);
-  float heightFade = 1.0 / (1.0 + pos.z * 0.42);
-  return occ * heightFade * 0.50;
+  float radialFade = 1.0 - smoothstep(dieScale * 1.15, dieScale * 1.85 + pos.z * 0.4, dxy);
+  float heightFade = 1.0 / (1.0 + pos.z * 0.55);
+  return occ * radialFade * heightFade * 0.30;
 }
 
 // Ray-marches a single die with its own PerDie centered perspective camera.
@@ -281,52 +285,54 @@ float4 evalDie(
   float3 viewDir = -rd;
 
   float2 pf = pipField(hitL);
-  // Crisp anti-aliased charcoal ink mask inside carved dimples (all 6 faces charcoal).
-  float pipMask = 1.0 - smoothstep(-0.018, 0.014, pf.x);
-  // Subtle ambient occlusion around the rim and floor of each dimple.
-  float dimpleAo = smoothstep(-0.02, 0.14, pf.x);
+  // Razor-crisp ~1 px screen-space anti-aliased ink edge strictly inside the carved dimple.
+  float pipEdge = max(0.008, 1.35 / uDieHalfPx);
+  float pipMask = 1.0 - smoothstep(-pipEdge * 0.45, pipEdge * 0.55, pf.x);
+  // Confine ambient occlusion strictly inside the dimple so zero grey halo bleeds onto ivory.
+  float dimpleAo = mix(0.84, 1.0, smoothstep(-0.045, 0.0, pf.x));
 
   // Subtle bone micro-grain for Matte mode.
-  float grain = (hash21(floor(hitL.xy * 42.0 + hitL.z * 19.0)) - 0.5) * 0.032;
+  float grain = (hash21(floor(hitL.xy * 42.0 + hitL.z * 19.0)) - 0.5) * 0.030;
 
-  float3 glossyIvory = float3(0.99, 0.965, 0.915);
-  float3 matteBone = float3(0.945, 0.91, 0.84) + float3(grain);
+  float3 glossyIvory = float3(0.992, 0.972, 0.928);
+  float3 matteBone = float3(0.95, 0.918, 0.858) + float3(grain);
   float3 ivoryBase = mix(glossyIvory, matteBone, uFinish);
 
-  // Slightly cool deep charcoal ink inside pips (higher depth cue).
-  float3 pipColor = mix(float3(0.095, 0.095, 0.115), float3(0.14, 0.14, 0.16), uFinish);
-  float3 albedo = mix(ivoryBase, pipColor, pipMask);
+  // Deep near-black charcoal ink inside pips (distinct and high contrast in both finishes).
+  float3 pipColor = mix(float3(0.035, 0.035, 0.048), float3(0.055, 0.055, 0.072), uFinish);
 
-  // Directional lighting + warm bounce fill from the emerald felt underneath.
+  // Directional lighting with neutral ambient fill.
   float ndotl = max(dot(nW, LIGHT_DIR), 0.0);
   float3 halfVec = normalize(LIGHT_DIR + viewDir);
   float ndoth = max(dot(nW, halfVec), 0.0);
   float ndotv = max(dot(nW, viewDir), 0.0);
 
   // Soft wrap diffuse keeps ivory bevels creamy instead of harsh black.
-  float wrapDiff = clamp((dot(nW, LIGHT_DIR) + 0.25) / 1.25, 0.0, 1.0);
-  float ambient = 0.34 + 0.08 * max(nW.z, 0.0);
-  float3 bounceFill = float3(0.04, 0.08, 0.065) * max(-nW.z, 0.0);
+  float wrapDiff = clamp((dot(nW, LIGHT_DIR) + 0.28) / 1.28, 0.0, 1.0);
+  float ambient = 0.36 + 0.08 * max(nW.z, 0.0);
 
-  // Glossy vs Matte specular response.
-  float specTightPow = mix(60.0, 14.0, uFinish);
-  float specTightAmp = mix(0.56, 0.11, uFinish);
-  float specBroad = pow(ndoth, 12.0) * mix(0.14, 0.05, uFinish);
-  float spec = (pow(ndoth, specTightPow) * specTightAmp + specBroad) * (1.0 - pipMask * 0.88);
+  // Glossy vs Matte specular response (suppressed inside pip ink so dots never wash out).
+  float specTightPow = mix(64.0, 14.0, uFinish);
+  float specTightAmp = mix(0.54, 0.10, uFinish);
+  float specBroad = pow(ndoth, 12.0) * mix(0.13, 0.04, uFinish);
+  float spec = (pow(ndoth, specTightPow) * specTightAmp + specBroad) * (1.0 - pipMask * 0.98);
 
-  // Subtle rim Fresnel sheen along rounded corners.
-  float fresnel = pow(1.0 - ndotv, 3.6) * mix(0.18, 0.06, uFinish) * (1.0 - pipMask * 0.7);
+  // Subtle rim Fresnel sheen along rounded corners (suppressed inside pips).
+  float fresnel = pow(1.0 - ndotv, 3.6) * mix(0.16, 0.05, uFinish) * (1.0 - pipMask * 0.98);
 
-  // Slight pip interior occlusion so dimples read unmistakably concave.
-  float ao = mix(0.62, 1.0, dimpleAo) * mix(1.0, 0.82, pipMask * (1.0 - ndotl));
-  float3 color =
-    albedo * ((ambient + 0.64 * wrapDiff) * ao) +
-    bounceFill +
-    float3(1.0, 0.99, 0.96) * (spec + fresnel);
+  float3 ivoryLit =
+    ivoryBase * ((ambient + 0.62 * wrapDiff) * dimpleAo) +
+    float3(1.0, 0.99, 0.97) * (spec + fresnel);
 
-  // Gentle edge bevel darkening for rich depth separation against felt.
-  float edgeGlow = mix(0.95, 1.0, smoothstep(0.0, 0.22, ndotv));
-  color *= edgeGlow;
+  // Keep ink dark and crisp while preserving a subtle concave lighting gradient inside the bowl.
+  float3 pipLit = pipColor * (0.68 + 0.42 * ndotl);
+  float3 color = mix(ivoryLit, pipLit, pipMask);
+
+  // CrispRim: warm taupe-stone contour darkening along outer bevel for clean separation on light
+  // and dark DynamicSurface trays.
+  float rimFactor = smoothstep(0.0, 0.30, ndotv);
+  float3 rimTint = float3(0.62, 0.58, 0.52);
+  color = mix(color * rimTint, color, mix(0.28, 1.0, rimFactor));
 
   outT = shadeT;
   return float4(clamp(color, 0.0, 1.0), coverage);
