@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -84,6 +86,7 @@ fun GameScreen(
   val haptics = LocalHapticFeedback.current
   var showGameOverDialog by
     remember(game.phase) { mutableStateOf(game.phase == GamePhase.GAME_OVER) }
+  var showAboutDialog by remember { mutableStateOf(false) }
 
   Column(
     modifier =
@@ -96,6 +99,7 @@ fun GameScreen(
         onUndo()
       },
       onNewGameClick = onNewGameClick,
+      onAboutClick = { showAboutDialog = true },
     )
 
     if (game.phase == GamePhase.GAME_OVER) {
@@ -150,6 +154,35 @@ fun GameScreen(
     )
   }
 
+  if (showAboutDialog) {
+    AlertDialog(
+      onDismissRequest = { showAboutDialog = false },
+      icon = {
+        Icon(
+          imageVector = Icons.Filled.Casino,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+      },
+      title = { Text("Yahtzee Dice") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+          Text(
+            text = "Built ${BuildConfig.BUILD_TIME_UTC}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showAboutDialog = false }) {
+          Text("Close")
+        }
+      },
+    )
+  }
+
   if (game.phase == GamePhase.GAME_OVER && showGameOverDialog) {
     GameOverDialog(
       game = game,
@@ -165,6 +198,7 @@ private fun GameTopBar(
   game: YahtzeeGameState,
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
+  onAboutClick: () -> Unit,
 ) {
   val activeName = game.currentPlayer?.name ?: "Yahtzee"
   Row(
@@ -209,6 +243,12 @@ private fun GameTopBar(
       Icon(
         imageVector = Icons.Filled.Refresh,
         contentDescription = "New game",
+      )
+    }
+    IconButton(onClick = onAboutClick) {
+      Icon(
+        imageVector = Icons.Filled.Info,
+        contentDescription = "About",
       )
     }
   }

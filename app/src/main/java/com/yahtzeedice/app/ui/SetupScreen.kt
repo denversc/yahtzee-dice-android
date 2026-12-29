@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.engine.YahtzeeRules
 
 @Composable
@@ -183,5 +184,12 @@ fun SetupScreen(
         Text("Back to Current Game")
       }
     }
+
+    Spacer(modifier = Modifier.height(20.dp))
+    Text(
+      text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TIME_UTC}",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+    )
   }
 }
