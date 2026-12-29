@@ -20,6 +20,8 @@ internal const val AGSL_DICE_SHADER_SRC =
 uniform float uDieHalfPx;
 uniform float uCamZ;
 uniform float uFinish; // 0.0 = Glossy, 1.0 = Matte
+uniform float uDarkMode; // 0.0 = Light, 1.0 = Dark
+uniform float3 uShadowColor; // theme-tinted cast shadow color (0..1)
 
 // Per-die uniforms (0..4) kept explicit to avoid dynamic array indexing quirks across GPUs.
 uniform float uVisible0;
@@ -289,17 +291,21 @@ float4 evalDie(
   float pipEdge = max(0.008, 1.35 / uDieHalfPx);
   float pipMask = 1.0 - smoothstep(-pipEdge * 0.45, pipEdge * 0.55, pf.x);
   // Confine ambient occlusion strictly inside the dimple so zero grey halo bleeds onto ivory.
-  float dimpleAo = mix(0.84, 1.0, smoothstep(-0.045, 0.0, pf.x));
+  float dimpleAo = mix(0.86, 1.0, smoothstep(-0.04, 0.0, pf.x));
 
   // Subtle bone micro-grain for Matte mode.
-  float grain = (hash21(floor(hitL.xy * 42.0 + hitL.z * 19.0)) - 0.5) * 0.030;
+  float grain = (hash21(floor(hitL.xy * 42.0 + hitL.z * 19.0)) - 0.5) * 0.028;
 
-  float3 glossyIvory = float3(0.992, 0.972, 0.928);
-  float3 matteBone = float3(0.95, 0.918, 0.858) + float3(grain);
-  float3 ivoryBase = mix(glossyIvory, matteBone, uFinish);
+  // Calmer, warmer ivory in Dark mode so dice don't glare pure white against dark slate trays.
+  float3 lightGlossy = float3(0.985, 0.962, 0.916);
+  float3 darkGlossy = float3(0.84, 0.808, 0.748);
+  float3 lightMatte = float3(0.945, 0.912, 0.852) + float3(grain);
+  float3 darkMatte = float3(0.79, 0.758, 0.698) + float3(grain);
+  float3 ivoryBase =
+    mix(mix(lightGlossy, darkGlossy, uDarkMode), mix(lightMatte, darkMatte, uDarkMode), uFinish);
 
-  // Deep near-black charcoal ink inside pips (distinct and high contrast in both finishes).
-  float3 pipColor = mix(float3(0.035, 0.035, 0.048), float3(0.055, 0.055, 0.072), uFinish);
+  // True deep near-black charcoal ink inside pips (stays genuinely dark after display encoding).
+  float3 pipColor = mix(float3(0.008, 0.008, 0.012), float3(0.014, 0.014, 0.020), uFinish);
 
   // Directional lighting with neutral ambient fill.
   float ndotl = max(dot(nW, LIGHT_DIR), 0.0);
@@ -309,23 +315,26 @@ float4 evalDie(
 
   // Soft wrap diffuse keeps ivory bevels creamy instead of harsh black.
   float wrapDiff = clamp((dot(nW, LIGHT_DIR) + 0.28) / 1.28, 0.0, 1.0);
-  float ambient = 0.36 + 0.08 * max(nW.z, 0.0);
+  float ambient = mix(0.36, 0.30, uDarkMode) + 0.08 * max(nW.z, 0.0);
 
-  // Glossy vs Matte specular response (suppressed inside pip ink so dots never wash out).
+  // Glossy vs Matte specular response (fully suppressed inside pip ink so dots never wash out).
   float specTightPow = mix(64.0, 14.0, uFinish);
-  float specTightAmp = mix(0.54, 0.10, uFinish);
-  float specBroad = pow(ndoth, 12.0) * mix(0.13, 0.04, uFinish);
-  float spec = (pow(ndoth, specTightPow) * specTightAmp + specBroad) * (1.0 - pipMask * 0.98);
+  float specTightAmp = mix(0.50, 0.10, uFinish) * mix(1.0, 0.78, uDarkMode);
+  float specBroad = pow(ndoth, 12.0) * mix(0.12, 0.04, uFinish) * mix(1.0, 0.78, uDarkMode);
+  float spec = (pow(ndoth, specTightPow) * specTightAmp + specBroad) * (1.0 - pipMask);
 
   // Subtle rim Fresnel sheen along rounded corners (suppressed inside pips).
-  float fresnel = pow(1.0 - ndotv, 3.6) * mix(0.16, 0.05, uFinish) * (1.0 - pipMask * 0.98);
+  float fresnel =
+    pow(1.0 - ndotv, 3.6) * mix(0.15, 0.05, uFinish) * mix(1.0, 0.72, uDarkMode) * (1.0 - pipMask);
 
   float3 ivoryLit =
     ivoryBase * ((ambient + 0.62 * wrapDiff) * dimpleAo) +
     float3(1.0, 0.99, 0.97) * (spec + fresnel);
 
-  // Keep ink dark and crisp while preserving a subtle concave lighting gradient inside the bowl.
-  float3 pipLit = pipColor * (0.68 + 0.42 * ndotl);
+  // Keep the pip center deepest/darkest near-black instead of lighting the floor into a pale grey
+  // "donut"; subtle concave rim shading stays dark while still reading slightly sculpted.
+  float depthShade = mix(0.95, 0.42, clamp(ndotl, 0.0, 1.0));
+  float3 pipLit = pipColor * depthShade;
   float3 color = mix(ivoryLit, pipLit, pipMask);
 
   // CrispRim: warm taupe-stone contour darkening along outer bevel for clean separation on light
@@ -333,6 +342,11 @@ float4 evalDie(
   float rimFactor = smoothstep(0.0, 0.30, ndotv);
   float3 rimTint = float3(0.62, 0.58, 0.52);
   color = mix(color * rimTint, color, mix(0.28, 1.0, rimFactor));
+
+  // Gentle highlight knee roll-off so specular highlights stay creamy instead of flat-clipping.
+  float3 knee = float3(0.82);
+  float3 over = max(color - knee, float3(0.0));
+  color = min(color, knee) + over / (float3(1.0) + over * 2.6);
 
   outT = shadeT;
   return float4(clamp(color, 0.0, 1.0), coverage);
@@ -373,9 +387,9 @@ half4 main(float2 fragCoord) {
     if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
   }
 
-  // Composite die over soft black felt shadow (premultiplied alpha output).
+  // Composite die over soft theme-tinted shadow (premultiplied alpha output).
   float outA = bestA + shadow * (1.0 - bestA);
-  float3 premulRgb = bestRgb * bestA;
+  float3 premulRgb = bestRgb * bestA + uShadowColor * shadow * (1.0 - bestA);
   return half4(premulRgb, outA);
 }
 """
@@ -388,6 +402,8 @@ internal class DiceTrayShaderController {
     shader.setFloatUniform("uCamZ", 9.0f)
     shader.setFloatUniform("uDieHalfPx", 60f)
     shader.setFloatUniform("uFinish", 0f)
+    shader.setFloatUniform("uDarkMode", 0f)
+    shader.setFloatUniform("uShadowColor", 0.08f, 0.10f, 0.14f)
     for (i in 0..4) {
       setDieHidden(i)
     }
@@ -403,6 +419,19 @@ internal class DiceTrayShaderController {
 
   fun setFinish(finish: DieFinish) {
     shader.setFloatUniform("uFinish", if (finish == DieFinish.MATTE) 1f else 0f)
+  }
+
+  fun setDarkMode(isDark: Boolean) {
+    shader.setFloatUniform("uDarkMode", if (isDark) 1f else 0f)
+  }
+
+  fun setShadowColor(r: Float, g: Float, b: Float) {
+    shader.setFloatUniform(
+      "uShadowColor",
+      r.coerceIn(0f, 1f),
+      g.coerceIn(0f, 1f),
+      b.coerceIn(0f, 1f),
+    )
   }
 
   fun setDieHidden(index: Int) {
