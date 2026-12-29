@@ -1,10 +1,9 @@
 package com.yahtzeedice.app.ui.dice
 
 import android.graphics.RuntimeShader
-import com.yahtzeedice.app.ui.theme.DieFinish
 
 /**
- * Single tray-wide AGSL ray-marched rounded 3D dice shader.
+ * Single tray-wide AGSL ray-marched rounded 3D dice shader (always glossy ivory finish).
  *
  * Uses a `PerDie` centered perspective camera directly above each die's slot so every settled die
  * shows a pure, distraction-free top face (identical to the center die) while keeping full 3D
@@ -12,14 +11,13 @@ import com.yahtzeedice.app.ui.theme.DieFinish
  *
  * Coordinate convention (in die-half units, where a resting cube spans [-1, 1]^3):
  * - +X right, +Y up (screen Y flipped), +Z toward the viewer
- * - Felt plane sits at z = 0; resting die top face sits at z = 2.0
+ * - Tray plane sits at z = 0; resting die top face sits at z = 2.0
  * - Opposite faces sum to 7: +Z=1, -Z=6, +Y=2, -Y=5, +X=3, -X=4
  */
 internal const val AGSL_DICE_SHADER_SRC =
   """
 uniform float uDieHalfPx;
 uniform float uCamZ;
-uniform float uFinish; // 0.0 = Glossy, 1.0 = Matte
 uniform float uDarkMode; // 0.0 = Light, 1.0 = Dark
 uniform float3 uShadowColor; // theme-tinted cast shadow color (0..1)
 
@@ -66,6 +64,7 @@ uniform float3 uR4c;
 
 const float3 LIGHT_DIR = float3(-0.20, 0.24, 0.95); // steeper overhead for tight soft shadows
 const float CORNER_R = 0.175;
+const float PIP_RADIUS = 0.21; // uniform Medium radius across all 6 faces
 const float PIP_OFFSET = 0.435;
 const float PIP_OFFSET_6Y = 0.535;
 const float PIP_DEPTH_RATIO = 0.62;
@@ -86,11 +85,8 @@ float sdRoundBox(float3 p) {
 }
 
 // Minimum distance to the carved dimple sphere centers on the dominant face (1..6).
-// Returns (dimpleSdf, pipRadius).
-float2 pipField(float3 p) {
+float pipField(float3 p) {
   float3 ap = abs(p);
-  float minD = 10.0;
-  float pr = 0.22;
   float2 uv = float2(0.0);
   float face = 0.0;
   float signAxis = 1.0;
@@ -115,41 +111,34 @@ float2 pipField(float3 p) {
     }
   }
 
-  float dz = signAxis - (1.0 + pr * PIP_DEPTH_RATIO);
+  float dz = signAxis - (1.0 + PIP_RADIUS * PIP_DEPTH_RATIO);
   if (face == 1.0) {
-    pr = 0.255;
-    float dz1 = signAxis - (1.0 + pr * PIP_DEPTH_RATIO);
-    minD = length(float3(uv, dz1)) - pr;
+    return length(float3(uv, dz)) - PIP_RADIUS;
   } else if (face == 2.0) {
-    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz)) - pr;
-    float d1 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz)) - pr;
-    minD = min(d0, d1);
+    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz)) - PIP_RADIUS;
+    float d1 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz)) - PIP_RADIUS;
+    return min(d0, d1);
   } else if (face == 3.0) {
-    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz)) - pr;
-    float d1 = length(float3(uv, dz)) - pr;
-    float d2 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz)) - pr;
-    minD = min(d0, min(d1, d2));
+    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz)) - PIP_RADIUS;
+    float d1 = length(float3(uv, dz)) - PIP_RADIUS;
+    float d2 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz)) - PIP_RADIUS;
+    return min(d0, min(d1, d2));
   } else if (face == 4.0) {
     float2 q = abs(uv) - float2(PIP_OFFSET, PIP_OFFSET);
-    minD = length(float3(q, dz)) - pr;
+    return length(float3(q, dz)) - PIP_RADIUS;
   } else if (face == 5.0) {
     float2 q = abs(uv) - float2(PIP_OFFSET, PIP_OFFSET);
-    float dCorners = length(float3(q, dz)) - pr;
-    float dMid = length(float3(uv, dz)) - pr;
-    minD = min(dCorners, dMid);
+    float dCorners = length(float3(q, dz)) - PIP_RADIUS;
+    float dMid = length(float3(uv, dz)) - PIP_RADIUS;
+    return min(dCorners, dMid);
   } else {
-    // Face 6: 2 columns x 3 rows using symmetry; slightly tighter Y radius for crisp row gaps.
-    float pr6 = 0.205;
-    float dz6 = signAxis - (1.0 + pr6 * PIP_DEPTH_RATIO);
+    // Face 6: 2 columns x 3 rows using symmetry with the same uniform PIP_RADIUS.
     float ax = abs(uv.x) - PIP_OFFSET;
     float ay = abs(uv.y) - PIP_OFFSET_6Y;
-    float dOuter = length(float3(ax, ay, dz6)) - pr6;
-    float dMid = length(float3(ax, uv.y, dz6)) - pr6;
-    minD = min(dOuter, dMid);
-    pr = pr6;
+    float dOuter = length(float3(ax, ay, dz)) - PIP_RADIUS;
+    float dMid = length(float3(ax, uv.y, dz)) - PIP_RADIUS;
+    return min(dOuter, dMid);
   }
-
-  return float2(minD, pr);
 }
 
 // Tight smooth maximum for crisp carved dimple lips without fuzzy outer halos.
@@ -161,8 +150,8 @@ float smax(float a, float b, float k) {
 float sdDie(float3 p) {
   float box = sdRoundBox(p);
   if (box > 0.20) return box;
-  float2 pf = pipField(p);
-  return smax(box, -pf.x, 0.008);
+  float pf = pipField(p);
+  return smax(box, -pf, 0.008);
 }
 
 float3 calcNormal(float3 p) {
@@ -175,13 +164,8 @@ float3 calcNormal(float3 p) {
   );
 }
 
-float hash21(float2 p) {
-  p = fract(p * float2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-// Evaluates tight, soft shadow darkness on the felt/tray plane z = 0 for a single die.
+// Evaluates RollingOnly cast shadow on the tray plane z = 0.
+// Smoothly fades to 0.0 as each die lands so settled dice remain smudge-free in both themes.
 float evalShadow(
   float2 fragCoord,
   float2 slot,
@@ -191,14 +175,15 @@ float evalShadow(
   float3 rb,
   float3 rc
 ) {
+  if (pos.z <= 0.005) return 0.0;
+  float airFade = smoothstep(0.0, 0.22, pos.z);
+
   float2 pNorm = float2(fragCoord.x - slot.x, -(fragCoord.y - slot.y)) / uDieHalfPx;
   float3 center = float3(pos.x, pos.y, pos.z + dieScale);
-  // Cast point slightly offset along inverse light direction onto z=0 plane.
   float3 shadowTarget = center - LIGHT_DIR * (center.z / LIGHT_DIR.z);
   float dxy = length(pNorm - shadowTarget.xy);
   if (dxy > dieScale * 1.95 + pos.z * 0.45) return 0.0;
 
-  // Short soft-shadow ray from tray surface point toward overhead light source.
   float3 ro = float3(pNorm.x, pNorm.y, 0.01);
   float3 rd = LIGHT_DIR;
   float t = 0.0;
@@ -219,7 +204,7 @@ float evalShadow(
   float occ = 1.0 - clamp(minSoft, 0.0, 1.0);
   float radialFade = 1.0 - smoothstep(dieScale * 1.15, dieScale * 1.85 + pos.z * 0.4, dxy);
   float heightFade = 1.0 / (1.0 + pos.z * 0.55);
-  return occ * radialFade * heightFade * 0.30;
+  return occ * radialFade * heightFade * airFade * 0.30;
 }
 
 // Ray-marches a single die with its own PerDie centered perspective camera.
@@ -241,7 +226,7 @@ float4 evalDie(
   float3 rd = normalize(float3(pNorm.x, pNorm.y, 2.0 - uCamZ));
   float3 center = float3(pos.x, pos.y, pos.z + dieScale);
 
-  // Fast bounding-sphere early exit so empty felt pixels skip ray-marching completely.
+  // Fast bounding-sphere early exit so empty pixels skip ray-marching completely.
   float3 oc = ro - center;
   float b = dot(oc, rd);
   float rBound = 1.80 * dieScale;
@@ -286,46 +271,34 @@ float4 evalDie(
   float3 nW = normalize(toWorld(nL, ra, rb, rc));
   float3 viewDir = -rd;
 
-  float2 pf = pipField(hitL);
+  float pf = pipField(hitL);
   // Razor-crisp ~1 px screen-space anti-aliased ink edge strictly inside the carved dimple.
   float pipEdge = max(0.008, 1.35 / uDieHalfPx);
-  float pipMask = 1.0 - smoothstep(-pipEdge * 0.45, pipEdge * 0.55, pf.x);
+  float pipMask = 1.0 - smoothstep(-pipEdge * 0.45, pipEdge * 0.55, pf);
   // Confine ambient occlusion strictly inside the dimple so zero grey halo bleeds onto ivory.
-  float dimpleAo = mix(0.86, 1.0, smoothstep(-0.04, 0.0, pf.x));
+  float dimpleAo = mix(0.86, 1.0, smoothstep(-0.04, 0.0, pf));
 
-  // Subtle bone micro-grain for Matte mode.
-  float grain = (hash21(floor(hitL.xy * 42.0 + hitL.z * 19.0)) - 0.5) * 0.028;
-
-  // Calmer, warmer ivory in Dark mode so dice don't glare pure white against dark slate trays.
-  float3 lightGlossy = float3(0.985, 0.962, 0.916);
-  float3 darkGlossy = float3(0.84, 0.808, 0.748);
-  float3 lightMatte = float3(0.945, 0.912, 0.852) + float3(grain);
-  float3 darkMatte = float3(0.79, 0.758, 0.698) + float3(grain);
-  float3 ivoryBase =
-    mix(mix(lightGlossy, darkGlossy, uDarkMode), mix(lightMatte, darkMatte, uDarkMode), uFinish);
+  // Glossy ivory finish (calmer, warmer in Dark mode so dice don't glare pure white).
+  float3 ivoryBase = mix(float3(0.985, 0.962, 0.916), float3(0.84, 0.808, 0.748), uDarkMode);
 
   // True deep near-black charcoal ink inside pips (stays genuinely dark after display encoding).
-  float3 pipColor = mix(float3(0.008, 0.008, 0.012), float3(0.014, 0.014, 0.020), uFinish);
+  float3 pipColor = float3(0.008, 0.008, 0.012);
 
-  // Directional lighting with neutral ambient fill.
   float ndotl = max(dot(nW, LIGHT_DIR), 0.0);
   float3 halfVec = normalize(LIGHT_DIR + viewDir);
   float ndoth = max(dot(nW, halfVec), 0.0);
   float ndotv = max(dot(nW, viewDir), 0.0);
 
-  // Soft wrap diffuse keeps ivory bevels creamy instead of harsh black.
   float wrapDiff = clamp((dot(nW, LIGHT_DIR) + 0.28) / 1.28, 0.0, 1.0);
   float ambient = mix(0.36, 0.30, uDarkMode) + 0.08 * max(nW.z, 0.0);
 
-  // Glossy vs Matte specular response (fully suppressed inside pip ink so dots never wash out).
-  float specTightPow = mix(64.0, 14.0, uFinish);
-  float specTightAmp = mix(0.50, 0.10, uFinish) * mix(1.0, 0.78, uDarkMode);
-  float specBroad = pow(ndoth, 12.0) * mix(0.12, 0.04, uFinish) * mix(1.0, 0.78, uDarkMode);
-  float spec = (pow(ndoth, specTightPow) * specTightAmp + specBroad) * (1.0 - pipMask);
+  // Glossy specular highlights (fully suppressed inside pip ink so dots never wash out).
+  float specTight = pow(ndoth, 64.0) * 0.50 * mix(1.0, 0.78, uDarkMode);
+  float specBroad = pow(ndoth, 12.0) * 0.12 * mix(1.0, 0.78, uDarkMode);
+  float spec = (specTight + specBroad) * (1.0 - pipMask);
 
   // Subtle rim Fresnel sheen along rounded corners (suppressed inside pips).
-  float fresnel =
-    pow(1.0 - ndotv, 3.6) * mix(0.15, 0.05, uFinish) * mix(1.0, 0.72, uDarkMode) * (1.0 - pipMask);
+  float fresnel = pow(1.0 - ndotv, 3.6) * 0.15 * mix(1.0, 0.72, uDarkMode) * (1.0 - pipMask);
 
   float3 ivoryLit =
     ivoryBase * ((ambient + 0.62 * wrapDiff) * dimpleAo) +
@@ -337,8 +310,7 @@ float4 evalDie(
   float3 pipLit = pipColor * depthShade;
   float3 color = mix(ivoryLit, pipLit, pipMask);
 
-  // CrispRim: warm taupe-stone contour darkening along outer bevel for clean separation on light
-  // and dark DynamicSurface trays.
+  // CrispRim: warm taupe-stone contour darkening along outer bevel for clean separation.
   float rimFactor = smoothstep(0.0, 0.30, ndotv);
   float3 rimTint = float3(0.62, 0.58, 0.52);
   color = mix(color * rimTint, color, mix(0.28, 1.0, rimFactor));
@@ -401,7 +373,6 @@ internal class DiceTrayShaderController {
   init {
     shader.setFloatUniform("uCamZ", 9.0f)
     shader.setFloatUniform("uDieHalfPx", 60f)
-    shader.setFloatUniform("uFinish", 0f)
     shader.setFloatUniform("uDarkMode", 0f)
     shader.setFloatUniform("uShadowColor", 0.08f, 0.10f, 0.14f)
     for (i in 0..4) {
@@ -415,10 +386,6 @@ internal class DiceTrayShaderController {
 
   fun setCameraZ(camZ: Float) {
     shader.setFloatUniform("uCamZ", camZ.coerceAtLeast(4f))
-  }
-
-  fun setFinish(finish: DieFinish) {
-    shader.setFloatUniform("uFinish", if (finish == DieFinish.MATTE) 1f else 0f)
   }
 
   fun setDarkMode(isDark: Boolean) {
