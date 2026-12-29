@@ -213,23 +213,7 @@ private fun GameTopBar(
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Surface(
-          shape = RoundedCornerShape(99.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-          Text(
-            text =
-              if (game.phase == GamePhase.GAME_OVER) "Done"
-              else "R${game.currentRound}/${YahtzeeCategory.entries.size}",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-          )
-        }
       }
     }
     IconButton(onClick = onUndo, enabled = game.canUndo) {
