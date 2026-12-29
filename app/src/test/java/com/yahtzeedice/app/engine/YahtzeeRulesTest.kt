@@ -126,11 +126,53 @@ class YahtzeeRulesTest {
     state.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
     state.canUndo shouldBe true
 
-    // Undo restores Alice's exact roll state so she can choose a different box.
+    // Undo restores Alice's exact roll state so she can choose a different box, and disables itself.
     state = YahtzeeRules.undoLastScore(state)
     state.currentPlayerIndex shouldBe 0
     state.rollCount shouldBe 2
     state.dice shouldBe listOf(5, 5, 5, 5, 5)
     state.players[0].scores.isEmpty() shouldBe true
+    state.canUndo shouldBe false
+  }
+
+  @Test
+  fun undoIsDisabledAsSoonAsDiceAreRolledAgain() {
+    var state = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    state.canUndo shouldBe false
+
+    val aliceRoll = listOf(1, 1, 1, 2, 3).iterator()
+    state = YahtzeeRules.roll(state) { aliceRoll.next() }
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.ONES)
+    state.canUndo shouldBe true
+
+    val bobRoll = listOf(2, 3, 4, 5, 6).iterator()
+    state = YahtzeeRules.roll(state) { bobRoll.next() }
+    state.canUndo shouldBe false
+    state.lastScoreSnapshot shouldBe null
+    YahtzeeRules.undoLastScore(state) shouldBe state
+  }
+
+  @Test
+  fun undoRemainsEnabledOnGameOverImmediatelyAfterFinalScore() {
+    val almostDone =
+      YahtzeeCategory.entries.filter { it != YahtzeeCategory.CHANCE }.associateWith { 10 }
+    var state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players = listOf(PlayerScorecard(name = "Alice", scores = almostDone)),
+        currentPlayerIndex = 0,
+        dice = listOf(3, 4, 5, 6, 6),
+        rollCount = 2,
+      )
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.CHANCE)
+    state.phase shouldBe GamePhase.GAME_OVER
+    state.canUndo shouldBe true
+
+    state = YahtzeeRules.undoLastScore(state)
+    state.phase shouldBe GamePhase.PLAYING
+    state.rollCount shouldBe 2
+    state.dice shouldBe listOf(3, 4, 5, 6, 6)
+    state.players[0].scores.containsKey(YahtzeeCategory.CHANCE) shouldBe false
+    state.canUndo shouldBe false
   }
 }

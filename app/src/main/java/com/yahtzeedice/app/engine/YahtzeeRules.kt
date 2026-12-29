@@ -88,7 +88,7 @@ object YahtzeeRules {
       held = List(DICE_COUNT) { false },
       rollCount = 0,
       rollSequence = 0,
-      undoHistory = emptyList(),
+      lastScoreSnapshot = null,
     )
   }
 
@@ -115,6 +115,7 @@ object YahtzeeRules {
       held = newHeld,
       rollCount = nextRollCount,
       rollSequence = state.rollSequence + 1,
+      lastScoreSnapshot = null,
     )
   }
 
@@ -151,7 +152,7 @@ object YahtzeeRules {
         dice = List(DICE_COUNT) { 1 },
         held = List(DICE_COUNT) { false },
         rollCount = 0,
-        undoHistory = state.undoHistory + snapshot,
+        lastScoreSnapshot = snapshot,
       )
     }
 
@@ -163,12 +164,13 @@ object YahtzeeRules {
       dice = List(DICE_COUNT) { 1 },
       held = List(DICE_COUNT) { false },
       rollCount = 0,
-      undoHistory = state.undoHistory + snapshot,
+      lastScoreSnapshot = snapshot,
     )
   }
 
   fun undoLastScore(state: YahtzeeGameState): YahtzeeGameState {
-    val snapshot = state.undoHistory.lastOrNull() ?: return state
+    if (!state.canUndo) return state
+    val snapshot = state.lastScoreSnapshot ?: return state
     return state.copy(
       phase = GamePhase.PLAYING,
       players = snapshot.players,
@@ -176,7 +178,7 @@ object YahtzeeRules {
       dice = snapshot.dice,
       held = snapshot.held,
       rollCount = snapshot.rollCount,
-      undoHistory = state.undoHistory.dropLast(1),
+      lastScoreSnapshot = null,
     )
   }
 

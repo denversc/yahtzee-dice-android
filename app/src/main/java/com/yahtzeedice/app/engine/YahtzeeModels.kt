@@ -60,7 +60,7 @@ data class YahtzeeGameState(
   val held: List<Boolean> = List(YahtzeeRules.DICE_COUNT) { false },
   val rollCount: Int = 0,
   val rollSequence: Int = 0,
-  val undoHistory: List<TurnSnapshot> = emptyList(),
+  val lastScoreSnapshot: TurnSnapshot? = null,
 ) {
   val currentPlayer: PlayerScorecard?
     get() = players.getOrNull(currentPlayerIndex)
@@ -75,7 +75,7 @@ data class YahtzeeGameState(
     get() = phase == GamePhase.PLAYING && rollCount > 0 && currentPlayer != null
 
   val canUndo: Boolean
-    get() = undoHistory.isNotEmpty()
+    get() = lastScoreSnapshot != null && rollCount == 0
 
   val diceSum: Int
     get() = if (rollCount > 0) dice.sum() else 0

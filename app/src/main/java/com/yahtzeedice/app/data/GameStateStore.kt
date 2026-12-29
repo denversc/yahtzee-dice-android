@@ -102,14 +102,7 @@ class GameStateStore(private val context: Context) {
         put("rollCount", state.rollCount)
         put("rollSequence", state.rollSequence)
         put("players", encodePlayers(state.players))
-        put(
-          "undoHistory",
-          JSONArray().apply {
-            state.undoHistory.takeLast(MAX_PERSISTED_UNDO).forEach { snap ->
-              put(encodeSnapshot(snap))
-            }
-          },
-        )
+        state.lastScoreSnapshot?.let { snap -> put("lastScoreSnapshot", encodeSnapshot(snap)) }
       }
       .toString()
 
@@ -137,8 +130,8 @@ class GameStateStore(private val context: Context) {
       } else {
         List(YahtzeeRules.DICE_COUNT) { false }
       }
-    val undoArray = obj.optJSONArray("undoHistory") ?: JSONArray()
-    val undoHistory = List(undoArray.length()) { decodeSnapshot(undoArray.getJSONObject(it)) }
+    val lastScoreSnapshot =
+      obj.optJSONObject("lastScoreSnapshot")?.let { snapObj -> decodeSnapshot(snapObj) }
     val currentIndex =
       if (players.isEmpty()) 0
       else obj.optInt("currentPlayerIndex", 0).coerceIn(0, players.lastIndex)
@@ -150,7 +143,7 @@ class GameStateStore(private val context: Context) {
       held = held,
       rollCount = obj.optInt("rollCount", 0).coerceIn(0, YahtzeeRules.MAX_ROLLS_PER_TURN),
       rollSequence = obj.optInt("rollSequence", 0),
-      undoHistory = undoHistory,
+      lastScoreSnapshot = lastScoreSnapshot,
     )
   }
 
@@ -212,8 +205,4 @@ class GameStateStore(private val context: Context) {
         scores = scores,
       )
     }
-
-  companion object {
-    private const val MAX_PERSISTED_UNDO = 10
-  }
 }
