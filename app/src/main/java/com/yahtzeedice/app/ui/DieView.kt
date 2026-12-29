@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.ui.theme.DiePipAceRed
@@ -286,7 +287,7 @@ fun DieView(
           liftFraction = liftFraction,
           isHeld = isHeld,
           horizontalOffsetPx = with(density) { jitterXDp.value.dp.toPx() },
-          modifier = Modifier.fillMaxSize().offset(y = heldShiftDp),
+          modifier = Modifier.fillMaxSize().offset { IntOffset(0, heldShiftDp.roundToPx()) },
         )
       }
       Box(
@@ -481,7 +482,11 @@ private fun DieFace25D(
               IvoryDieHighlight.copy(alpha = if (isHeld) 0.28f else 0.52f),
               Color.Transparent,
             ),
-          center = Offset(outerTopLeft.x + faceSize.width * 0.24f, outerTopLeft.y + faceSize.height * 0.2f),
+          center =
+            Offset(
+              outerTopLeft.x + faceSize.width * 0.24f,
+              outerTopLeft.y + faceSize.height * 0.2f,
+            ),
           radius = size.minDimension * 0.68f,
         ),
       topLeft = outerTopLeft,
@@ -603,9 +608,10 @@ private fun DrawScope.drawRecessedPips(face: Int, faceRect: Rect) {
     )
 
     // Inner shadow arc inside top-left rim of the pip.
-    val pipPath = Path().apply {
-      addOval(Rect(center = pos, radius = radius))
-    }
+    val pipPath =
+      Path().apply {
+        addOval(Rect(center = pos, radius = radius))
+      }
     clipPath(pipPath) {
       drawCircle(
         color = Color.Black.copy(alpha = 0.35f),

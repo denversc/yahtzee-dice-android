@@ -50,13 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -316,8 +316,7 @@ private fun DiceTrayCard(
         grainPoints.forEach { (fx, fy, alphaSeed) ->
           val isLightSpeck = alphaSeed > 0.5f
           val speckColor =
-            if (isLightSpeck) Color.White.copy(alpha = 0.03f)
-            else Color.Black.copy(alpha = 0.055f)
+            if (isLightSpeck) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.055f)
           drawCircle(
             color = speckColor,
             radius = 1.dp.toPx() * (0.7f + alphaSeed * 0.9f),
