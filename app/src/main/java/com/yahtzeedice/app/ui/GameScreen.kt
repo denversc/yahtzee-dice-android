@@ -154,7 +154,7 @@ fun GameScreen(
             when (game.rollCount) {
               0 -> "Roll Dice"
               1,
-              2, -> "Roll Again"
+              2 -> "Roll Again"
               else -> "Pick a box to score"
             },
           style = MaterialTheme.typography.titleMedium,
