@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +73,7 @@ private val MinPlayerColumnWidth = 78.dp
 fun GameScreen(
   game: YahtzeeGameState,
   showNewGameConfirm: Boolean,
+  fullScreenEnabled: Boolean,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
@@ -87,9 +88,13 @@ fun GameScreen(
   var showGameOverDialog by
     remember(game.phase) { mutableStateOf(game.phase == GamePhase.GAME_OVER) }
 
+  val rootModifier =
+    Modifier.fillMaxSize()
+      .background(MaterialTheme.colorScheme.background)
+      .then(if (fullScreenEnabled) Modifier else Modifier.systemBarsPadding())
+
   Column(
-    modifier =
-      Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
+    modifier = rootModifier,
   ) {
     GameTopBar(
       game = game,

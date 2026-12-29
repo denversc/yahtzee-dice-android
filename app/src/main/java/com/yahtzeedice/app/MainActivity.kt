@@ -1,7 +1,9 @@
 package com.yahtzeedice.app
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,95 +36,127 @@ import com.yahtzeedice.app.ui.SettingsScreen
 import com.yahtzeedice.app.ui.SetupScreen
 import com.yahtzeedice.app.ui.YahtzeeViewModel
 import com.yahtzeedice.app.ui.theme.YahtzeeTheme
+import com.yahtzeedice.app.ui.theme.isDarkTheme
 
 private const val SETTINGS_TRANSITION_MS = 280
 
 class MainActivity : ComponentActivity() {
+  private var keepFullScreen: Boolean = true
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    hideSystemBars()
+    applyFullScreen(enabled = keepFullScreen)
     setContent {
-      YahtzeeTheme {
-        Surface(modifier = Modifier.fillMaxSize()) {
-          YahtzeeApp()
-        }
-      }
+      YahtzeeApp(
+        onFullScreenChanged = { enabled ->
+          keepFullScreen = enabled
+          applyFullScreen(enabled)
+        },
+        onDarkThemeChanged = { darkTheme ->
+          val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }
+          enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        },
+      )
     }
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) {
-      hideSystemBars()
+      applyFullScreen(enabled = keepFullScreen)
     }
   }
 
-  private fun hideSystemBars() {
+  private fun applyFullScreen(enabled: Boolean) {
     val controller = WindowCompat.getInsetsController(window, window.decorView)
-    controller.systemBarsBehavior =
-      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    controller.hide(WindowInsetsCompat.Type.systemBars())
+    if (enabled) {
+      controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+      controller.show(WindowInsetsCompat.Type.systemBars())
+    }
   }
 }
 
 @Composable
-private fun YahtzeeApp(viewModel: YahtzeeViewModel = viewModel()) {
+private fun YahtzeeApp(
+  onFullScreenChanged: (Boolean) -> Unit,
+  onDarkThemeChanged: (Boolean) -> Unit,
+  viewModel: YahtzeeViewModel = viewModel(),
+) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   var showSettings by remember { mutableStateOf(false) }
+  val darkTheme = uiState.themeMode.isDarkTheme()
 
-  if (!uiState.isLoaded) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-      CircularProgressIndicator()
-    }
-    return
-  }
+  LaunchedEffect(uiState.fullScreenEnabled) { onFullScreenChanged(uiState.fullScreenEnabled) }
+  LaunchedEffect(darkTheme) { onDarkThemeChanged(darkTheme) }
 
-  AnimatedContent(
-    targetState = showSettings,
-    transitionSpec = {
-      val enteringSettings = targetState
-      val enter =
-        slideInHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
-          if (enteringSettings) fullWidth else -fullWidth / 3
-        } + fadeIn(animationSpec = tween(SETTINGS_TRANSITION_MS))
-      val exit =
-        slideOutHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
-          if (enteringSettings) -fullWidth / 3 else fullWidth
-        } + fadeOut(animationSpec = tween(SETTINGS_TRANSITION_MS))
-      enter togetherWith exit
-    },
-    label = "root_screen",
-  ) { settingsVisible ->
-    if (settingsVisible) {
-      SettingsScreen(onNavigateBack = { showSettings = false })
-    } else {
-      when (uiState.game.phase) {
-        GamePhase.SETUP ->
-          SetupScreen(
-            playerNames = uiState.setupPlayerNames,
-            canCancel = uiState.canCancelSetup,
-            onNameChange = viewModel::updateSetupPlayerName,
-            onAddPlayer = viewModel::addSetupPlayer,
-            onRemovePlayer = viewModel::removeSetupPlayer,
-            onStartGame = viewModel::startGameFromSetup,
-            onCancel = viewModel::cancelSetup,
+  YahtzeeTheme(darkTheme = darkTheme) {
+    Surface(modifier = Modifier.fillMaxSize()) {
+      if (!uiState.isLoaded) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+          CircularProgressIndicator()
+        }
+        return@Surface
+      }
+
+      AnimatedContent(
+        targetState = showSettings,
+        transitionSpec = {
+          val enteringSettings = targetState
+          val enter =
+            slideInHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
+              if (enteringSettings) fullWidth else -fullWidth / 3
+            } + fadeIn(animationSpec = tween(SETTINGS_TRANSITION_MS))
+          val exit =
+            slideOutHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
+              if (enteringSettings) -fullWidth / 3 else fullWidth
+            } + fadeOut(animationSpec = tween(SETTINGS_TRANSITION_MS))
+          enter togetherWith exit
+        },
+        label = "root_screen",
+      ) { settingsVisible ->
+        if (settingsVisible) {
+          SettingsScreen(
+            themeMode = uiState.themeMode,
+            fullScreenEnabled = uiState.fullScreenEnabled,
+            onThemeModeSelected = viewModel::setThemeMode,
+            onFullScreenChanged = viewModel::setFullScreenEnabled,
+            onNavigateBack = { showSettings = false },
           )
-        GamePhase.PLAYING,
-        GamePhase.GAME_OVER ->
-          GameScreen(
-            game = uiState.game,
-            showNewGameConfirm = uiState.showNewGameConfirm,
-            onRoll = viewModel::roll,
-            onToggleHold = viewModel::toggleHold,
-            onScoreCategory = viewModel::scoreCategory,
-            onUndo = viewModel::undoLastScore,
-            onNewGameClick = { viewModel.openNewGameSetup(requireConfirmIfActive = true) },
-            onDismissNewGameConfirm = viewModel::dismissNewGameConfirm,
-            onConfirmNewGame = viewModel::confirmOpenNewGameSetup,
-            onPlayAgain = viewModel::playAgain,
-            onSettingsClick = { showSettings = true },
-          )
+        } else {
+          when (uiState.game.phase) {
+            GamePhase.SETUP ->
+              SetupScreen(
+                playerNames = uiState.setupPlayerNames,
+                canCancel = uiState.canCancelSetup,
+                fullScreenEnabled = uiState.fullScreenEnabled,
+                onNameChange = viewModel::updateSetupPlayerName,
+                onAddPlayer = viewModel::addSetupPlayer,
+                onRemovePlayer = viewModel::removeSetupPlayer,
+                onStartGame = viewModel::startGameFromSetup,
+                onCancel = viewModel::cancelSetup,
+              )
+            GamePhase.PLAYING,
+            GamePhase.GAME_OVER ->
+              GameScreen(
+                game = uiState.game,
+                showNewGameConfirm = uiState.showNewGameConfirm,
+                fullScreenEnabled = uiState.fullScreenEnabled,
+                onRoll = viewModel::roll,
+                onToggleHold = viewModel::toggleHold,
+                onScoreCategory = viewModel::scoreCategory,
+                onUndo = viewModel::undoLastScore,
+                onNewGameClick = { viewModel.openNewGameSetup(requireConfirmIfActive = true) },
+                onDismissNewGameConfirm = viewModel::dismissNewGameConfirm,
+                onConfirmNewGame = viewModel::confirmOpenNewGameSetup,
+                onPlayAgain = viewModel::playAgain,
+                onSettingsClick = { showSettings = true },
+              )
+          }
+        }
       }
     }
   }
