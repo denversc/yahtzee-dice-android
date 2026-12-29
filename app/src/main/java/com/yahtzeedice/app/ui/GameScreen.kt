@@ -1,8 +1,5 @@
 package com.yahtzeedice.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -112,18 +109,8 @@ fun GameScreen(
         onShowStandings = { showGameOverDialog = true },
         onPlayAgain = onPlayAgain,
       )
-    } else {
-      DiceTrayCard(
-        game = game,
-        onToggleHold = { index ->
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          onToggleHold(index)
-        },
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-      )
+      Spacer(modifier = Modifier.height(6.dp))
     }
-
-    Spacer(modifier = Modifier.height(6.dp))
 
     ScorecardSection(
       game = game,
@@ -136,6 +123,15 @@ fun GameScreen(
     )
 
     if (game.phase != GamePhase.GAME_OVER) {
+      DiceTrayCard(
+        game = game,
+        onToggleHold = { index ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onToggleHold(index)
+        },
+        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
+      )
+
       Button(
         onClick = {
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -256,46 +252,6 @@ private fun DiceTrayCard(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
-      AnimatedVisibility(
-        visible = game.lastEventMessage != null,
-        enter = fadeIn(),
-        exit = fadeOut(),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(99.dp),
-          color = MaterialTheme.colorScheme.tertiaryContainer,
-          modifier = Modifier.padding(bottom = 8.dp),
-        ) {
-          Text(
-            text = game.lastEventMessage.orEmpty(),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-          )
-        }
-      }
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        game.dice.forEachIndexed { index, value ->
-          DieView(
-            value = value,
-            isRolled = game.rollCount > 0,
-            isHeld = game.held[index],
-            canToggleHold = game.canHold,
-            rollSequence = game.rollSequence,
-            index = index,
-            onToggleHold = { onToggleHold(index) },
-            modifier = Modifier.weight(1f),
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.height(6.dp))
-
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -323,12 +279,32 @@ private fun DiceTrayCard(
               0 -> "Roll to start turn"
               1 -> "Roll 1 of 3"
               2 -> "Roll 2 of 3"
-              else -> "Pick a box to score"
+              else -> "Roll 3 of 3"
             },
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
         )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        game.dice.forEachIndexed { index, value ->
+          DieView(
+            value = value,
+            isRolled = game.rollCount > 0,
+            isHeld = game.held[index],
+            canToggleHold = game.canHold,
+            rollSequence = game.rollSequence,
+            index = index,
+            onToggleHold = { onToggleHold(index) },
+            modifier = Modifier.weight(1f),
+          )
+        }
       }
     }
   }
@@ -475,8 +451,6 @@ private fun ScorecardSection(
               )
               ThinRowDivider()
             }
-            SummaryLabelCell(label = "YZ Bonus", height = 31.dp)
-            ThinRowDivider()
             SummaryLabelCell(label = "Lower Total", height = 34.dp, emphasize = true)
             HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             SummaryLabelCell(
@@ -553,13 +527,6 @@ private fun ScorecardSection(
                   )
                   ThinRowDivider()
                 }
-                SummaryValueCell(
-                  text = if (card.yahtzeeBonusCount > 0) "+${card.yahtzeeBonusPoints}" else "—",
-                  height = 31.dp,
-                  accent = card.yahtzeeBonusCount > 0,
-                  muted = card.yahtzeeBonusCount == 0,
-                )
-                ThinRowDivider()
                 SummaryValueCell(
                   text = "${card.lowerTotal}",
                   height = 34.dp,
