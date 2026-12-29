@@ -150,7 +150,6 @@ class GameStateStore(private val context: Context) {
       held = held,
       rollCount = obj.optInt("rollCount", 0).coerceIn(0, YahtzeeRules.MAX_ROLLS_PER_TURN),
       rollSequence = obj.optInt("rollSequence", 0),
-      lastEventMessage = null,
       undoHistory = undoHistory,
     )
   }
@@ -183,7 +182,6 @@ class GameStateStore(private val context: Context) {
         put(
           JSONObject().apply {
             put("name", card.name)
-            put("yahtzeeBonusCount", card.yahtzeeBonusCount)
             put(
               "scores",
               JSONObject().apply {
@@ -212,7 +210,6 @@ class GameStateStore(private val context: Context) {
       PlayerScorecard(
         name = obj.getString("name"),
         scores = scores,
-        yahtzeeBonusCount = obj.optInt("yahtzeeBonusCount", 0).coerceAtLeast(0),
       )
     }
 
