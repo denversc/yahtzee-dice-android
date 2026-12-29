@@ -13,6 +13,7 @@ import com.yahtzeedice.app.engine.TurnSnapshot
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.theme.DieFinish
 import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -25,6 +26,7 @@ class GameStateStore(private val context: Context) {
   private val stateKey = stringPreferencesKey("game_state_json")
   private val lastPlayerNamesKey = stringPreferencesKey("last_player_names_json")
   private val themeModeKey = stringPreferencesKey("theme_mode")
+  private val dieFinishKey = stringPreferencesKey("die_finish")
   private val fullScreenEnabledKey = booleanPreferencesKey("full_screen_enabled")
 
   suspend fun load(): PersistedData {
@@ -40,6 +42,9 @@ class GameStateStore(private val context: Context) {
     val themeMode =
       prefs[themeModeKey]?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
         ?: ThemeMode.SYSTEM
+    val dieFinish =
+      prefs[dieFinishKey]?.let { raw -> runCatching { DieFinish.valueOf(raw) }.getOrNull() }
+        ?: DieFinish.GLOSSY
     val fullScreenEnabled = prefs[fullScreenEnabledKey] ?: true
     val stateJson =
       prefs[stateKey]
@@ -47,6 +52,7 @@ class GameStateStore(private val context: Context) {
           state = YahtzeeGameState(),
           lastPlayerNames = lastNames,
           themeMode = themeMode,
+          dieFinish = dieFinish,
           fullScreenEnabled = fullScreenEnabled,
         )
     val state = runCatching { decodeState(stateJson) }.getOrDefault(YahtzeeGameState())
@@ -54,6 +60,7 @@ class GameStateStore(private val context: Context) {
       state = state,
       lastPlayerNames = lastNames,
       themeMode = themeMode,
+      dieFinish = dieFinish,
       fullScreenEnabled = fullScreenEnabled,
     )
   }
@@ -72,6 +79,10 @@ class GameStateStore(private val context: Context) {
     context.yahtzeeDataStore.edit { prefs -> prefs[themeModeKey] = mode.name }
   }
 
+  suspend fun saveDieFinish(finish: DieFinish) {
+    context.yahtzeeDataStore.edit { prefs -> prefs[dieFinishKey] = finish.name }
+  }
+
   suspend fun saveFullScreenEnabled(enabled: Boolean) {
     context.yahtzeeDataStore.edit { prefs -> prefs[fullScreenEnabledKey] = enabled }
   }
@@ -80,6 +91,7 @@ class GameStateStore(private val context: Context) {
     val state: YahtzeeGameState,
     val lastPlayerNames: List<String>,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dieFinish: DieFinish = DieFinish.GLOSSY,
     val fullScreenEnabled: Boolean = true,
   )
 

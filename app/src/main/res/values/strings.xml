@@ -10,6 +10,10 @@
   <string name="settings_theme_light">Light</string>
   <string name="settings_theme_dark">Dark</string>
   <string name="settings_theme_auto">Auto</string>
+  <string name="settings_die_finish_label">Dice Finish</string>
+  <string name="settings_die_finish_subtitle">Choose glossy ivory or matte bone dice</string>
+  <string name="settings_die_finish_glossy">Glossy</string>
+  <string name="settings_die_finish_matte">Matte</string>
   <string name="settings_full_screen_label">Full Screen</string>
   <string name="settings_full_screen_subtitle">Hide the status bar and navigation bar</string>
   <string name="about_github_title">Source Code on GitHub</string>

@@ -126,8 +126,10 @@ private fun YahtzeeApp(
         if (settingsVisible) {
           SettingsScreen(
             themeMode = uiState.themeMode,
+            dieFinish = uiState.dieFinish,
             fullScreenEnabled = uiState.fullScreenEnabled,
             onThemeModeSelected = viewModel::setThemeMode,
+            onDieFinishSelected = viewModel::setDieFinish,
             onFullScreenChanged = viewModel::setFullScreenEnabled,
             onNavigateBack = { showSettings = false },
           )
