@@ -50,7 +50,7 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
   fun updateSetupPlayerName(index: Int, name: String) {
     _uiState.update { current ->
       if (index !in current.setupPlayerNames.indices) return@update current
-      val updated = current.setupPlayerNames.toMutableList().apply { this[index] = name.take(18) }
+      val updated = current.setupPlayerNames.toMutableList().apply { this[index] = name.take(100) }
       current.copy(setupPlayerNames = updated)
     }
   }
