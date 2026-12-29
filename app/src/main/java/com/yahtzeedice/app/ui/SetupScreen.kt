@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +43,6 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 fun SetupScreen(
   playerNames: List<String>,
   canCancel: Boolean,
-  fullScreenEnabled: Boolean,
   onNameChange: (Int, String) -> Unit,
   onAddPlayer: () -> Unit,
   onRemovePlayer: (Int) -> Unit,
@@ -54,7 +53,7 @@ fun SetupScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier =
       Modifier.fillMaxSize()
-        .then(if (fullScreenEnabled) Modifier else Modifier.systemBarsPadding())
+        .safeDrawingPadding()
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 24.dp, vertical = 28.dp),

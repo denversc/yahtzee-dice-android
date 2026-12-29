@@ -29,8 +29,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -166,11 +166,8 @@ fun SettingsScreen(
   }
   BackHandler(onBack = handleBack)
 
-  val rootModifier =
-    if (fullScreenEnabled) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()
-
   Scaffold(
-    modifier = rootModifier,
+    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
     contentWindowInsets = WindowInsets(0),
     topBar = {
       TopAppBar(

@@ -132,7 +132,6 @@ private fun YahtzeeApp(
               SetupScreen(
                 playerNames = uiState.setupPlayerNames,
                 canCancel = uiState.canCancelSetup,
-                fullScreenEnabled = uiState.fullScreenEnabled,
                 onNameChange = viewModel::updateSetupPlayerName,
                 onAddPlayer = viewModel::addSetupPlayer,
                 onRemovePlayer = viewModel::removeSetupPlayer,
