@@ -1,7 +1,11 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +45,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,13 +66,14 @@ import com.yahtzeedice.app.ui.theme.IvoryDieFaceLight
 import com.yahtzeedice.app.ui.theme.IvoryDieFaceMid
 import com.yahtzeedice.app.ui.theme.IvoryDieHighlight
 import kotlin.random.Random
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Renders a single ivory 6-sided die with a 2.5D beveled edge, recessed pips, fixed slot layout,
- * held state indicator, and a tumble animation triggered when [rollSequence] advances for unheld
- * dice.
+ * Renders a single ivory 6-sided die with a 2.5D beveled edge, recessed pips, dynamic contact
+ * shadow, fixed slot layout, held state indicator, and a staggered 3D-perspective tumble animation
+ * triggered when [rollSequence] advances for unheld dice.
  */
 @Composable
 fun DieView(
@@ -77,76 +85,172 @@ fun DieView(
   index: Int,
   onToggleHold: () -> Unit,
   modifier: Modifier = Modifier,
+  onSettled: () -> Unit = {},
 ) {
+  val density = LocalDensity.current
   var displayValue by remember { mutableIntStateOf(value) }
   var lastAnimatedSequence by remember { mutableIntStateOf(rollSequence) }
-  val rotation = remember { Animatable(0f) }
-  val hopOffset = remember { Animatable(0f) }
+  val rotX = remember { Animatable(0f) }
+  val rotY = remember { Animatable(0f) }
+  val rotZ = remember { Animatable(0f) }
+  val hopDp = remember { Animatable(0f) }
+  val jitterXDp = remember { Animatable(0f) }
 
   LaunchedEffect(rollSequence, value, isRolled, isHeld) {
     if (!isRolled) {
       displayValue = value
       lastAnimatedSequence = rollSequence
-      rotation.snapTo(0f)
-      hopOffset.snapTo(0f)
+      rotX.snapTo(0f)
+      rotY.snapTo(0f)
+      rotZ.snapTo(0f)
+      hopDp.snapTo(0f)
+      jitterXDp.snapTo(0f)
       return@LaunchedEffect
     }
     if (rollSequence != lastAnimatedSequence && !isHeld) {
       lastAnimatedSequence = rollSequence
-      val tiltDir = if (index % 2 == 0) 1f else -1f
-      val tumbleJob = launch {
-        rotation.snapTo(0f)
-        rotation.animateTo(
-          targetValue = 16f * tiltDir,
-          animationSpec = tween(durationMillis = 100),
-        )
-        rotation.animateTo(
-          targetValue = -12f * tiltDir,
-          animationSpec = tween(durationMillis = 110),
-        )
-        rotation.animateTo(
-          targetValue = 0f,
-          animationSpec =
-            spring(
-              dampingRatio = Spring.DampingRatioMediumBouncy,
-              stiffness = Spring.StiffnessMedium,
-            ),
-        )
+      val rng = Random(rollSequence * 31 + index * 97 + value * 13)
+      val startDelayMs = index * 28L + rng.nextLong(0L, 26L)
+      val spinDirX = if (rng.nextBoolean()) 1f else -1f
+      val spinDirY = if (rng.nextBoolean()) 1f else -1f
+      val tiltDirZ = if (index % 2 == 0) 1f else -1f
+      val maxHopDp = 18f + rng.nextFloat() * 8f
+      val jitterPeakDp = (3.5f + rng.nextFloat() * 3.5f) * (if (rng.nextBoolean()) 1f else -1f)
+      val flipCount = 3
+      val startOnX = (index + rollSequence) % 2 == 0
+
+      if (startDelayMs > 0L) {
+        delay(startDelayMs)
       }
-      val hopJob = launch {
-        hopOffset.snapTo(0f)
-        hopOffset.animateTo(targetValue = -18f, animationSpec = tween(durationMillis = 110))
-        hopOffset.animateTo(
-          targetValue = 0f,
-          animationSpec =
-            spring(
-              dampingRatio = Spring.DampingRatioMediumBouncy,
-              stiffness = Spring.StiffnessMediumLow,
-            ),
-        )
-      }
-      val shuffleFrames = 4 + (index % 2)
-      repeat(shuffleFrames) {
-        displayValue = Random.nextInt(1, 7)
-        delay(48L)
+
+      coroutineScope {
+        val hopJob = launch {
+          // Interrupt-safe: animate from current hop value rather than snapping back to 0.
+          hopDp.animateTo(
+            targetValue = -maxHopDp,
+            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+          )
+          hopDp.animateTo(
+            targetValue = 0f,
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+              ),
+          )
+        }
+
+        val jitterJob = launch {
+          jitterXDp.animateTo(
+            targetValue = jitterPeakDp,
+            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+          )
+          jitterXDp.animateTo(
+            targetValue = 0f,
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+              ),
+          )
+        }
+
+        val tiltZJob = launch {
+          rotZ.animateTo(
+            targetValue = (11f + rng.nextFloat() * 7f) * tiltDirZ,
+            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+          )
+          rotZ.animateTo(
+            targetValue = (-7f - rng.nextFloat() * 5f) * tiltDirZ,
+            animationSpec = tween(durationMillis = 135, easing = FastOutSlowInEasing),
+          )
+          rotZ.animateTo(
+            targetValue = 0f,
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+              ),
+          )
+        }
+
+        val flipJob = launch {
+          // Ease quickly back toward neutral if interrupted mid-tumble.
+          if (rotX.value != 0f || rotY.value != 0f) {
+            coroutineScope {
+              launch { rotX.animateTo(0f, tween(durationMillis = 45)) }
+              launch { rotY.animateTo(0f, tween(durationMillis = 45)) }
+            }
+          }
+
+          val halfDurationsMs = intArrayOf(68, 86, 108)
+          repeat(flipCount) { beat ->
+            val useX = (beat % 2 == 0) == startOnX
+            val axis = if (useX) rotX else rotY
+            val dir = if (useX) spinDirX else spinDirY
+            val halfMs = halfDurationsMs[beat]
+            val isFinalBeat = beat == flipCount - 1
+
+            axis.animateTo(
+              targetValue = 90f * dir,
+              animationSpec = tween(durationMillis = halfMs, easing = FastOutLinearInEasing),
+            )
+            displayValue = if (isFinalBeat) value else nextFaceExcept(displayValue, rng)
+            axis.snapTo(-90f * dir)
+            if (isFinalBeat) {
+              axis.animateTo(
+                targetValue = 0f,
+                animationSpec =
+                  spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                  ),
+              )
+            } else {
+              axis.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = halfMs, easing = LinearOutSlowInEasing),
+              )
+            }
+          }
+        }
+
+        hopJob.join()
+        jitterJob.join()
+        tiltZJob.join()
+        flipJob.join()
       }
       displayValue = value
-      tumbleJob.join()
-      hopJob.join()
+      onSettled()
     } else {
       displayValue = value
       lastAnimatedSequence = rollSequence
+      // Ensure any interrupted transform settles cleanly to rest.
+      coroutineScope {
+        launch { rotX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+        launch { rotY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+        launch { rotZ.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+        launch { hopDp.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+        launch { jitterXDp.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+      }
     }
   }
 
   val scale by
     animateFloatAsState(
-      targetValue = if (isHeld) 0.93f else 1f,
+      targetValue = if (isHeld) 0.94f else 1f,
       animationSpec = spring(stiffness = Spring.StiffnessMedium),
       label = "die_scale",
     )
+  val heldShiftDp by
+    animateDpAsState(
+      targetValue = if (isHeld) 3.dp else 0.dp,
+      animationSpec = spring(stiffness = Spring.StiffnessMedium),
+      label = "die_held_shift",
+    )
 
   val heldBorderColor = MaterialTheme.colorScheme.primary
+  val liftFraction = (-hopDp.value / 24f).coerceIn(0f, 1f)
 
   val description =
     if (!isRolled) {
@@ -173,23 +277,40 @@ fun DieView(
   ) {
     Box(
       contentAlignment = Alignment.Center,
-      modifier =
-        Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
-          scaleX = scale
-          scaleY = scale
-          rotationZ = rotation.value
-          translationY = hopOffset.value
-        },
+      modifier = Modifier.fillMaxWidth().aspectRatio(1f),
     ) {
       if (isRolled) {
-        DieFace25D(
-          face = displayValue,
+        DieContactShadow(
+          liftFraction = liftFraction,
           isHeld = isHeld,
-          heldRingColor = heldBorderColor,
-          modifier = Modifier.fillMaxSize(),
+          horizontalOffsetPx = with(density) { jitterXDp.value.dp.toPx() },
+          modifier = Modifier.fillMaxSize().offset(y = heldShiftDp),
         )
-      } else {
-        UnrolledDieSlot(modifier = Modifier.fillMaxSize())
+      }
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.fillMaxSize().graphicsLayer {
+            cameraDistance = 12f * density.density
+            scaleX = scale
+            scaleY = scale
+            rotationX = rotX.value
+            rotationY = rotY.value
+            rotationZ = rotZ.value
+            translationX = jitterXDp.value.dp.toPx()
+            translationY = (hopDp.value.dp + heldShiftDp).toPx()
+          },
+      ) {
+        if (isRolled) {
+          DieFace25D(
+            face = displayValue,
+            isHeld = isHeld,
+            heldRingColor = heldBorderColor,
+            modifier = Modifier.fillMaxSize(),
+          )
+        } else {
+          UnrolledDieSlot(modifier = Modifier.fillMaxSize())
+        }
       }
     }
     Spacer(modifier = Modifier.height(4.dp))
@@ -223,6 +344,48 @@ fun StaticDiePreview(face: Int, modifier: Modifier = Modifier) {
       heldRingColor = Color.Transparent,
       modifier = Modifier.fillMaxSize(),
     )
+  }
+}
+
+private fun nextFaceExcept(current: Int, rng: Random): Int {
+  val candidate = rng.nextInt(1, 6)
+  return if (candidate >= current) candidate + 1 else candidate
+}
+
+@Composable
+private fun DieContactShadow(
+  liftFraction: Float,
+  isHeld: Boolean,
+  horizontalOffsetPx: Float,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val baseAlpha = if (isHeld) 0.24f else 0.42f
+    val alpha = baseAlpha * (1f - liftFraction * 0.68f)
+    val scaleFactor = if (isHeld) 0.90f else (1f - liftFraction * 0.30f)
+    val shadowCenterX = w * 0.5f + horizontalOffsetPx * 0.6f
+    val shadowCenterY = h * (if (isHeld) 0.94f else 0.97f + liftFraction * 0.04f)
+    val radiusX = w * 0.48f * scaleFactor
+    val radiusY = h * 0.12f * scaleFactor
+
+    scale(
+      scaleX = 1f,
+      scaleY = (radiusY / radiusX).coerceAtLeast(0.1f),
+      pivot = Offset(shadowCenterX, shadowCenterY),
+    ) {
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(Color.Black.copy(alpha = alpha), Color.Transparent),
+            center = Offset(shadowCenterX, shadowCenterY),
+            radius = radiusX,
+          ),
+        radius = radiusX,
+        center = Offset(shadowCenterX, shadowCenterY),
+      )
+    }
   }
 }
 
