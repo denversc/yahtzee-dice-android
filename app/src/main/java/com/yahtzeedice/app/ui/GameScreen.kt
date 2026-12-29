@@ -137,10 +137,6 @@ fun GameScreen(
     } else {
       DiceTrayCard(
         game = game,
-        onRoll = {
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          onRoll()
-        },
         onToggleHold = { index ->
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onToggleHold(index)
@@ -160,6 +156,39 @@ fun GameScreen(
       modifier =
         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
     )
+
+    if (game.phase != GamePhase.GAME_OVER) {
+      Button(
+        onClick = {
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          onRoll()
+        },
+        enabled = game.canRoll,
+        shape = RoundedCornerShape(14.dp),
+        modifier =
+          Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp).height(52.dp),
+      ) {
+        if (game.canRoll) {
+          Icon(
+            imageVector = Icons.Filled.Casino,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+          text =
+            when (game.rollCount) {
+              0 -> "Roll Dice"
+              1,
+              2, -> "Roll Again"
+              else -> "Pick a box to score"
+            },
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    }
   }
 
   if (showNewGameConfirm) {
@@ -258,7 +287,6 @@ private fun GameTopBar(
 @Composable
 private fun DiceTrayCard(
   game: YahtzeeGameState,
-  onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -267,6 +295,7 @@ private fun DiceTrayCard(
     modifier = modifier.fillMaxWidth(),
   ) {
     Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
       AnimatedVisibility(
@@ -277,7 +306,7 @@ private fun DiceTrayCard(
         Surface(
           shape = RoundedCornerShape(99.dp),
           color = MaterialTheme.colorScheme.tertiaryContainer,
-          modifier = Modifier.padding(bottom = 8.dp).align(Alignment.CenterHorizontally),
+          modifier = Modifier.padding(bottom = 8.dp),
         ) {
           Text(
             text = game.lastEventMessage.orEmpty(),
@@ -311,76 +340,37 @@ private fun DiceTrayCard(
 
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.Center,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Column {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-          ) {
-            repeat(YahtzeeRules.MAX_ROLLS_PER_TURN) { idx ->
-              val used = idx < game.rollCount
-              Box(
-                modifier =
-                  Modifier.size(9.dp)
-                    .clip(CircleShape)
-                    .background(
-                      if (used) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-              )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text =
-                when (game.rollCount) {
-                  0 -> "Roll to start turn"
-                  1 -> "Roll 1 of 3"
-                  2 -> "Roll 2 of 3"
-                  else -> "Pick a box to score"
-                },
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
+        repeat(YahtzeeRules.MAX_ROLLS_PER_TURN) { idx ->
+          val used = idx < game.rollCount
+          Box(
+            modifier =
+              Modifier.size(9.dp)
+                .clip(CircleShape)
+                .background(
+                  if (used) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant,
+                ),
+          )
+          if (idx < YahtzeeRules.MAX_ROLLS_PER_TURN - 1) {
+            Spacer(modifier = Modifier.width(5.dp))
           }
-          Text(
-            text =
-              when (game.rollCount) {
-                0 -> "Tap Roll Dice below"
-                1,
-                2 -> "Tap dice to hold · Sum ${game.diceSum}"
-                else -> "Final roll · Sum ${game.diceSum}"
-              },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
         }
-
-        Button(
-          onClick = onRoll,
-          enabled = game.canRoll,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.height(44.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Casino,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text =
-              when (game.rollCount) {
-                0 -> "Roll Dice"
-                1,
-                2 -> "Roll Again"
-                else -> "Score"
-              },
-            fontWeight = FontWeight.SemiBold,
-          )
-        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text =
+            when (game.rollCount) {
+              0 -> "Roll to start turn"
+              1 -> "Roll 1 of 3"
+              2 -> "Roll 2 of 3"
+              else -> "Pick a box to score"
+            },
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
       }
     }
   }
