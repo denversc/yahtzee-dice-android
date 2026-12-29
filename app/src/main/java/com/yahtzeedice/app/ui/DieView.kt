@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.ui.dice.DiceTrayShaderController
 import com.yahtzeedice.app.ui.dice.DiePose
 import com.yahtzeedice.app.ui.dice.Quat
-import com.yahtzeedice.app.ui.theme.DieFinish
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 
@@ -56,13 +55,12 @@ fun HeldBadge(modifier: Modifier = Modifier) {
 
 /**
  * Renders the 5 tilted preview dice on [SetupScreen] using a single shared AGSL ray-marched 3D
- * rounded cube shader matching the user's selected [dieFinish] and theme.
+ * rounded cube shader (glossy finish, matching the active theme).
  */
 @Composable
 fun StaticDicePreviewRow(
   faces: List<Int>,
   tiltsDeg: List<Float>,
-  dieFinish: DieFinish,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current
@@ -108,7 +106,6 @@ fun StaticDicePreviewRow(
 
       controller.setDieHalfPx(dieHalfPx)
       controller.setCameraZ(9.2f)
-      controller.setFinish(dieFinish)
       controller.setDarkMode(isDark)
       if (isDark) {
         controller.setShadowColor(0.02f, 0.03f, 0.05f)
