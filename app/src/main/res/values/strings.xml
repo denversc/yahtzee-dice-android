@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">Yahtzee Dice</string>
+  <string name="version_label">Version %1$s</string>
+  <string name="about_github_title">Source Code on GitHub</string>
+  <string name="about_github_subtitle">github.com/denversc/yahtzee-dice-android</string>
+  <string name="about_license_title">License</string>
+  <string name="about_license_subtitle">Apache License, Version 2.0</string>
+  <string name="about_link_more_options">More link options</string>
+  <string name="about_link_copy">Copy URL</string>
+  <string name="about_link_share">Share URL</string>
+  <string name="about_link_copied">Link copied</string>
 </resources>
