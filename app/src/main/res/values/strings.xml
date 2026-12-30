@@ -20,6 +20,8 @@
   <string name="settings_roll_animation_subtitle">Animate tumbling dice when rolling</string>
   <string name="settings_bot_commentary_label">Bot Commentary</string>
   <string name="settings_bot_commentary_subtitle">Show what bots are aiming for during their turns</string>
+  <string name="settings_bot_turn_animation_label">Bot Turn Animation</string>
+  <string name="settings_bot_turn_animation_subtitle">Animate the bot status border while a bot is playing</string>
   <string name="settings_vibrate_roll_label">Roll Dice</string>
   <string name="settings_vibrate_roll_subtitle">Vibrate when tapping Roll</string>
   <string name="settings_vibrate_hold_label">Hold / Unhold Die</string>

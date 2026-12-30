@@ -153,9 +153,13 @@ fun SettingsScreen(
         SettingsSubpage.BOTS ->
           BotsSettingsPage(
             botCommentaryEnabled = settings.botCommentaryEnabled,
+            botTurnAnimationEnabled = settings.botTurnAnimationEnabled,
             innerPadding = innerPadding,
             onBotCommentaryChanged = { enabled ->
               onUpdateSettings { it.copy(botCommentaryEnabled = enabled) }
+            },
+            onBotTurnAnimationChanged = { enabled ->
+              onUpdateSettings { it.copy(botTurnAnimationEnabled = enabled) }
             },
           )
         SettingsSubpage.VIBRATION ->
