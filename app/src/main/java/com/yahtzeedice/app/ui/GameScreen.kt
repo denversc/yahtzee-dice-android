@@ -1,14 +1,19 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,11 +22,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,9 +38,12 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,17 +78,26 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -89,18 +108,57 @@ import com.yahtzeedice.app.ui.dice.DiePose
 import com.yahtzeedice.app.ui.dice.DieRollTrajectory
 import com.yahtzeedice.app.ui.dice.Quat
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.launch
 
-private val IconColumnWidth = 44.dp
-private val ScoreRowHeight = 36.dp
-private val BonusRowHeight = 36.dp
-private val GrandTotalRowHeight = 42.dp
+private val MinIconColumnWidth = 44.dp
+private val MaxIconColumnWidth = 54.dp
+private val MinRowHeight = 36.dp
 private val ScoreCardShape = RoundedCornerShape(16.dp)
+private val ConfettiGold = Color(0xFFEFC152)
+private const val CONFETTI_COUNT = 36
+private const val CONFETTI_DURATION_MS = 1200
+
+private data class ConfettiParticle(
+  val angleRad: Float,
+  val speedPx: Float,
+  val widthDp: Float,
+  val heightDp: Float,
+  val isCircle: Boolean,
+  val rotationSpeedDeg: Float,
+  val initialRotationDeg: Float,
+  val colorIndex: Int,
+)
+
+private val BonusConfettiParticles: List<ConfettiParticle> =
+  List(CONFETTI_COUNT) { idx ->
+    // Deterministic fan upward/outward from the Bonus (+35) cell.
+    val frac = idx.toFloat() / (CONFETTI_COUNT - 1).coerceAtLeast(1)
+    val hash = ((idx * 1103515245 + 12345) ushr 16) and 0x7FFF
+    val hash2 = ((idx * 214013 + 2531011) ushr 16) and 0x7FFF
+    val jitter = (hash / 32767f) - 0.5f
+    val speedFrac = hash2 / 32767f
+    val spreadDeg = -165f + frac * 150f + jitter * 14f
+    ConfettiParticle(
+      angleRad = (spreadDeg * PI / 180.0).toFloat(),
+      speedPx = 220f + speedFrac * 260f,
+      widthDp = 4.5f + (idx % 3) * 1.5f,
+      heightDp = 7.5f + ((idx + 1) % 3) * 2f,
+      isCircle = idx % 4 == 0,
+      rotationSpeedDeg = (if (idx % 2 == 0) 1f else -1f) * (240f + speedFrac * 360f),
+      initialRotationDeg = (hash % 360).toFloat(),
+      colorIndex = idx % 4,
+    )
+  }
 
 @Composable
 fun GameScreen(
   game: YahtzeeGameState,
   showNewGameConfirm: Boolean,
   fullScreenEnabled: Boolean,
+  vibrationSettings: VibrationSettings,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
@@ -115,82 +173,186 @@ fun GameScreen(
   var showGameOverDialog by
     remember(game.phase) { mutableStateOf(game.phase == GamePhase.GAME_OVER) }
 
+  // Track live upper-bonus transitions (0 -> 35) without firing on load, undo, or restart.
+  val previousBonuses = remember {
+    mutableStateListOf<Int>().apply { addAll(game.players.map { it.upperBonus }) }
+  }
+  var celebratingPlayerIndex by remember { mutableIntStateOf(-1) }
+  var celebrationSeq by remember { mutableIntStateOf(0) }
+  var rootOffsetInRoot by remember { mutableStateOf(Offset.Zero) }
+  val bonusCellCentersInRoot = remember { mutableStateListOf<Offset>() }
+  val confettiProgress = remember { Animatable(0f) }
+  val bonusPopScale = remember { Animatable(1f) }
+
+  LaunchedEffect(game.players) {
+    if (previousBonuses.size != game.players.size) {
+      previousBonuses.clear()
+      previousBonuses.addAll(game.players.map { it.upperBonus })
+      celebratingPlayerIndex = -1
+      return@LaunchedEffect
+    }
+    var newlyAchieved = -1
+    for (i in game.players.indices) {
+      val oldBonus = previousBonuses[i]
+      val newBonus = game.players[i].upperBonus
+      if (oldBonus == 0 && newBonus > 0) {
+        newlyAchieved = i
+      }
+      previousBonuses[i] = newBonus
+    }
+    if (newlyAchieved >= 0) {
+      celebratingPlayerIndex = newlyAchieved
+      celebrationSeq++
+    }
+  }
+
+  LaunchedEffect(celebrationSeq) {
+    if (celebrationSeq <= 0) return@LaunchedEffect
+    launch {
+      bonusPopScale.snapTo(1.45f)
+      bonusPopScale.animateTo(
+        targetValue = 1f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+      )
+    }
+    confettiProgress.snapTo(0f)
+    confettiProgress.animateTo(
+      targetValue = 1f,
+      animationSpec = tween(durationMillis = CONFETTI_DURATION_MS, easing = LinearEasing),
+    )
+  }
+
+  val confettiColors =
+    listOf(
+      MaterialTheme.colorScheme.primary,
+      MaterialTheme.colorScheme.secondary,
+      MaterialTheme.colorScheme.tertiary,
+      ConfettiGold,
+    )
+
+  // Always preserve bottom navigation bar padding; only skip status bar padding in full-screen.
   val rootModifier =
     Modifier.fillMaxSize()
       .background(MaterialTheme.colorScheme.background)
-      .then(if (fullScreenEnabled) Modifier else Modifier.systemBarsPadding())
+      .navigationBarsPadding()
+      .then(if (fullScreenEnabled) Modifier else Modifier.statusBarsPadding())
+      .onGloballyPositioned { coords -> rootOffsetInRoot = coords.positionInRoot() }
 
-  Column(
-    modifier = rootModifier,
-  ) {
-    GameTopBar(
-      game = game,
-      onUndo = {
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onUndo()
-      },
-      onNewGameClick = onNewGameClick,
-      onSettingsClick = onSettingsClick,
-    )
-
-    if (game.phase == GamePhase.GAME_OVER) {
-      GameOverBanner(
+  Box(modifier = rootModifier) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      GameTopBar(
         game = game,
-        onShowStandings = { showGameOverDialog = true },
-        onPlayAgain = onPlayAgain,
+        onUndo = {
+          if (vibrationSettings.undoScore) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
+          onUndo()
+        },
+        onNewGameClick = onNewGameClick,
+        onSettingsClick = onSettingsClick,
       )
-      Spacer(modifier = Modifier.height(6.dp))
+
+      if (game.phase == GamePhase.GAME_OVER) {
+        GameOverBanner(
+          game = game,
+          onShowStandings = { showGameOverDialog = true },
+          onPlayAgain = onPlayAgain,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+      }
+
+      ScorecardSection(
+        game = game,
+        celebratingPlayerIndex = celebratingPlayerIndex,
+        bonusPopScale = bonusPopScale.value,
+        onBonusCellPositioned = { playerIndex, centerInRoot ->
+          while (bonusCellCentersInRoot.size <= playerIndex) {
+            bonusCellCentersInRoot.add(Offset.Zero)
+          }
+          bonusCellCentersInRoot[playerIndex] = centerInRoot
+        },
+        onScoreCategory = { category ->
+          if (vibrationSettings.scoreCategory) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
+          onScoreCategory(category)
+        },
+        modifier =
+          Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
+      )
+
+      if (game.phase != GamePhase.GAME_OVER) {
+        DiceTrayCard(
+          game = game,
+          onToggleHold = { index ->
+            if (vibrationSettings.holdDie) {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            onToggleHold(index)
+          },
+          modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
+        )
+
+        SilentRollButton(
+          rollCount = game.rollCount,
+          enabled = game.canRoll,
+          onClick = {
+            if (vibrationSettings.rollDice) {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            onRoll()
+          },
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(horizontal = 12.dp)
+              .padding(bottom = 12.dp)
+              .height(52.dp),
+        )
+      }
     }
 
-    ScorecardSection(
-      game = game,
-      onScoreCategory = { category ->
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onScoreCategory(category)
-      },
-      modifier =
-        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-    )
+    // Non-blocking confetti burst originating from the celebrating Bonus (+35) cell.
+    val progress = confettiProgress.value
+    if (progress > 0.001f && progress < 0.999f) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val targetCenter = bonusCellCentersInRoot.getOrNull(celebratingPlayerIndex) ?: Offset.Zero
+        val origin =
+          if (targetCenter != Offset.Zero) {
+            targetCenter - rootOffsetInRoot
+          } else {
+            Offset(size.width * 0.5f, size.height * 0.42f)
+          }
+        val tSec = progress * (CONFETTI_DURATION_MS / 1000f)
+        val gravityPx = 560f * density / 2.5f
+        val fade = ((1f - progress) / 0.30f).coerceIn(0f, 1f)
+        val scaleSpeed = density / 2.5f
 
-    if (game.phase != GamePhase.GAME_OVER) {
-      DiceTrayCard(
-        game = game,
-        onToggleHold = { index ->
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          onToggleHold(index)
-        },
-        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-      )
-
-      Button(
-        onClick = {
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          onRoll()
-        },
-        enabled = game.canRoll,
-        shape = RoundedCornerShape(14.dp),
-        modifier =
-          Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp).height(52.dp),
-      ) {
-        if (game.canRoll) {
-          Icon(
-            imageVector = Icons.Filled.Casino,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-          )
-          Spacer(modifier = Modifier.width(8.dp))
+        BonusConfettiParticles.forEach { p ->
+          val vx = cos(p.angleRad) * p.speedPx * scaleSpeed
+          val vy = sin(p.angleRad) * p.speedPx * scaleSpeed
+          // Gentle horizontal drag so particles spread and drift down naturally.
+          val drag = 1f - 0.32f * progress
+          val px = origin.x + vx * tSec * drag
+          val py = origin.y + vy * tSec + 0.5f * gravityPx * tSec * tSec
+          val color = confettiColors[p.colorIndex].copy(alpha = fade)
+          val w = p.widthDp.dp.toPx()
+          val h = p.heightDp.dp.toPx()
+          if (p.isCircle) {
+            drawCircle(color = color, radius = w * 0.5f, center = Offset(px, py))
+          } else {
+            rotate(
+              degrees = p.initialRotationDeg + p.rotationSpeedDeg * tSec,
+              pivot = Offset(px, py),
+            ) {
+              drawRoundRect(
+                color = color,
+                topLeft = Offset(px - w * 0.5f, py - h * 0.5f),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(1.5.dp.toPx()),
+              )
+            }
+          }
         }
-        Text(
-          text =
-            when (game.rollCount) {
-              0 -> "Roll Dice"
-              1,
-              2 -> "Roll Again"
-              else -> "Pick a box to score"
-            },
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-        )
       }
     }
   }
@@ -224,6 +386,102 @@ fun GameScreen(
 }
 
 @Composable
+private fun SilentRollButton(
+  rollCount: Int,
+  enabled: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var isPressed by remember { mutableStateOf(false) }
+  val latestOnClick by rememberUpdatedState(onClick)
+  val pressScale by
+    animateFloatAsState(
+      targetValue = if (isPressed && enabled) 0.985f else 1f,
+      animationSpec = spring(stiffness = Spring.StiffnessHigh),
+      label = "roll_button_press_scale",
+    )
+  val containerColor =
+    if (enabled) {
+      MaterialTheme.colorScheme.primary
+    } else {
+      MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    }
+  val contentColor =
+    if (enabled) {
+      MaterialTheme.colorScheme.onPrimary
+    } else {
+      MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+  val label =
+    when (rollCount) {
+      0 -> "Roll Dice"
+      1,
+      2 -> "Roll Again"
+      else -> "Pick a box to score"
+    }
+
+  // Use pointerInput instead of Button/clickable so tapping Roll skips system click sounds.
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = containerColor,
+    contentColor = contentColor,
+    modifier =
+      modifier
+        .graphicsLayer {
+          scaleX = pressScale
+          scaleY = pressScale
+          alpha = if (isPressed && enabled) 0.92f else 1f
+        }
+        .semantics(mergeDescendants = true) {
+          role = Role.Button
+          if (!enabled) {
+            disabled()
+          } else {
+            onClick {
+              latestOnClick()
+              true
+            }
+          }
+        }
+        .pointerInput(enabled) {
+          if (enabled) {
+            detectTapGestures(
+              onPress = {
+                isPressed = true
+                try {
+                  tryAwaitRelease()
+                } finally {
+                  isPressed = false
+                }
+              },
+              onTap = { latestOnClick() },
+            )
+          }
+        },
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      if (enabled) {
+        Icon(
+          imageVector = Icons.Filled.Casino,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+      }
+      Text(
+        text = label,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+      )
+    }
+  }
+}
+
+@Composable
 private fun GameTopBar(
   game: YahtzeeGameState,
   onUndo: () -> Unit,
@@ -231,6 +489,8 @@ private fun GameTopBar(
   onSettingsClick: () -> Unit,
 ) {
   val activeName = game.currentPlayer?.name ?: "Yahtzee"
+  var menuExpanded by remember { mutableStateOf(false) }
+
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier =
@@ -247,23 +507,58 @@ private fun GameTopBar(
         )
       }
     }
-    IconButton(onClick = onUndo, enabled = game.canUndo) {
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.Undo,
-        contentDescription = "Undo last score",
-      )
-    }
-    IconButton(onClick = onNewGameClick) {
-      Icon(
-        imageVector = Icons.Filled.Refresh,
-        contentDescription = "New game",
-      )
-    }
-    IconButton(onClick = onSettingsClick) {
-      Icon(
-        imageVector = Icons.Rounded.Settings,
-        contentDescription = "Settings",
-      )
+    Box {
+      IconButton(onClick = { menuExpanded = true }) {
+        Icon(
+          imageVector = Icons.Rounded.Menu,
+          contentDescription = "Menu",
+        )
+      }
+      DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+      ) {
+        DropdownMenuItem(
+          text = { Text("Undo Last Score") },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Undo,
+              contentDescription = null,
+            )
+          },
+          enabled = game.canUndo,
+          onClick = {
+            menuExpanded = false
+            onUndo()
+          },
+        )
+        DropdownMenuItem(
+          text = { Text("New Game") },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Filled.Refresh,
+              contentDescription = null,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onNewGameClick()
+          },
+        )
+        DropdownMenuItem(
+          text = { Text("Settings") },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.Settings,
+              contentDescription = null,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onSettingsClick()
+          },
+        )
+      }
     }
   }
 }
@@ -306,6 +601,7 @@ private fun DiceTrayCard(
   var frameTick by remember { mutableIntStateOf(0) }
   val latestHeld by rememberUpdatedState(game.held)
   val latestDice by rememberUpdatedState(game.dice)
+  val latestOnToggleHold by rememberUpdatedState(onToggleHold)
 
   val heldProgress =
     List(YahtzeeRules.DICE_COUNT) { idx ->
@@ -544,19 +840,21 @@ private fun DiceTrayCard(
         horizontalArrangement = Arrangement.Center,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        repeat(YahtzeeRules.MAX_ROLLS_PER_TURN) { idx ->
-          val used = idx < game.rollCount
-          Box(
-            modifier =
-              Modifier.size(9.dp)
-                .clip(CircleShape)
-                .background(if (used) rollDotActiveColor else rollDotInactiveColor),
-          )
-          if (idx < YahtzeeRules.MAX_ROLLS_PER_TURN - 1) {
-            Spacer(modifier = Modifier.width(5.dp))
+        if (game.rollCount > 0) {
+          repeat(YahtzeeRules.MAX_ROLLS_PER_TURN) { idx ->
+            val used = idx < game.rollCount
+            Box(
+              modifier =
+                Modifier.size(9.dp)
+                  .clip(CircleShape)
+                  .background(if (used) rollDotActiveColor else rollDotInactiveColor),
+            )
+            if (idx < YahtzeeRules.MAX_ROLLS_PER_TURN - 1) {
+              Spacer(modifier = Modifier.width(5.dp))
+            }
           }
+          Spacer(modifier = Modifier.width(8.dp))
         }
-        Spacer(modifier = Modifier.width(8.dp))
         Text(
           text =
             when (game.rollCount) {
@@ -589,18 +887,28 @@ private fun DiceTrayCard(
               "Die ${index + 1}, showing $value"
             }
 
+          // Use pointerInput instead of clickable so holding/unholding skips system click sounds.
           Box(
             modifier =
               Modifier.weight(1f)
                 .aspectRatio(1f)
-                .semantics { contentDescription = description }
-                .clickable(
-                  enabled = game.canHold,
-                  role = Role.Checkbox,
-                  interactionSource = remember { MutableInteractionSource() },
-                  indication = null,
-                  onClick = { onToggleHold(index) },
-                )
+                .semantics {
+                  contentDescription = description
+                  role = Role.Checkbox
+                  if (!game.canHold) {
+                    disabled()
+                  } else {
+                    onClick {
+                      latestOnToggleHold(index)
+                      true
+                    }
+                  }
+                }
+                .pointerInput(game.canHold, index) {
+                  if (game.canHold) {
+                    detectTapGestures { latestOnToggleHold(index) }
+                  }
+                }
                 .onGloballyPositioned { coords ->
                   val pos = coords.positionInRoot()
                   slotSizePx = coords.size.width.toFloat()
@@ -670,6 +978,9 @@ private fun GameOverBanner(
 @Composable
 private fun ScorecardSection(
   game: YahtzeeGameState,
+  celebratingPlayerIndex: Int,
+  bonusPopScale: Float,
+  onBonusCellPositioned: (Int, Offset) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -689,87 +1000,228 @@ private fun ScorecardSection(
   val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
   val bonusRowBg = MaterialTheme.colorScheme.surfaceContainerLow
 
-  Column(
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-    modifier = modifier.verticalScroll(verticalScroll),
-  ) {
-    // Player header strip (omitted for 1P per NoHeader decision).
-    if (playerCount > 1) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
-      ) {
-        Spacer(modifier = Modifier.width(IconColumnWidth))
-        game.players.forEachIndexed { index, card ->
-          val isActive = index == activePlayerIndex
-          val headerLabel = if (playerCount >= 3) "P${index + 1}" else card.name
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
-          ) {
+  BoxWithConstraints(modifier = modifier) {
+    val headerChrome = if (playerCount > 1) 34.dp else 0.dp
+    val cardGapsAndBorders = 16.dp + 6.dp + 6.dp
+    val fixedChrome = headerChrome + cardGapsAndBorders
+    val minTotalHeight = fixedChrome + MinRowHeight * 15
+    val useScroll = maxHeight < minTotalHeight
+    val rowHeight =
+      if (useScroll) MinRowHeight else ((maxHeight - fixedChrome) / 15f).coerceAtLeast(MinRowHeight)
+    val iconColWidth = (rowHeight * 1.15f).coerceIn(MinIconColumnWidth, MaxIconColumnWidth)
+    val iconSize = (rowHeight * 0.58f).coerceIn(21.dp, 26.dp)
+
+    val columnModifier =
+      if (useScroll) {
+        Modifier.fillMaxWidth().verticalScroll(verticalScroll)
+      } else {
+        Modifier.fillMaxSize()
+      }
+
+    Column(
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = columnModifier,
+    ) {
+      val upperCardModifier =
+        if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
+      val lowerCardModifier =
+        if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
+      val totalCardModifier =
+        if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f)
+      // Player header strip (omitted for 1P per NoHeader decision).
+      if (playerCount > 1) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+        ) {
+          Spacer(modifier = Modifier.width(iconColWidth))
+          game.players.forEachIndexed { index, card ->
+            val isActive = index == activePlayerIndex
+            val headerLabel = if (playerCount >= 3) "P${index + 1}" else card.name
             Box(
               contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.clip(RoundedCornerShape(99.dp))
-                  .background(
-                    if (isActive) MaterialTheme.colorScheme.primary else Color.Transparent,
-                  )
-                  .padding(horizontal = if (playerCount >= 3) 8.dp else 12.dp, vertical = 3.dp),
+              modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
             ) {
-              Text(
-                text = headerLabel,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color =
-                  if (isActive) MaterialTheme.colorScheme.onPrimary
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier.clip(RoundedCornerShape(99.dp))
+                    .background(
+                      if (isActive) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    )
+                    .padding(horizontal = if (playerCount >= 3) 8.dp else 12.dp, vertical = 3.dp),
+              ) {
+                Text(
+                  text = headerLabel,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  color =
+                    if (isActive) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
           }
         }
       }
-    }
 
-    // Upper card (no "Upper" header; ends with Bonus (+35) row).
-    Surface(
-      shape = ScoreCardShape,
-      color = cardBg,
-      border = cardBorder,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(modifier = Modifier.fillMaxWidth()) {
-        YahtzeeCategory.upperCategories.forEach { category ->
-          ScorecardCategoryRow(
-            category = category,
-            players = game.players,
-            activePlayerIndex = activePlayerIndex,
-            eligibleScore = eligibleScores[category],
-            activeColumnTint = activeColumnTint,
-            dividerColor = dividerColor,
-            isCompact = playerCount >= 3,
-            onScoreClick = { onScoreCategory(category) },
-          )
-          HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+      // Upper card (no "Upper" header; ends with Bonus (+35) row).
+      Surface(
+        shape = ScoreCardShape,
+        color = cardBg,
+        border = cardBorder,
+        modifier = upperCardModifier,
+      ) {
+        Column(
+          modifier =
+            Modifier.fillMaxWidth().then(if (useScroll) Modifier else Modifier.fillMaxHeight()),
+        ) {
+          YahtzeeCategory.upperCategories.forEach { category ->
+            val rowModifier =
+              if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
+              else Modifier.fillMaxWidth().weight(1f)
+            ScorecardCategoryRow(
+              category = category,
+              players = game.players,
+              activePlayerIndex = activePlayerIndex,
+              eligibleScore = eligibleScores[category],
+              activeColumnTint = activeColumnTint,
+              dividerColor = dividerColor,
+              isCompact = playerCount >= 3,
+              iconColWidth = iconColWidth,
+              iconSize = iconSize,
+              onScoreClick = { onScoreCategory(category) },
+              modifier = rowModifier,
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+          }
+
+          // Bonus (+35) footer row.
+          val bonusRowModifier =
+            if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
+            else Modifier.fillMaxWidth().weight(1f)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = bonusRowModifier.background(bonusRowBg),
+          ) {
+            ScorecardBonusLabel(
+              iconSize = iconSize,
+              modifier = Modifier.width(iconColWidth).fillMaxHeight(),
+            )
+            Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
+            game.players.forEachIndexed { index, card ->
+              val isActive = index == activePlayerIndex
+              val text =
+                when {
+                  card.upperBonus > 0 -> "35"
+                  card.upperComplete -> "0"
+                  else -> "${card.upperSubtotal}/63"
+                }
+              val isResolved = card.upperBonus > 0 || card.upperComplete
+              val scale =
+                if (card.upperBonus > 0 && index == celebratingPlayerIndex) bonusPopScale else 1f
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier.weight(1f)
+                    .fillMaxHeight()
+                    .background(if (isActive) activeColumnTint else Color.Transparent)
+                    .onGloballyPositioned { coords ->
+                      val pos = coords.positionInRoot()
+                      onBonusCellPositioned(
+                        index,
+                        Offset(
+                          pos.x + coords.size.width * 0.5f,
+                          pos.y + coords.size.height * 0.5f,
+                        ),
+                      )
+                    },
+              ) {
+                Text(
+                  text = text,
+                  style =
+                    (if (playerCount >= 3 && !isResolved) {
+                        MaterialTheme.typography.labelSmall
+                      } else {
+                        MaterialTheme.typography.bodyMedium.copy(
+                          fontSize = if (playerCount >= 3) 13.sp else 14.sp,
+                        )
+                      })
+                      .copy(fontFeatureSettings = "tnum"),
+                  fontWeight = if (isResolved) FontWeight.SemiBold else FontWeight.Medium,
+                  color =
+                    if (isResolved) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  modifier =
+                    Modifier.graphicsLayer {
+                      scaleX = scale
+                      scaleY = scale
+                    },
+                )
+              }
+            }
+          }
         }
+      }
 
-        // Bonus (+35) footer row.
+      // Lower card (no "Lower" header, no footer).
+      Surface(
+        shape = ScoreCardShape,
+        color = cardBg,
+        border = cardBorder,
+        modifier = lowerCardModifier,
+      ) {
+        Column(
+          modifier =
+            Modifier.fillMaxWidth().then(if (useScroll) Modifier else Modifier.fillMaxHeight()),
+        ) {
+          YahtzeeCategory.lowerCategories.forEachIndexed { idx, category ->
+            val rowModifier =
+              if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
+              else Modifier.fillMaxWidth().weight(1f)
+            ScorecardCategoryRow(
+              category = category,
+              players = game.players,
+              activePlayerIndex = activePlayerIndex,
+              eligibleScore = eligibleScores[category],
+              activeColumnTint = activeColumnTint,
+              dividerColor = dividerColor,
+              isCompact = playerCount >= 3,
+              iconColWidth = iconColWidth,
+              iconSize = iconSize,
+              onScoreClick = { onScoreCategory(category) },
+              modifier = rowModifier,
+            )
+            if (idx < YahtzeeCategory.lowerCategories.lastIndex) {
+              HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            }
+          }
+        }
+      }
+
+      // Dedicated Grand Total card.
+      Surface(
+        shape = ScoreCardShape,
+        color = cardBg,
+        border = cardBorder,
+        modifier = totalCardModifier,
+      ) {
+        val totalRowModifier =
+          if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight) else Modifier.fillMaxSize()
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth().height(BonusRowHeight).background(bonusRowBg),
+          modifier = totalRowModifier,
         ) {
-          ScorecardBonusLabel(modifier = Modifier.width(IconColumnWidth).fillMaxHeight())
+          ScorecardTotalLabel(
+            iconSize = iconSize,
+            modifier = Modifier.width(iconColWidth).fillMaxHeight(),
+          )
           Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
           game.players.forEachIndexed { index, card ->
             val isActive = index == activePlayerIndex
-            val text =
-              when {
-                card.upperBonus > 0 -> "35"
-                card.upperComplete -> "0"
-                else -> "${card.upperSubtotal}/63"
-              }
-            val isResolved = card.upperBonus > 0 || card.upperComplete
             Box(
               contentAlignment = Alignment.Center,
               modifier =
@@ -778,83 +1230,15 @@ private fun ScorecardSection(
                   .background(if (isActive) activeColumnTint else Color.Transparent),
             ) {
               Text(
-                text = text,
-                style =
-                  (if (playerCount >= 3 && !isResolved) {
-                      MaterialTheme.typography.labelSmall
-                    } else {
-                      MaterialTheme.typography.bodyMedium
-                    })
-                    .copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (isResolved) FontWeight.SemiBold else FontWeight.Medium,
+                text = "${card.grandTotal}",
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
                 color =
-                  if (isResolved) MaterialTheme.colorScheme.onSurface
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                  if (playerCount > 1 && isActive) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
               )
             }
-          }
-        }
-      }
-    }
-
-    // Lower card (no "Lower" header, no footer).
-    Surface(
-      shape = ScoreCardShape,
-      color = cardBg,
-      border = cardBorder,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(modifier = Modifier.fillMaxWidth()) {
-        YahtzeeCategory.lowerCategories.forEachIndexed { idx, category ->
-          ScorecardCategoryRow(
-            category = category,
-            players = game.players,
-            activePlayerIndex = activePlayerIndex,
-            eligibleScore = eligibleScores[category],
-            activeColumnTint = activeColumnTint,
-            dividerColor = dividerColor,
-            isCompact = playerCount >= 3,
-            onScoreClick = { onScoreCategory(category) },
-          )
-          if (idx < YahtzeeCategory.lowerCategories.lastIndex) {
-            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-          }
-        }
-      }
-    }
-
-    // Dedicated Grand Total card.
-    Surface(
-      shape = ScoreCardShape,
-      color = cardBg,
-      border = cardBorder,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().height(GrandTotalRowHeight),
-      ) {
-        ScorecardTotalLabel(modifier = Modifier.width(IconColumnWidth).fillMaxHeight())
-        Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
-        game.players.forEachIndexed { index, card ->
-          val isActive = index == activePlayerIndex
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-              Modifier.weight(1f)
-                .fillMaxHeight()
-                .background(if (isActive) activeColumnTint else Color.Transparent),
-          ) {
-            Text(
-              text = "${card.grandTotal}",
-              style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-              fontWeight = FontWeight.Bold,
-              color =
-                if (playerCount > 1 && isActive) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-            )
           }
         }
       }
@@ -871,15 +1255,19 @@ private fun ScorecardCategoryRow(
   activeColumnTint: Color,
   dividerColor: Color,
   isCompact: Boolean,
+  iconColWidth: Dp,
+  iconSize: Dp,
   onScoreClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().height(ScoreRowHeight),
+    modifier = modifier,
   ) {
     ScorecardCategoryIcon(
       category = category,
-      modifier = Modifier.width(IconColumnWidth).fillMaxHeight(),
+      iconSize = iconSize,
+      modifier = Modifier.width(iconColWidth).fillMaxHeight(),
     )
     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
     players.forEachIndexed { index, card ->
@@ -909,6 +1297,7 @@ private fun ScoreCell(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val valueFontSize = if (isCompact) 13.sp else 14.sp
   Box(
     contentAlignment = Alignment.Center,
     modifier =
@@ -920,7 +1309,11 @@ private fun ScoreCell(
       recorded != null -> {
         Text(
           text = "$recorded",
-          style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+          style =
+            MaterialTheme.typography.bodyMedium.copy(
+              fontSize = valueFontSize,
+              fontFeatureSettings = "tnum",
+            ),
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
           textAlign = TextAlign.Center,
@@ -928,26 +1321,29 @@ private fun ScoreCell(
         )
       }
       preview != null -> {
-        // Uniform filled tonal pill with 1.dp primary border for ALL preview values (including 0).
+        // Uniform fixed-width filled tonal pill with 1.dp primary border; only weight differs for
+        // 0.
+        val pillWidthModifier =
+          if (isCompact) {
+            Modifier.fillMaxWidth(0.86f).widthIn(max = 42.dp)
+          } else {
+            Modifier.width(56.dp)
+          }
         Surface(
           shape = RoundedCornerShape(99.dp),
           color = MaterialTheme.colorScheme.primaryContainer,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-          modifier =
-            Modifier.height(if (isCompact) 22.dp else 24.dp)
-              .padding(horizontal = if (isCompact) 1.dp else 0.dp),
+          modifier = pillWidthModifier.height(if (isCompact) 25.dp else 28.dp),
         ) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = if (isCompact) 7.dp else 12.dp),
-          ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Text(
               text = "$preview",
               style =
-                (if (isCompact) MaterialTheme.typography.labelMedium
-                  else MaterialTheme.typography.bodySmall)
-                  .copy(fontFeatureSettings = "tnum"),
-              fontWeight = FontWeight.SemiBold,
+                MaterialTheme.typography.bodyMedium.copy(
+                  fontSize = valueFontSize,
+                  fontFeatureSettings = "tnum",
+                ),
+              fontWeight = if (preview == 0) FontWeight.Normal else FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
               textAlign = TextAlign.Center,
               maxLines = 1,
