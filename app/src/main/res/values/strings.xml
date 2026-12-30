@@ -5,6 +5,7 @@
   <string name="settings_title">Settings</string>
   <string name="settings_section_appearance">Appearance</string>
   <string name="settings_section_vibration">Vibration</string>
+  <string name="settings_section_sound">Sound</string>
   <string name="settings_section_about">About</string>
   <string name="settings_theme_label">Theme</string>
   <string name="settings_theme_subtitle">Choose light, dark, or match your device theme</string>
@@ -21,6 +22,14 @@
   <string name="settings_vibrate_score_subtitle">Vibrate when recording a score</string>
   <string name="settings_vibrate_undo_label">Undo Score</string>
   <string name="settings_vibrate_undo_subtitle">Vibrate when undoing the last score</string>
+  <string name="settings_sound_roll_label">Roll Dice</string>
+  <string name="settings_sound_roll_subtitle">Play click sound when tapping Roll</string>
+  <string name="settings_sound_hold_label">Hold / Unhold Die</string>
+  <string name="settings_sound_hold_subtitle">Play click sound when toggling a held die</string>
+  <string name="settings_sound_score_label">Score Category</string>
+  <string name="settings_sound_score_subtitle">Play click sound when recording a score</string>
+  <string name="settings_sound_undo_label">Undo Score</string>
+  <string name="settings_sound_undo_subtitle">Play click sound when undoing the last score</string>
   <string name="about_github_title">Source Code on GitHub</string>
   <string name="about_github_subtitle">github.com/denversc/yahtzee-dice-android</string>
   <string name="about_license_title">License</string>

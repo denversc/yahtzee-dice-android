@@ -129,9 +129,11 @@ private fun YahtzeeApp(
             themeMode = uiState.themeMode,
             fullScreenEnabled = uiState.fullScreenEnabled,
             vibrationSettings = uiState.vibrationSettings,
+            soundSettings = uiState.soundSettings,
             onThemeModeSelected = viewModel::setThemeMode,
             onFullScreenChanged = viewModel::setFullScreenEnabled,
             onVibrationSettingsChanged = viewModel::updateVibrationSettings,
+            onSoundSettingsChanged = viewModel::updateSoundSettings,
             onNavigateBack = { showSettings = false },
           )
         } else {
@@ -153,6 +155,8 @@ private fun YahtzeeApp(
                 showNewGameConfirm = uiState.showNewGameConfirm,
                 fullScreenEnabled = uiState.fullScreenEnabled,
                 vibrationSettings = uiState.vibrationSettings,
+                soundSettings = uiState.soundSettings,
+                lastScored = uiState.lastScored,
                 onRoll = viewModel::roll,
                 onToggleHold = viewModel::toggleHold,
                 onScoreCategory = viewModel::scoreCategory,
