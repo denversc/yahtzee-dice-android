@@ -46,6 +46,7 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 private val ScoringHelpTargetSaver =
   Saver<ScoringHelpTarget?, String>(
@@ -295,6 +296,17 @@ fun GameScreen(
             .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding)
 
         if (game.isCurrentPlayerBot) {
+          val primaryColor = MaterialTheme.colorScheme.primary
+          val isDark = LocalIsDarkTheme.current
+          val botOrdinal = activeBotOrdinal(game)
+          val botAccentColor =
+            remember(primaryColor, botOrdinal, isDark) {
+              harmonizedBotAccentColor(
+                primary = primaryColor,
+                botOrdinal = botOrdinal,
+                isDark = isDark,
+              )
+            }
           BotStatusCard(
             label =
               rollButtonLabel(
@@ -302,6 +314,7 @@ fun GameScreen(
                 botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
               ),
             borderTraceEnabled = settings.botTurnAnimationEnabled,
+            accentColor = botAccentColor,
             scoreEventSequence = scoreEventSequence,
             initialBorderTraceProgress = savedBorderTraceProgress,
             onSaveBorderTraceProgress = { savedBorderTraceProgress = it },

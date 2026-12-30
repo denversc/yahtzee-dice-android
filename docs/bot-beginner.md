@@ -183,12 +183,18 @@ To make Beginner's plans immediately legible and fun to watch without changing i
   rounded perimeter of `BotStatusCard` with a smooth Gaussian halo, resuming from its last perimeter
   position across human turns. Toggleable independently via **Settings → Bots → Bot Turn Animation**
   (`AppSettings.botTurnAnimationEnabled`, default `true`).
-- **Bot-to-Bot Turn Handoffs (`TurnBeat` + `SurfaceSweep`)**: When one bot hands off directly to
-  another bot, `YahtzeeViewModel` uses a slightly longer `850 ms` start beat
-  (`botToBotTurnStartDelayMs`, versus `450 ms` after a human turn) so the previous bot's final dice
-  and the next bot's `"<Bot> is playing..."` header register clearly, paired with a one-time `1.0 s`
-  angled raised-cosine sheen sweeping left-to-right across the interior of `BotStatusCard` (honoring
-  `AppSettings.botTurnAnimationEnabled`).
+- **Bot-to-Bot Turn Handoffs (`TurnBeat` + `SurfaceSweep` + Per-Bot `Harmonized` Accents)**: When
+  one bot hands off directly to another bot, `YahtzeeViewModel` uses a slightly longer `850 ms`
+  start beat (`botToBotTurnStartDelayMs`, versus `450 ms` after a human turn) so the previous bot's
+  final dice and the next bot's `"<Bot> is playing..."` header register clearly, paired with a
+  one-time `1.0 s` angled raised-cosine sheen sweeping left-to-right across the interior of
+  `BotStatusCard` (honoring `AppSettings.botTurnAnimationEnabled`). Each bot seat (`0..5`, indexed
+  among bots) also receives a consistent Material You–harmonized accent color (`BotAccentColors`:
+  Bot 1 uses `primary`; Bots 2–6 rotate perceptual OKLCH hue by `120°`, `240°`, `60°`, `180°`,
+  `300°` at matched lightness and chroma, with a chroma floor for monochrome wallpapers) applied
+  `CardWide` across `BorderTrace`, `SurfaceSweep`, and the `SmartToy` icon; on consecutive bot
+  handoffs, `SurfaceSweep` enters immediately in the incoming bot's color while `BorderTrace` and
+  the `SmartToy` icon crossfade smoothly (`SmoothFade`, `450 ms`).
 
 ## Tier Routing
 

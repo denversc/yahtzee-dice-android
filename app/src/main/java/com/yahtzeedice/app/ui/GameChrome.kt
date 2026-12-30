@@ -1,8 +1,10 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
@@ -551,6 +553,7 @@ internal fun RollButton(
 
 private const val BORDER_TRACE_ORBIT_DURATION_MS = 5_000
 private const val BOT_HANDOFF_SWEEP_DURATION_MS = 1_000
+private const val BOT_COLOR_TRANSITION_DURATION_MS = 450
 private const val SURFACE_SWEEP_SLANT_RAD = 20.0 * Math.PI / 180.0
 private val SURFACE_SWEEP_COS = kotlin.math.cos(SURFACE_SWEEP_SLANT_RAD).toFloat()
 private val SURFACE_SWEEP_SIN = kotlin.math.sin(SURFACE_SWEEP_SLANT_RAD).toFloat()
@@ -608,15 +611,29 @@ internal fun BotStatusCard(
   label: String,
   borderTraceEnabled: Boolean,
   modifier: Modifier = Modifier,
+  accentColor: Color = MaterialTheme.colorScheme.primary,
   scoreEventSequence: Int = 0,
   initialBorderTraceProgress: Float = 0f,
   onSaveBorderTraceProgress: (Float) -> Unit = {},
 ) {
   val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
-  val primaryColor = MaterialTheme.colorScheme.primary
   val isDark = LocalIsDarkTheme.current
   val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
   val latestSweepEnabled by rememberUpdatedState(borderTraceEnabled)
+
+  // Smoothly crossfade BorderTrace and the SmartToy icon across consecutive bot handoffs while
+  // SurfaceSweep washes across immediately in the incoming bot's target color.
+  val animatedAccentColorState =
+    if (borderTraceEnabled) {
+      animateColorAsState(
+        targetValue = accentColor,
+        animationSpec =
+          tween(durationMillis = BOT_COLOR_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "bot_accent_color",
+      )
+    } else {
+      null
+    }
 
   // One-time left-to-right interior sheen when a bot finishes scoring and hands off directly to
   // another bot (never fires on fresh mount from a human turn, rotation, or app resume).
@@ -638,8 +655,8 @@ internal fun BotStatusCard(
     }
   }
   val sweepStops =
-    remember(primaryColor, isDark) {
-      surfaceSweepColorStops(color = primaryColor, peakAlpha = if (isDark) 0.22f else 0.18f)
+    remember(accentColor, isDark) {
+      surfaceSweepColorStops(color = accentColor, peakAlpha = if (isDark) 0.22f else 0.18f)
     }
 
   val traceProgressState =
@@ -684,7 +701,7 @@ internal fun BotStatusCard(
             density = density,
             progress = traceProgressState.value,
             isDark = isDark,
-            color = primaryColor,
+            color = animatedAccentColorState?.value ?: accentColor,
           )
           drawRect(
             brush = shaderBrush,
@@ -739,7 +756,7 @@ internal fun BotStatusCard(
       Icon(
         imageVector = Icons.Rounded.SmartToy,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
+        tint = animatedAccentColorState?.value ?: accentColor,
         modifier = Modifier.size(20.dp),
       )
       Spacer(modifier = Modifier.width(8.dp))
