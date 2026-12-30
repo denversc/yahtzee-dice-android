@@ -6,38 +6,63 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yahtzeedice.app.bot.BotDecision
+import com.yahtzeedice.app.bot.BotStrategies
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
 import com.yahtzeedice.app.data.GameStateStore
 import com.yahtzeedice.app.data.LastScoredCell
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
+import com.yahtzeedice.app.engine.PlayerType
+import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import kotlin.random.Random
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** Snappy step-by-step timing intervals governing animated bot turns. */
+data class BotTurnTiming(
+  val turnStartDelayMs: Long = 450L,
+  val postSettleDelayMs: Long = 350L,
+  val postSnappedRollDelayMs: Long = 500L,
+  val betweenHoldTogglesDelayMs: Long = 100L,
+  val afterHoldsBeforeRollDelayMs: Long = 250L,
+)
+
 data class YahtzeeUiState(
   val isLoaded: Boolean = false,
   val game: YahtzeeGameState = YahtzeeGameState(),
-  val setupPlayerNames: List<String> = listOf("Player 1"),
+  val setupPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val canCancelSetup: Boolean = false,
   val settings: AppSettings = AppSettings(),
-  val lastScored: LastScoredCell? = null,
+  val lastScoredCells: List<LastScoredCell> = emptyList(),
+  val scoreEventSequence: Int = 0,
+  val botHandoffFeedbackSequence: Int = 0,
 )
 
 class YahtzeeViewModel(
   private val persistence: GamePersistence,
+  private val botTurnTiming: BotTurnTiming = BotTurnTiming(),
+  private val botRandom: Random = Random.Default,
+  private val nextDie: () -> Int = { Random.nextInt(1, 7) },
 ) : ViewModel() {
   private data class SessionRecord(
     val state: YahtzeeGameState,
-    val lastScored: LastScoredCell?,
-    val lastPlayerNames: List<String>,
+    val lastScoredCells: List<LastScoredCell>,
+    val lastPlayers: List<SetupPlayer>,
   )
 
   private val stateLock = Any()
@@ -46,7 +71,10 @@ class YahtzeeViewModel(
   private var latestSession: SessionRecord? = null
   private var lastPersistedSettings: AppSettings? = null
   private var lastPersistedSession: SessionRecord? = null
+  private var isBotExecutionActive: Boolean = false
+  private var botRunnerJob: Job? = null
 
+  private val _settledRollSequence = MutableStateFlow(0)
   private val _uiState = MutableStateFlow(YahtzeeUiState())
   val uiState: StateFlow<YahtzeeUiState> = _uiState.asStateFlow()
 
@@ -54,30 +82,50 @@ class YahtzeeViewModel(
     viewModelScope.launch {
       persistenceMutex.withLock {
         val persisted = persistence.load()
-        val initialNames =
+        val initialPlayers =
           if (persisted.state.players.isNotEmpty()) {
-            persisted.state.players.map { it.name }
+            persisted.state.players.map { SetupPlayer(name = it.name, type = it.type) }
           } else {
-            persisted.lastPlayerNames
+            persisted.lastPlayers
           }
         lastPersistedSettings = persisted.settings
         lastPersistedSession =
           SessionRecord(
             state = persisted.state,
-            lastScored = persisted.lastScored,
-            lastPlayerNames = initialNames,
+            lastScoredCells = persisted.lastScoredCells,
+            lastPlayers = initialPlayers,
           )
         synchronized(stateLock) {
+          _settledRollSequence.value = persisted.state.rollSequence
           _uiState.value =
             YahtzeeUiState(
               isLoaded = true,
               game = persisted.state,
-              setupPlayerNames = initialNames,
+              setupPlayers = initialPlayers,
               canCancelSetup = false,
               settings = persisted.settings,
-              lastScored = persisted.lastScored,
+              lastScoredCells = persisted.lastScoredCells,
+              scoreEventSequence = 0,
+              botHandoffFeedbackSequence = 0,
             )
+          syncBotRunnerLocked()
         }
+      }
+    }
+  }
+
+  fun setBotExecutionActive(active: Boolean) {
+    synchronized(stateLock) {
+      if (isBotExecutionActive == active) return
+      isBotExecutionActive = active
+      syncBotRunnerLocked()
+    }
+  }
+
+  fun onRollAnimationSettled(rollSequence: Int) {
+    synchronized(stateLock) {
+      if (rollSequence > _settledRollSequence.value) {
+        _settledRollSequence.value = rollSequence
       }
     }
   }
@@ -103,19 +151,39 @@ class YahtzeeViewModel(
   fun updateSetupPlayerName(index: Int, name: String) {
     synchronized(stateLock) {
       val current = _uiState.value
-      val updated = SetupPlayers.updateName(current.setupPlayerNames, index, name)
-      if (updated != current.setupPlayerNames) {
-        _uiState.value = current.copy(setupPlayerNames = updated)
+      val updated = SetupPlayers.updateName(current.setupPlayers, index, name)
+      if (updated != current.setupPlayers) {
+        _uiState.value = current.copy(setupPlayers = updated)
       }
     }
   }
 
-  fun addSetupPlayer() {
+  fun addSetupHuman() {
     synchronized(stateLock) {
       val current = _uiState.value
-      val updated = SetupPlayers.addPlayer(current.setupPlayerNames)
-      if (updated != current.setupPlayerNames) {
-        _uiState.value = current.copy(setupPlayerNames = updated)
+      val updated = SetupPlayers.addHuman(current.setupPlayers)
+      if (updated != current.setupPlayers) {
+        _uiState.value = current.copy(setupPlayers = updated)
+      }
+    }
+  }
+
+  fun addSetupBot(intelligence: BotIntelligence = SetupPlayers.DEFAULT_BOT_INTELLIGENCE) {
+    synchronized(stateLock) {
+      val current = _uiState.value
+      val updated = SetupPlayers.addBot(current.setupPlayers, intelligence)
+      if (updated != current.setupPlayers) {
+        _uiState.value = current.copy(setupPlayers = updated)
+      }
+    }
+  }
+
+  fun updateSetupPlayerType(index: Int, type: PlayerType) {
+    synchronized(stateLock) {
+      val current = _uiState.value
+      val updated = SetupPlayers.updateType(current.setupPlayers, index, type)
+      if (updated != current.setupPlayers) {
+        _uiState.value = current.copy(setupPlayers = updated)
       }
     }
   }
@@ -123,9 +191,9 @@ class YahtzeeViewModel(
   fun removeSetupPlayer(index: Int) {
     synchronized(stateLock) {
       val current = _uiState.value
-      val updated = SetupPlayers.removePlayer(current.setupPlayerNames, index)
-      if (updated != current.setupPlayerNames) {
-        _uiState.value = current.copy(setupPlayerNames = updated)
+      val updated = SetupPlayers.removePlayer(current.setupPlayers, index)
+      if (updated != current.setupPlayers) {
+        _uiState.value = current.copy(setupPlayers = updated)
       }
     }
   }
@@ -133,22 +201,24 @@ class YahtzeeViewModel(
   fun startGameFromSetup() {
     synchronized(stateLock) {
       val current = _uiState.value
-      val names = current.setupPlayerNames.ifEmpty { listOf("Player 1") }
-      val newGame = YahtzeeRules.startNewGame(names)
-      val sanitizedNames = newGame.players.map { it.name }
+      val roster = current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
+      val newGame = YahtzeeRules.startNewGame(roster)
+      val sanitizedPlayers = newGame.players.map { SetupPlayer(name = it.name, type = it.type) }
+      _settledRollSequence.value = newGame.rollSequence
       _uiState.value =
         current.copy(
           game = newGame,
-          setupPlayerNames = sanitizedNames,
+          setupPlayers = sanitizedPlayers,
           canCancelSetup = false,
-          lastScored = null,
+          lastScoredCells = emptyList(),
         )
       latestSession =
         SessionRecord(
           state = newGame,
-          lastScored = null,
-          lastPlayerNames = sanitizedNames,
+          lastScoredCells = emptyList(),
+          lastPlayers = sanitizedPlayers,
         )
+      syncBotRunnerLocked()
     }
     persistSession()
   }
@@ -156,17 +226,18 @@ class YahtzeeViewModel(
   fun openNewGameSetup() {
     synchronized(stateLock) {
       val current = _uiState.value
-      val names =
+      val roster =
         current.game.players
-          .map { it.name }
-          .ifEmpty { current.setupPlayerNames.ifEmpty { listOf("Player 1") } }
+          .map { SetupPlayer(name = it.name, type = it.type) }
+          .ifEmpty { current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS } }
       _uiState.value =
         current.copy(
-          setupPlayerNames = names,
+          setupPlayers = roster,
           game = current.game.copy(phase = GamePhase.SETUP),
           canCancelSetup =
             current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
         )
+      syncBotRunnerLocked()
     }
   }
 
@@ -179,6 +250,7 @@ class YahtzeeViewModel(
           game = current.game.copy(phase = GamePhase.PLAYING),
           canCancelSetup = false,
         )
+      syncBotRunnerLocked()
     }
   }
 
@@ -188,20 +260,22 @@ class YahtzeeViewModel(
         val current = _uiState.value
         if (current.game.players.isEmpty()) return
         val newGame = YahtzeeRules.playAgain(current.game)
-        val playerNames = newGame.players.map { it.name }
+        val players = newGame.players.map { SetupPlayer(name = it.name, type = it.type) }
+        _settledRollSequence.value = newGame.rollSequence
         _uiState.value =
           current.copy(
             game = newGame,
-            setupPlayerNames = playerNames,
+            setupPlayers = players,
             canCancelSetup = false,
-            lastScored = null,
+            lastScoredCells = emptyList(),
           )
         latestSession =
           SessionRecord(
             state = newGame,
-            lastScored = null,
-            lastPlayerNames = playerNames,
+            lastScoredCells = emptyList(),
+            lastPlayers = players,
           )
+        syncBotRunnerLocked()
         true
       }
     if (started) {
@@ -210,62 +284,213 @@ class YahtzeeViewModel(
   }
 
   fun roll() {
-    updateGame(nextLastScored = { _, _ -> null }) { YahtzeeRules.roll(it) }
+    performRoll(allowBot = false)
   }
 
   fun toggleHold(index: Int) {
-    updateGame { YahtzeeRules.toggleHold(it, index) }
+    performToggleHold(index, allowBot = false)
   }
 
   fun scoreCategory(category: YahtzeeCategory) {
+    performScoreCategory(category, allowBot = false)
+  }
+
+  fun undoLastScore() {
+    updateGame(nextLastScoredCells = { _, _, _ -> emptyList() }) { YahtzeeRules.undoLastScore(it) }
+  }
+
+  private fun performRoll(allowBot: Boolean): YahtzeeGameState? =
     updateGame(
-      nextLastScored = { prev, next ->
+      allowBot = allowBot,
+      nextLastScoredCells = { prev, _, currentCells ->
+        if (prev.isCurrentPlayerBot) currentCells else emptyList()
+      },
+    ) {
+      YahtzeeRules.roll(it, nextDie = nextDie)
+    }
+
+  private fun performToggleHold(index: Int, allowBot: Boolean): YahtzeeGameState? =
+    updateGame(allowBot = allowBot) { YahtzeeRules.toggleHold(it, index) }
+
+  private fun performScoreCategory(
+    category: YahtzeeCategory,
+    allowBot: Boolean,
+  ): YahtzeeGameState? =
+    updateGame(
+      allowBot = allowBot,
+      incrementScoreEvent = true,
+      nextLastScoredCells = { prev, next, currentCells ->
         if (next.phase == GamePhase.GAME_OVER) {
-          null
+          emptyList()
         } else {
-          LastScoredCell(playerIndex = prev.currentPlayerIndex, category = category)
+          val newCell = LastScoredCell(playerIndex = prev.currentPlayerIndex, category = category)
+          currentCells.filterNot { it.playerIndex == prev.currentPlayerIndex } + newCell
         }
       },
     ) {
       YahtzeeRules.scoreCategory(it, category)
     }
-  }
-
-  fun undoLastScore() {
-    updateGame(nextLastScored = { _, _ -> null }) { YahtzeeRules.undoLastScore(it) }
-  }
 
   private fun updateGame(
-    nextLastScored: ((YahtzeeGameState, YahtzeeGameState) -> LastScoredCell?)? = null,
+    allowBot: Boolean = false,
+    incrementScoreEvent: Boolean = false,
+    nextLastScoredCells:
+      ((YahtzeeGameState, YahtzeeGameState, List<LastScoredCell>) -> List<LastScoredCell>)? =
+      null,
     transform: (YahtzeeGameState) -> YahtzeeGameState,
-  ) {
-    val changed =
+  ): YahtzeeGameState? {
+    val updatedState =
       synchronized(stateLock) {
         val current = _uiState.value
+        if (!allowBot && current.game.isCurrentPlayerBot) {
+          return@synchronized null
+        }
         val next = transform(current.game)
         if (next == current.game) {
-          false
+          null
         } else {
-          val nextLast =
-            if (nextLastScored != null) {
-              nextLastScored(current.game, next)
+          val nextCells =
+            if (nextLastScoredCells != null) {
+              nextLastScoredCells(current.game, next, current.lastScoredCells)
             } else {
-              current.lastScored
+              current.lastScoredCells
             }
-          val playerNames = next.players.map { it.name }.ifEmpty { current.setupPlayerNames }
-          _uiState.value = current.copy(game = next, lastScored = nextLast)
+          val nextScoreEventSeq =
+            if (incrementScoreEvent && next.phase != GamePhase.GAME_OVER) {
+              current.scoreEventSequence + 1
+            } else {
+              current.scoreEventSequence
+            }
+          val shouldTriggerBotHandoff =
+            incrementScoreEvent &&
+              current.game.isCurrentPlayerBot &&
+              ((next.phase == GamePhase.PLAYING && !next.isCurrentPlayerBot) ||
+                (next.phase == GamePhase.GAME_OVER && next.players.any { !it.isBot }))
+          val nextBotHandoffSeq =
+            if (shouldTriggerBotHandoff) {
+              current.botHandoffFeedbackSequence + 1
+            } else {
+              current.botHandoffFeedbackSequence
+            }
+          val players =
+            next.players
+              .map { SetupPlayer(name = it.name, type = it.type) }
+              .ifEmpty { current.setupPlayers }
+          _uiState.value =
+            current.copy(
+              game = next,
+              lastScoredCells = nextCells,
+              scoreEventSequence = nextScoreEventSeq,
+              botHandoffFeedbackSequence = nextBotHandoffSeq,
+            )
           latestSession =
             SessionRecord(
               state = next,
-              lastScored = nextLast,
-              lastPlayerNames = playerNames,
+              lastScoredCells = nextCells,
+              lastPlayers = players,
             )
-          true
+          syncBotRunnerLocked()
+          next
         }
       }
-    if (changed) {
+    if (updatedState != null) {
       persistSession()
     }
+    return updatedState
+  }
+
+  private fun shouldRunBotsLocked(state: YahtzeeUiState): Boolean =
+    isBotExecutionActive &&
+      state.isLoaded &&
+      state.game.phase == GamePhase.PLAYING &&
+      state.game.isCurrentPlayerBot
+
+  private fun syncBotRunnerLocked() {
+    val shouldRun = shouldRunBotsLocked(_uiState.value)
+    if (!shouldRun) {
+      botRunnerJob?.cancel()
+      botRunnerJob = null
+    } else if (botRunnerJob?.isActive != true) {
+      botRunnerJob = viewModelScope.launch { runBotTurnsLoop() }
+    }
+  }
+
+  private suspend fun runBotTurnsLoop() {
+    val currentJob = currentCoroutineContext()[Job]
+    try {
+      while (true) {
+        val snapshot =
+          synchronized(stateLock) {
+            if (!shouldRunBotsLocked(_uiState.value)) return
+            _uiState.value
+          }
+        val game = snapshot.game
+        val intelligence = game.currentPlayer?.botIntelligence ?: return
+
+        if (game.rollCount == 0) {
+          delay(botTurnTiming.turnStartDelayMs)
+          performRoll(allowBot = true) ?: return
+          continue
+        }
+
+        waitForRollVisualReadability(game.rollSequence)
+
+        val stateForDecision =
+          synchronized(stateLock) {
+            if (!shouldRunBotsLocked(_uiState.value)) return
+            _uiState.value.game
+          }
+        if (stateForDecision.rollCount <= 0) continue
+
+        val strategy = BotStrategies.forIntelligence(intelligence)
+        when (val decision = strategy.decide(stateForDecision, botRandom)) {
+          is BotDecision.Score -> {
+            performScoreCategory(decision.category, allowBot = true) ?: return
+          }
+          is BotDecision.HoldAndRoll -> {
+            val changedIndices =
+              (0 until YahtzeeRules.DICE_COUNT).filter {
+                stateForDecision.held[it] != decision.targetHeld[it]
+              }
+            if (changedIndices.isNotEmpty()) {
+              changedIndices.forEachIndexed { stepIdx, dieIdx ->
+                if (stepIdx > 0) {
+                  delay(botTurnTiming.betweenHoldTogglesDelayMs)
+                }
+                performToggleHold(dieIdx, allowBot = true) ?: return
+              }
+              delay(botTurnTiming.afterHoldsBeforeRollDelayMs)
+            }
+            performRoll(allowBot = true) ?: return
+          }
+        }
+      }
+    } finally {
+      synchronized(stateLock) {
+        if (botRunnerJob === currentJob) {
+          botRunnerJob = null
+        }
+      }
+    }
+  }
+
+  private suspend fun waitForRollVisualReadability(rollSequence: Int) {
+    val animEnabled = synchronized(stateLock) { _uiState.value.settings.rollAnimationEnabled }
+    if (animEnabled) {
+      combine(_settledRollSequence, _uiState) { settledSeq, ui ->
+          settledSeq >= rollSequence || !ui.settings.rollAnimationEnabled
+        }
+        .first { it }
+    }
+    val postDelay =
+      synchronized(stateLock) {
+        if (_uiState.value.settings.rollAnimationEnabled) {
+          botTurnTiming.postSettleDelayMs
+        } else {
+          botTurnTiming.postSnappedRollDelayMs
+        }
+      }
+    delay(postDelay)
   }
 
   private fun persistSettings() {
@@ -284,7 +509,7 @@ class YahtzeeViewModel(
       persistenceMutex.withLock {
         val snapshot = synchronized(stateLock) { latestSession } ?: return@withLock
         if (snapshot == lastPersistedSession) return@withLock
-        persistence.saveSession(snapshot.state, snapshot.lastScored, snapshot.lastPlayerNames)
+        persistence.saveSession(snapshot.state, snapshot.lastScoredCells, snapshot.lastPlayers)
         lastPersistedSession = snapshot
       }
     }

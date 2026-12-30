@@ -9,7 +9,14 @@ enum class GamePhase {
 data class PlayerScorecard(
   val name: String,
   val scores: Map<YahtzeeCategory, Int> = emptyMap(),
+  val type: PlayerType = PlayerType.Human,
 ) {
+  val isBot: Boolean
+    get() = type.isBot
+
+  val botIntelligence: BotIntelligence?
+    get() = type.botIntelligenceOrNull
+
   val upperSubtotal: Int
     get() = YahtzeeCategory.upperCategories.sumOf { scores[it] ?: 0 }
 
@@ -51,10 +58,20 @@ data class YahtzeeGameState(
   val held: List<Boolean> = YahtzeeRules.INITIAL_HELD,
   val rollCount: Int = 0,
   val rollSequence: Int = 0,
+  val showDiceBeforeRoll: Boolean = false,
   val lastScoreSnapshot: TurnSnapshot? = null,
 ) {
   val currentPlayer: PlayerScorecard?
     get() = players.getOrNull(currentPlayerIndex)
+
+  val hasBots: Boolean
+    get() = players.any { it.isBot }
+
+  val isCurrentPlayerBot: Boolean
+    get() = currentPlayer?.isBot == true
+
+  val hasVisibleDice: Boolean
+    get() = rollCount > 0 || showDiceBeforeRoll
 
   val canRoll: Boolean
     get() = phase == GamePhase.PLAYING && rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN
@@ -66,7 +83,7 @@ data class YahtzeeGameState(
     get() = phase == GamePhase.PLAYING && rollCount > 0 && currentPlayer != null
 
   val canUndo: Boolean
-    get() = lastScoreSnapshot != null && rollCount == 0
+    get() = !hasBots && lastScoreSnapshot != null && rollCount == 0
 
   val eligibleScores: Map<YahtzeeCategory, Int>
     get() {

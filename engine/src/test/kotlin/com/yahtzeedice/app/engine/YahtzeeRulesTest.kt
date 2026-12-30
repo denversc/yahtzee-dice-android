@@ -143,7 +143,8 @@ class YahtzeeRulesTest {
 
   @Test
   fun startNewGameTrimsNamesFallsBackWhenBlankClampsMaxPlayersAndRejectsEmpty() {
-    shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList()) }
+    shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList<String>()) }
+    shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList<SetupPlayer>()) }
 
     val state =
       YahtzeeRules.startNewGame(
@@ -406,5 +407,174 @@ class YahtzeeRulesTest {
         "Yahtzee",
         "Chance",
       )
+  }
+
+  @Test
+  fun startNewGameAndPlayAgainPreserveBotTypesAndFallbackBlankBotNames() {
+    val setup =
+      listOf(
+        SetupPlayer("  Alice ", PlayerType.Human),
+        SetupPlayer("   ", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Robo", PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
+    var state = YahtzeeRules.startNewGame(setup)
+    state.hasBots shouldBe true
+    state.isCurrentPlayerBot shouldBe false
+    state.players shouldBe
+      listOf(
+        PlayerScorecard(name = "Alice", type = PlayerType.Human),
+        PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard(name = "Robo", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
+
+    state = YahtzeeRules.roll(state) { 4 }
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.FOURS)
+    state.currentPlayerIndex shouldBe 1
+    state.isCurrentPlayerBot shouldBe true
+
+    val restarted = YahtzeeRules.playAgain(state)
+    restarted.players shouldBe
+      listOf(
+        PlayerScorecard(name = "Alice", type = PlayerType.Human),
+        PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard(name = "Robo", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
+    restarted.currentPlayerIndex shouldBe 0
+    restarted.hasBots shouldBe true
+  }
+
+  @Test
+  fun undoIsDisabledWheneverGameContainsAnyBot() {
+    var state =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        ),
+      )
+    state = YahtzeeRules.roll(state) { 3 }
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.THREES)
+
+    state.hasBots shouldBe true
+    state.lastScoreSnapshot shouldBe null
+    state.canUndo shouldBe false
+    assertSame(state, YahtzeeRules.undoLastScore(state))
+
+    // Even if a TurnSnapshot is manually present on a bot game, canUndo remains false.
+    val forcedSnapshot =
+      state.copy(
+        lastScoreSnapshot =
+          TurnSnapshot(
+            players = state.players,
+            currentPlayerIndex = 0,
+            dice = listOf(3, 3, 3, 3, 3),
+            held = YahtzeeRules.INITIAL_HELD,
+            rollCount = 1,
+          ),
+      )
+    forcedSnapshot.canUndo shouldBe false
+    assertSame(forcedSnapshot, YahtzeeRules.undoLastScore(forcedSnapshot))
+  }
+
+  @Test
+  fun allBotGamesAreSupportedFromOneToSixBots() {
+    val soloBot =
+      YahtzeeRules.startNewGame(
+        listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))),
+      )
+    soloBot.hasBots shouldBe true
+    soloBot.isCurrentPlayerBot shouldBe true
+    soloBot.players.single().botIntelligence shouldBe BotIntelligence.BEGINNER
+
+    val sixBots =
+      YahtzeeRules.startNewGame(
+        List(YahtzeeRules.MAX_PLAYERS) { idx ->
+          SetupPlayer(
+            name = "Bot ${idx + 1}",
+            type = PlayerType.Bot(BotIntelligence.entries[idx % BotIntelligence.entries.size]),
+          )
+        },
+      )
+    sixBots.players.size shouldBe YahtzeeRules.MAX_PLAYERS
+    sixBots.players.all { it.isBot } shouldBe true
+    sixBots.isCurrentPlayerBot shouldBe true
+  }
+
+  @Test
+  fun botScorePreservesFinalDiceAndHeldConfigurationUntilNextRoll() {
+    var state =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe false
+
+    val faces = listOf(5, 2, 5, 4, 6).iterator()
+    state = YahtzeeRules.roll(state) { faces.next() }
+    state = YahtzeeRules.toggleHold(state, 0)
+    state = YahtzeeRules.toggleHold(state, 2)
+    val finalHeld = listOf(true, false, true, false, false)
+
+    // Bot 1 scores -> preserves exact dice & held while advancing to Alice at rollCount = 0.
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.FIVES)
+    state.currentPlayerIndex shouldBe 1
+    state.rollCount shouldBe 0
+    state.dice shouldBe listOf(5, 2, 5, 4, 6)
+    state.held shouldBe finalHeld
+    state.showDiceBeforeRoll shouldBe true
+    state.hasVisibleDice shouldBe true
+    state.canRoll shouldBe true
+    state.canHold shouldBe false
+    state.canScore shouldBe false
+    state.eligibleScores shouldBe emptyMap()
+
+    // Alice rolls -> clears showDiceBeforeRoll, resets held, and rolls all 5 dice fresh.
+    val aliceFaces = listOf(1, 2, 3, 4, 5).iterator()
+    state = YahtzeeRules.roll(state) { aliceFaces.next() }
+    state.rollCount shouldBe 1
+    state.dice shouldBe listOf(1, 2, 3, 4, 5)
+    state.held shouldBe YahtzeeRules.INITIAL_HELD
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe true
+
+    // Human scores -> clears dice back to INITIAL_DICE and hides dice until next roll.
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.LARGE_STRAIGHT)
+    state.currentPlayerIndex shouldBe 0
+    state.rollCount shouldBe 0
+    state.dice shouldBe YahtzeeRules.INITIAL_DICE
+    state.held shouldBe YahtzeeRules.INITIAL_HELD
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe false
+  }
+
+  @Test
+  fun finalBotScoreOnGameOverClearsShowDiceBeforeRoll() {
+    val almostComplete =
+      YahtzeeCategory.entries.filter { it != YahtzeeCategory.CHANCE }.associateWith { 10 }
+    var state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = almostComplete,
+              type = PlayerType.Bot(BotIntelligence.MONKEY),
+            ),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(6, 6, 5, 4, 3),
+        held = listOf(true, true, false, false, false),
+        rollCount = 2,
+      )
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.CHANCE)
+    state.phase shouldBe GamePhase.GAME_OVER
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe false
+    state.dice shouldBe YahtzeeRules.INITIAL_DICE
+    state.held shouldBe YahtzeeRules.INITIAL_HELD
   }
 }

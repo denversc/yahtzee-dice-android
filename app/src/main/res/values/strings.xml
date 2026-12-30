@@ -25,6 +25,8 @@
   <string name="settings_vibrate_score_subtitle">Vibrate when recording a score</string>
   <string name="settings_vibrate_undo_label">Undo Score</string>
   <string name="settings_vibrate_undo_subtitle">Vibrate when undoing the last score</string>
+  <string name="settings_vibrate_after_bot_label">After Bot Turn</string>
+  <string name="settings_vibrate_after_bot_subtitle">Vibrate when a bot finishes and it\'s your turn or game over</string>
   <string name="settings_sound_roll_label">Roll Dice</string>
   <string name="settings_sound_roll_subtitle">Play click sound when tapping Roll</string>
   <string name="settings_sound_hold_label">Hold / Unhold Die</string>

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
@@ -295,6 +297,8 @@ internal fun GameTopBar(
   onSettingsClick: () -> Unit,
 ) {
   val titleText = gameTopBarTitle(game)
+  val showBotTitle =
+    !(game.phase == GamePhase.GAME_OVER && game.players.size > 1) && game.isCurrentPlayerBot
   var menuExpanded by remember { mutableStateOf(false) }
 
   Row(
@@ -302,14 +306,54 @@ internal fun GameTopBar(
     modifier =
       Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
   ) {
-    Text(
-      text = titleText,
-      style = MaterialTheme.typography.titleLarge,
-      fontWeight = FontWeight.Bold,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
-    )
+    if (showBotTitle) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.SmartToy,
+          contentDescription = "Bot player",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = titleText,
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+        game.currentPlayer?.botIntelligence?.let { tier ->
+          Spacer(modifier = Modifier.width(8.dp))
+          Surface(
+            shape = RoundedCornerShape(99.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+          ) {
+            Text(
+              text = tier.displayName,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+          }
+        }
+      }
+    } else {
+      Text(
+        text = titleText,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+    }
     Box {
       IconButton(onClick = { menuExpanded = true }) {
         Icon(
@@ -417,6 +461,7 @@ private fun UndoMenuItem(
 internal fun RollButton(
   label: String,
   enabled: Boolean,
+  isBotTurn: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -455,11 +500,21 @@ internal fun RollButton(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
-          .padding(vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding),
+          .padding(
+            horizontal = 16.dp,
+            vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding,
+          ),
     ) {
       if (enabled) {
         Icon(
           imageVector = Icons.Filled.Casino,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+      } else if (isBotTurn) {
+        Icon(
+          imageVector = Icons.Rounded.SmartToy,
           contentDescription = null,
           modifier = Modifier.size(20.dp),
         )
@@ -469,6 +524,8 @@ internal fun RollButton(
         text = label,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }

@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -174,7 +177,7 @@ private class RollAnimationState(initialSeq: Int, initialDice: List<Int>) {
 internal fun DiceTrayCard(
   game: YahtzeeGameState,
   rollAnimationEnabled: Boolean,
-  onRollAnimationSettled: () -> Unit,
+  onRollAnimationSettled: (Int) -> Unit,
   onToggleHold: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -212,17 +215,18 @@ internal fun DiceTrayCard(
   val heldProgress: List<State<Float>> =
     List(YahtzeeRules.DICE_COUNT) { idx ->
       animateFloatAsState(
-        targetValue = if (game.rollCount > 0 && game.held.getOrElse(idx) { false }) 1f else 0f,
+        targetValue = if (game.hasVisibleDice && game.held.getOrElse(idx) { false }) 1f else 0f,
         animationSpec = spring(),
         label = "held_progress_$idx",
       )
     }
 
   LaunchedEffect(game.rollSequence, game.rollCount, game.dice, rollAnimationEnabled) {
+    val settledSequence = game.rollSequence
     if (!hasPendingAnimation) {
       animState.finishRoll(latestDice)
       frameTick++
-      latestOnRollAnimationSettled()
+      latestOnRollAnimationSettled(settledSequence)
       return@LaunchedEffect
     }
 
@@ -250,7 +254,7 @@ internal fun DiceTrayCard(
 
     animState.finishRoll(latestDice)
     frameTick++
-    latestOnRollAnimationSettled()
+    latestOnRollAnimationSettled(settledSequence)
   }
 
   // Snap any die immediately flat when toggled to HELD mid-roll.
@@ -272,7 +276,7 @@ internal fun DiceTrayCard(
     // Layer 1: Recessed DynamicSurface tray + dashed slot outlines + Primary held rings.
     DiceTrayBackgroundCanvas(
       isDark = isDark,
-      isRolled = game.rollCount > 0,
+      isRolled = game.hasVisibleDice,
       heldProgress = heldProgress,
       slotCentersInRoot = slotCentersInRoot,
       slotSizePxProvider = { slotSizePx },
@@ -281,7 +285,7 @@ internal fun DiceTrayCard(
     )
 
     // Layer 2: Single tray-wide AGSL ray-marched rounded 3D dice shader (PerDie centered camera).
-    if (game.rollCount > 0) {
+    if (game.hasVisibleDice) {
       DiceTrayShaderCanvas(
         isDark = isDark,
         onSurfaceColor = onSurfaceColor,
@@ -540,6 +544,14 @@ private fun DiceTraySlotsOverlay(
           }
         }
         Spacer(modifier = Modifier.width(8.dp))
+      } else if (game.isCurrentPlayerBot) {
+        Icon(
+          imageVector = Icons.Rounded.SmartToy,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
       }
       Text(
         text = diceTrayHeaderText(game),
@@ -557,7 +569,8 @@ private fun DiceTraySlotsOverlay(
       horizontalArrangement = Arrangement.spacedBy(DiceTrayLayoutDefaults.DiceSpacing),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      val isRolled = game.rollCount > 0
+      val hasVisibleDice = game.hasVisibleDice
+      val canHumanHold = game.canHold && !game.isCurrentPlayerBot
       game.dice.forEachIndexed { index, value ->
         val isHeld = game.held[index]
         val description =
@@ -565,7 +578,7 @@ private fun DiceTraySlotsOverlay(
             index = index,
             face = value,
             isHeld = isHeld,
-            isRolled = isRolled,
+            isRolled = hasVisibleDice,
           )
 
         // Use pointerInput instead of clickable so holding/unholding skips system click sounds.
@@ -577,7 +590,7 @@ private fun DiceTraySlotsOverlay(
                 contentDescription = description
                 role = Role.Checkbox
                 toggleableState = ToggleableState(isHeld)
-                if (!game.canHold) {
+                if (!canHumanHold) {
                   disabled()
                 } else {
                   onClick {
@@ -586,8 +599,8 @@ private fun DiceTraySlotsOverlay(
                   }
                 }
               }
-              .pointerInput(game.canHold, index) {
-                if (game.canHold) {
+              .pointerInput(canHumanHold, index) {
+                if (canHumanHold) {
                   detectTapGestures { latestOnToggleHold(index) }
                 }
               }
@@ -603,7 +616,7 @@ private fun DiceTraySlotsOverlay(
                 )
               },
         ) {
-          if (isRolled && isHeld) {
+          if (hasVisibleDice && isHeld) {
             HeldBadge(modifier = Modifier.align(Alignment.BottomCenter).offset(y = 10.dp))
           }
         }

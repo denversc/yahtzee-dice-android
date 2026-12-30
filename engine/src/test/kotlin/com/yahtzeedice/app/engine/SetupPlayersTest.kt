@@ -8,73 +8,166 @@ class SetupPlayersTest {
 
   @Test
   fun canAddAndCanRemoveRespectMinAndMaxPlayerBounds() {
-    val single = listOf("Player 1")
+    val single = SetupPlayers.DEFAULT_PLAYERS
     SetupPlayers.canAdd(single) shouldBe true
     SetupPlayers.canRemove(single) shouldBe false
 
-    val mid = listOf("Player 1", "Player 2", "Player 3")
+    val mid =
+      listOf(
+        SetupPlayer("Player 1"),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Player 2"),
+      )
     SetupPlayers.canAdd(mid) shouldBe true
     SetupPlayers.canRemove(mid) shouldBe true
 
-    val max = List(YahtzeeRules.MAX_PLAYERS) { "Player ${it + 1}" }
+    val max = List(YahtzeeRules.MAX_PLAYERS) { SetupPlayer("Player ${it + 1}") }
     SetupPlayers.canAdd(max) shouldBe false
     SetupPlayers.canRemove(max) shouldBe true
   }
 
   @Test
-  fun updateNameUpdatesTargetIndexAndClampsToMaxLength() {
-    val names = listOf("Player 1", "Player 2")
-    SetupPlayers.updateName(names, 1, "Alice ") shouldBe listOf("Player 1", "Alice ")
+  fun updateNameUpdatesTargetIndexPreservesTypeAndClampsToMaxLength() {
+    val players =
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
+    SetupPlayers.updateName(players, 1, "Robo ") shouldBe
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Robo ", PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
 
     val oversized = "a".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH + 25)
-    val clamped = SetupPlayers.updateName(names, 0, oversized)
-    clamped[0].length shouldBe SetupPlayers.MAX_PLAYER_NAME_LENGTH
-    clamped[0] shouldBe "a".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
-    clamped[1] shouldBe "Player 2"
+    val clamped = SetupPlayers.updateName(players, 0, oversized)
+    clamped[0].name.length shouldBe SetupPlayers.MAX_PLAYER_NAME_LENGTH
+    clamped[0].name shouldBe "a".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+    clamped[1] shouldBe players[1]
   }
 
   @Test
   fun updateNameWithOutOfBoundsOrUnchangedValueReturnsSameInstance() {
-    val names = listOf("Player 1", "Player 2")
-    assertSame(names, SetupPlayers.updateName(names, -1, "Alice"))
-    assertSame(names, SetupPlayers.updateName(names, 2, "Alice"))
-    assertSame(names, SetupPlayers.updateName(names, 0, "Player 1"))
+    val players = listOf(SetupPlayer("Player 1"), SetupPlayer("Player 2"))
+    assertSame(players, SetupPlayers.updateName(players, -1, "Alice"))
+    assertSame(players, SetupPlayers.updateName(players, 2, "Alice"))
+    assertSame(players, SetupPlayers.updateName(players, 0, "Player 1"))
   }
 
   @Test
-  fun addPlayerPicksSmallestUnusedDefaultNameAndAvoidsDuplicates() {
-    val threePlayers = listOf("Player 1", "Player 2", "Player 3")
-    val afterRemovingMiddle = SetupPlayers.removePlayer(threePlayers, 1)
-    afterRemovingMiddle shouldBe listOf("Player 1", "Player 3")
+  fun addHumanPicksSmallestUnusedDefaultNameAndAvoidsDuplicates() {
+    val three = listOf(SetupPlayer("Player 1"), SetupPlayer("Player 2"), SetupPlayer("Player 3"))
+    val afterRemovingMiddle = SetupPlayers.removePlayer(three, 1)
+    afterRemovingMiddle.map { it.name } shouldBe listOf("Player 1", "Player 3")
 
-    val afterAddingBack = SetupPlayers.addPlayer(afterRemovingMiddle)
-    afterAddingBack shouldBe listOf("Player 1", "Player 3", "Player 2")
+    val afterAddingBack = SetupPlayers.addHuman(afterRemovingMiddle)
+    afterAddingBack shouldBe
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Player 3", PlayerType.Human),
+        SetupPlayer("Player 2", PlayerType.Human),
+      )
 
-    val afterAddingFourth = SetupPlayers.addPlayer(afterAddingBack)
-    afterAddingFourth shouldBe listOf("Player 1", "Player 3", "Player 2", "Player 4")
+    val afterAddingFourth = SetupPlayers.addHuman(afterAddingBack)
+    afterAddingFourth.map { it.name } shouldBe
+      listOf("Player 1", "Player 3", "Player 2", "Player 4")
 
-    val withWhitespace = listOf("  Player 1  ", "Player 2")
-    SetupPlayers.addPlayer(withWhitespace) shouldBe listOf("  Player 1  ", "Player 2", "Player 3")
+    val withWhitespace = listOf(SetupPlayer("  Player 1  "), SetupPlayer("Player 2"))
+    SetupPlayers.addHuman(withWhitespace).map { it.name } shouldBe
+      listOf("  Player 1  ", "Player 2", "Player 3")
 
-    val customNames = listOf("Alice", "Bob")
-    SetupPlayers.addPlayer(customNames) shouldBe listOf("Alice", "Bob", "Player 1")
+    val customNames = listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
+    SetupPlayers.addHuman(customNames).map { it.name } shouldBe listOf("Alice", "Bob", "Player 1")
   }
 
   @Test
-  fun addPlayerAtMaxPlayersReturnsSameInstance() {
-    val max = List(YahtzeeRules.MAX_PLAYERS) { "Player ${it + 1}" }
-    assertSame(max, SetupPlayers.addPlayer(max))
+  fun addBotPicksSmallestUnusedBotNameAndDefaultsToMonkey() {
+    val start = SetupPlayers.DEFAULT_PLAYERS
+    val withBot1 = SetupPlayers.addBot(start)
+    withBot1 shouldBe
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+      )
+
+    val withBot2 = SetupPlayers.addBot(withBot1, BotIntelligence.INTERMEDIATE)
+    withBot2 shouldBe
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+      )
+
+    val afterRemovingBot1 = SetupPlayers.removePlayer(withBot2, 1)
+    val readded = SetupPlayers.addBot(afterRemovingBot1)
+    readded.last() shouldBe SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY))
+  }
+
+  @Test
+  fun addHumanAndAddBotAtMaxPlayersReturnSameInstance() {
+    val max = List(YahtzeeRules.MAX_PLAYERS) { SetupPlayer("Player ${it + 1}") }
+    assertSame(max, SetupPlayers.addHuman(max))
+    assertSame(max, SetupPlayers.addBot(max))
+  }
+
+  @Test
+  fun updateTypeAutoSwapsDefaultNamesPreservesCustomNamesAndKeepsNameAcrossTiers() {
+    val players =
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Alice", PlayerType.Human),
+        SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("   ", PlayerType.Human),
+      )
+
+    // Untouched default "Player 1" -> Bot auto-swaps to smallest unused "Bot 2".
+    val p0AsBot = SetupPlayers.updateType(players, 0, PlayerType.Bot(BotIntelligence.MONKEY))
+    p0AsBot[0] shouldBe SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
+
+    // Untouched default "Bot 1" -> Human auto-swaps to smallest unused "Player 2".
+    val p1AsHuman = SetupPlayers.updateType(players, 1, PlayerType.Human)
+    p1AsHuman[1] shouldBe SetupPlayer("Player 2", PlayerType.Human)
+
+    // Custom human name "Alice" -> Bot preserves "Alice".
+    val p2AsBot = SetupPlayers.updateType(players, 2, PlayerType.Bot(BotIntelligence.EXPERT))
+    p2AsBot[2] shouldBe SetupPlayer("Alice", PlayerType.Bot(BotIntelligence.EXPERT))
+
+    // Custom bot name "Hal" -> Human preserves "Hal".
+    val p3AsHuman = SetupPlayers.updateType(players, 3, PlayerType.Human)
+    p3AsHuman[3] shouldBe SetupPlayer("Hal", PlayerType.Human)
+
+    // Changing bot tier preserves both default ("Bot 1") and custom ("Hal") names.
+    val tierChangedDefault =
+      SetupPlayers.updateType(players, 1, PlayerType.Bot(BotIntelligence.EXPERT))
+    tierChangedDefault[1] shouldBe SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT))
+
+    val tierChangedCustom =
+      SetupPlayers.updateType(players, 3, PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+    tierChangedCustom[3] shouldBe SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+
+    // Blank name switched Human -> Bot auto-fills smallest unused "Bot 2".
+    val blankAsBot = SetupPlayers.updateType(players, 4, PlayerType.Bot(BotIntelligence.MONKEY))
+    blankAsBot[4] shouldBe SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
+
+    // No-op & out-of-bounds return exact instance.
+    assertSame(players, SetupPlayers.updateType(players, -1, PlayerType.Human))
+    assertSame(players, SetupPlayers.updateType(players, 99, PlayerType.Human))
+    assertSame(players, SetupPlayers.updateType(players, 0, PlayerType.Human))
+    assertSame(players, SetupPlayers.updateType(players, 1, PlayerType.Bot(BotIntelligence.MONKEY)))
   }
 
   @Test
   fun removePlayerRespectsMinPlayersAndIndexBounds() {
-    val single = listOf("Player 1")
+    val single = listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)))
     assertSame(single, SetupPlayers.removePlayer(single, 0))
 
-    val pair = listOf("Alice", "Bob")
+    val pair =
+      listOf(SetupPlayer("Alice"), SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)))
     assertSame(pair, SetupPlayers.removePlayer(pair, -1))
     assertSame(pair, SetupPlayers.removePlayer(pair, 2))
-    SetupPlayers.removePlayer(pair, 0) shouldBe listOf("Bob")
-    SetupPlayers.removePlayer(pair, 1) shouldBe listOf("Alice")
+    SetupPlayers.removePlayer(pair, 0) shouldBe
+      listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)))
+    SetupPlayers.removePlayer(pair, 1) shouldBe listOf(SetupPlayer("Alice"))
   }
 }
