@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +44,8 @@ fun ScorecardCategoryIcon(
 ) {
   val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
   val inkColor = MaterialTheme.colorScheme.onSurface
-  val textScale = iconSize.value / 21f
+  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val textScale = (iconSize.value / 21f) / fontScale
 
   Box(
     contentAlignment = Alignment.Center,
@@ -102,7 +104,8 @@ fun ScorecardBonusLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
-  val fontSize = (10.5f * (iconSize.value / 21f)).sp
+  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val fontSize = (10.5f * (iconSize.value / 21f) / fontScale).sp
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier.semantics { contentDescription = "Bonus (+35)" },
@@ -112,6 +115,8 @@ fun ScorecardBonusLabel(
       fontSize = fontSize,
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      softWrap = false,
       style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
     )
   }
@@ -123,7 +128,8 @@ fun ScorecardTotalLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
-  val fontSize = (10.5f * (iconSize.value / 21f)).sp
+  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val fontSize = (10.5f * (iconSize.value / 21f) / fontScale).sp
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier.semantics { contentDescription = "Grand Total" },
@@ -133,6 +139,8 @@ fun ScorecardTotalLabel(
       fontSize = fontSize,
       fontWeight = FontWeight.Bold,
       letterSpacing = (-0.2).sp,
+      maxLines = 1,
+      softWrap = false,
       color = MaterialTheme.colorScheme.onSurface,
     )
   }
@@ -214,6 +222,8 @@ private fun FramedTextIcon(
       fontSize = fontSizeSp.sp,
       lineHeight = fontSizeSp.sp,
       fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      softWrap = false,
       color = textColor,
     )
   }
@@ -253,13 +263,16 @@ private fun StraightArrowLabel(
   color: Color,
   iconSize: Dp,
 ) {
+  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
   val scale = iconSize.value / 21f
   Row(verticalAlignment = Alignment.CenterVertically) {
     Text(
       text = digit,
-      fontSize = (11f * scale).sp,
-      lineHeight = (12f * scale).sp,
+      fontSize = (11f * scale / fontScale).sp,
+      lineHeight = (12f * scale / fontScale).sp,
       fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      softWrap = false,
       color = color,
     )
     Spacer(modifier = Modifier.width((1.5f * scale).dp))

@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -376,7 +377,7 @@ fun GameScreen(
             Modifier.fillMaxWidth()
               .padding(horizontal = 12.dp)
               .padding(bottom = 12.dp)
-              .height(52.dp),
+              .heightIn(min = 52.dp),
         )
       }
     }
@@ -1100,30 +1101,76 @@ private fun GameOverBanner(
   onPlayAgain: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val fontScale = LocalDensity.current.fontScale
   ElevatedCard(
     shape = RoundedCornerShape(18.dp),
     modifier = modifier.fillMaxWidth(),
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-      Icon(
-        imageVector = Icons.Filled.EmojiEvents,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(32.dp),
-      )
-      Spacer(modifier = Modifier.width(12.dp))
-      Text(
-        text = "Game Complete!",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.weight(1f),
-      )
-      Spacer(modifier = Modifier.width(12.dp))
-      Button(onClick = onPlayAgain, shape = RoundedCornerShape(10.dp)) {
-        Text("Play Again")
+      val useStacked = maxWidth < 340.dp || fontScale >= 1.35f
+      if (useStacked) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.EmojiEvents,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(28.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+              text = "Game Complete!",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Button(
+            onClick = onPlayAgain,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Play Again", maxLines = 1, softWrap = false)
+          }
+        }
+      } else {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.EmojiEvents,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(32.dp),
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Text(
+            text = "Game Complete!",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Button(onClick = onPlayAgain, shape = RoundedCornerShape(10.dp)) {
+            Text("Play Again", maxLines = 1, softWrap = false)
+          }
+        }
       }
     }
   }
@@ -1278,6 +1325,7 @@ private fun ScorecardSection(
             val isResolved = card.upperBonus > 0 || card.upperComplete
             val scale =
               if (card.upperBonus > 0 && index == celebratingPlayerIndex) bonusPopScale else 1f
+            val safeFontScale = fontScale.coerceAtLeast(1f)
             val bonusStyle =
               when {
                 isSinglePlayer && isResolved ->
@@ -1291,10 +1339,14 @@ private fun ScorecardSection(
                     fontFeatureSettings = "tnum",
                   )
                 playerCount >= 3 && !isResolved ->
-                  MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontSize = (11f / safeFontScale).sp,
+                    letterSpacing = (-0.3).sp,
+                    fontFeatureSettings = "tnum",
+                  )
                 else ->
                   MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = if (playerCount >= 3) 13.sp else 14.sp,
+                    fontSize = ((if (playerCount >= 3) 13f else 14f) / safeFontScale).sp,
                     fontFeatureSettings = "tnum",
                   )
               }
@@ -1323,6 +1375,7 @@ private fun ScorecardSection(
                   if (isResolved) MaterialTheme.colorScheme.onSurface
                   else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
                 modifier =
                   Modifier.graphicsLayer {
                     scaleX = scale
@@ -1441,6 +1494,7 @@ private fun ScorecardSection(
                 .fillMaxHeight()
                 .background(if (isHighlighted) activeColumnTint else Color.Transparent),
           ) {
+            val safeFontScale = fontScale.coerceAtLeast(1f)
             Text(
               text = "${card.grandTotal}",
               style =
@@ -1450,13 +1504,17 @@ private fun ScorecardSection(
                     fontFeatureSettings = "tnum",
                   )
                 } else {
-                  MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
+                  MaterialTheme.typography.titleSmall.copy(
+                    fontSize = (14f / safeFontScale).sp,
+                    fontFeatureSettings = "tnum",
+                  )
                 },
               fontWeight = FontWeight.Bold,
               color =
                 if (playerCount > 1 && isHighlighted) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
+              softWrap = false,
             )
           }
         }
@@ -1465,8 +1523,7 @@ private fun ScorecardSection(
   }
 
   BoxWithConstraints(
-    modifier =
-      modifier.onGloballyPositioned { coords -> sectionRootOffset = coords.positionInRoot() },
+    modifier = modifier.clipToBounds(),
   ) {
     if (playerCount == 1) {
       // 1-player side-by-side layout: Upper (left) + Lower (right), full-width TOT below both.
@@ -1536,14 +1593,21 @@ private fun ScorecardSection(
       val iconColWidth = (rowHeight * 1.15f).coerceIn(MinIconColumnWidth, MaxIconColumnWidth)
       val iconSize = (rowHeight * 0.58f).coerceIn(21.dp, 26.dp)
 
-      val columnModifier =
+      val safeFontScale = fontScale.coerceAtLeast(1f)
+      val scrollContainerModifier =
         if (useScroll) Modifier.fillMaxWidth().verticalScroll(verticalScroll)
         else Modifier.fillMaxSize()
 
-      Box(modifier = Modifier.fillMaxSize()) {
+      // Keep the outline Canvas inside the scrollable Box so it scrolls and clips with the cards.
+      Box(
+        modifier =
+          scrollContainerModifier.onGloballyPositioned { coords ->
+            sectionRootOffset = coords.positionInRoot()
+          },
+      ) {
         Column(
           verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = columnModifier,
+          modifier = if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
         ) {
           val upperCardModifier =
             if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
@@ -1572,13 +1636,20 @@ private fun ScorecardSection(
                       .background(
                         if (isHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
                       )
-                      .padding(horizontal = if (playerCount >= 3) 8.dp else 12.dp, vertical = 3.dp),
+                      .padding(
+                        horizontal = if (playerCount >= 3) 4.dp else 12.dp,
+                        vertical = 3.dp,
+                      ),
                 ) {
                   Text(
                     text = headerLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    style =
+                      MaterialTheme.typography.labelMedium.copy(
+                        fontSize = (12f / safeFontScale).sp,
+                      ),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     color =
                       if (isHighlighted) MaterialTheme.colorScheme.onPrimary
@@ -1769,7 +1840,8 @@ private fun ScoreCell(
   customPillHeight: Dp?,
   modifier: Modifier = Modifier,
 ) {
-  val valueFontSize = customValueFontSize ?: if (isCompact) 13.sp else 14.sp
+  val safeFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val valueFontSize = customValueFontSize ?: ((if (isCompact) 13f else 14f) / safeFontScale).sp
   val pillValue = preview ?: if (isLastScored) recorded else null
   Box(
     contentAlignment = Alignment.Center,
@@ -1808,6 +1880,7 @@ private fun ScoreCell(
               color = MaterialTheme.colorScheme.onPrimaryContainer,
               textAlign = TextAlign.Center,
               maxLines = 1,
+              softWrap = false,
             )
           }
         }
@@ -1824,6 +1897,7 @@ private fun ScoreCell(
           color = MaterialTheme.colorScheme.onSurface,
           textAlign = TextAlign.Center,
           maxLines = 1,
+          softWrap = false,
         )
       }
     }

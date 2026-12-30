@@ -7,13 +7,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -316,10 +317,12 @@ fun ScoringHelpBottomSheet(
 ) {
   val spec = HELP_SPEC_BY_TARGET[target] ?: return
   val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+  val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
+    contentWindowInsets = { WindowInsets.navigationBars },
   ) {
     // Keep status bar hidden on the sheet window when Hide Status Bar mode is active.
     if (fullScreenEnabled) {
@@ -336,9 +339,8 @@ fun ScoringHelpBottomSheet(
     Column(
       modifier =
         Modifier.fillMaxWidth()
-          .navigationBarsPadding()
           .padding(horizontal = 24.dp)
-          .padding(bottom = 24.dp),
+          .padding(bottom = (24.dp + navBarBottomPadding).coerceAtLeast(28.dp)),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       HelpEntryRow(spec = spec, showLargeHeader = true)
@@ -389,94 +391,106 @@ private fun HelpEntryRow(
   showLargeHeader: Boolean,
 ) {
   val iconSize = if (showLargeHeader) 30.dp else 26.dp
-  Row(
-    verticalAlignment = Alignment.Top,
-    horizontalArrangement = Arrangement.spacedBy(14.dp),
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = Modifier.size(if (showLargeHeader) 40.dp else 32.dp),
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    Row(
+      verticalAlignment = Alignment.Top,
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      modifier = Modifier.fillMaxWidth(),
     ) {
-      when (val target = spec.target) {
-        is ScoringHelpTarget.Category ->
-          ScorecardCategoryIcon(category = target.category, iconSize = iconSize)
-        ScoringHelpTarget.UpperBonus -> ScorecardBonusLabel(iconSize = iconSize)
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(if (showLargeHeader) 40.dp else 32.dp),
+      ) {
+        when (val target = spec.target) {
+          is ScoringHelpTarget.Category ->
+            ScorecardCategoryIcon(category = target.category, iconSize = iconSize)
+          ScoringHelpTarget.UpperBonus -> ScorecardBonusLabel(iconSize = iconSize)
+        }
       }
-    }
-    Column(
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-      modifier = Modifier.weight(1f),
-    ) {
-      Text(
-        text = spec.title,
-        style =
-          if (showLargeHeader) MaterialTheme.typography.titleMedium
-          else MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text =
-          buildAnnotatedString {
-            spec.ruleSegments.forEach { (segment, isBold) ->
-              if (isBold) {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(segment) }
-              } else {
-                append(segment)
+      Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.weight(1f),
+      ) {
+        Text(
+          text = spec.title,
+          style =
+            if (showLargeHeader) MaterialTheme.typography.titleMedium
+            else MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text =
+            buildAnnotatedString {
+              spec.ruleSegments.forEach { (segment, isBold) ->
+                if (isBold) {
+                  withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(segment) }
+                } else {
+                  append(segment)
+                }
               }
-            }
-          },
-        style =
-          if (showLargeHeader) MaterialTheme.typography.bodyMedium
-          else MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      if (spec.exampleDice != null && spec.exampleScore != null) {
-        Spacer(modifier = Modifier.height(2.dp))
-        MiniExampleDiceRow(
-          dice = spec.exampleDice,
-          highlightIndices = spec.highlightIndices,
-          score = spec.exampleScore,
+            },
+          style =
+            if (showLargeHeader) MaterialTheme.typography.bodyMedium
+            else MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+    }
+    if (spec.exampleDice != null && spec.exampleScore != null) {
+      // Render across the full width below the rule so the score pill never gets squeezed.
+      MiniExampleDiceRow(
+        dice = spec.exampleDice,
+        highlightIndices = spec.highlightIndices,
+        score = spec.exampleScore,
+        modifier = Modifier.fillMaxWidth(),
+      )
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MiniExampleDiceRow(
   dice: List<Int>,
   highlightIndices: Set<Int>,
   score: Int,
+  modifier: Modifier = Modifier,
 ) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
+  FlowRow(
     horizontalArrangement = Arrangement.spacedBy(5.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    itemVerticalAlignment = Alignment.CenterVertically,
+    modifier = modifier,
   ) {
     dice.forEachIndexed { index, face ->
       val highlighted = index in highlightIndices
       MiniExampleDie(face = face, highlighted = highlighted)
     }
-    Spacer(modifier = Modifier.width(2.dp))
-    Icon(
-      imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-      contentDescription = null,
-      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.size(16.dp),
-    )
-    Spacer(modifier = Modifier.width(2.dp))
-    Surface(
-      shape = RoundedCornerShape(99.dp),
-      color = MaterialTheme.colorScheme.primaryContainer,
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-      Text(
-        text = "$score",
-        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+      Icon(
+        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(16.dp),
       )
+      Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+      ) {
+        Text(
+          text = "$score",
+          style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
+          maxLines = 1,
+          softWrap = false,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+        )
+      }
     }
   }
 }
