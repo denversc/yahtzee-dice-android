@@ -452,10 +452,15 @@ class YahtzeeViewModel(
             performScoreCategory(decision.category, allowBot = true) ?: return
           }
           is BotDecision.HoldAndRoll -> {
-            val changedIndices =
+            val unholdIndices =
               (0 until YahtzeeRules.DICE_COUNT).filter {
-                stateForDecision.held[it] != decision.targetHeld[it]
+                stateForDecision.held[it] && !decision.targetHeld[it]
               }
+            val holdIndices =
+              (0 until YahtzeeRules.DICE_COUNT).filter {
+                !stateForDecision.held[it] && decision.targetHeld[it]
+              }
+            val changedIndices = unholdIndices + holdIndices
             if (changedIndices.isNotEmpty()) {
               changedIndices.forEachIndexed { stepIdx, dieIdx ->
                 if (stepIdx > 0) {

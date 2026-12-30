@@ -1049,4 +1049,132 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
     viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 1
   }
+
+  @Test
+  fun botTurnUnholdsBeforeHoldingWhenPivotingAndSkipsRedundantDuplicateToggles() = runTest {
+    val timing = BotTurnTiming()
+    // Roll 1: [6, 2, 1, 6, 2]? Use [1, 2, 6, 4, 2] -> pair of 2s at indices 1, 4 (no 3-straight).
+    // Roll 2 (rerolling indices 0, 2, 3): rolls 3, 4, 5 -> [3, 2, 4, 5, 2] -> pivots to 2-3-4-5
+    //   at [T, T, T, T, F] (unholds 4 FIRST, then holds 0, 2, 3 — never all 5 held at once!).
+    // Roll 3 (rerolling index 4): rolls 2 -> [3, 2, 4, 5, 2] -> scores Small Straight.
+    val rolls = ArrayDeque(listOf(1, 2, 6, 4, 2, 3, 4, 5, 2))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        nextDie = { rolls.removeFirst() },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+
+    // Roll 1 lands after turnStartDelayMs -> [1, 2, 6, 4, 2].
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.dice shouldBe listOf(1, 2, 6, 4, 2)
+
+    // After postSnappedRollDelayMs: holds index 1, then +100ms holds index 4 -> [F, T, F, F, T].
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(false, true, false, false, false)
+
+    advanceTimeBy(timing.betweenHoldTogglesDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(false, true, false, false, true)
+
+    // Roll 2 lands after afterHoldsBeforeRollDelayMs -> [3, 2, 4, 5, 2].
+    advanceTimeBy(timing.afterHoldsBeforeRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 2
+    viewModel.uiState.value.game.dice shouldBe listOf(3, 2, 4, 5, 2)
+
+    // Pivot to 2-3-4-5 ([T, T, T, T, F]) must UNHOLD index 4 first before holding 0, 2, 3.
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(false, true, false, false, false)
+
+    advanceTimeBy(timing.betweenHoldTogglesDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, true, false, false, false)
+
+    advanceTimeBy(timing.betweenHoldTogglesDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, true, true, false, false)
+
+    advanceTimeBy(timing.betweenHoldTogglesDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, true, true, true, false)
+
+    // Roll 3 lands -> scores Small Straight (30) and hands off to Alice.
+    advanceTimeBy(timing.afterHoldsBeforeRollDelayMs + timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores[YahtzeeCategory.SMALL_STRAIGHT] shouldBe 30
+  }
+
+  @Test
+  fun beginnerStickyHoldSkipsToggleDelaysWhenRerollProducesDuplicateFace() = runTest {
+    val timing = BotTurnTiming()
+    // Roll 1: [1, 5, 3, 4, 6] -> holds 3-4-5-6 at [F, T, T, T, T].
+    // Roll 2 (rerolling index 0): rolls 3 -> [3, 5, 3, 4, 6].
+    //   Sticky keeps [F, T, T, T, T] (0 changed indices) and immediately rolls Roll 3 with no
+    //   hold-toggle or afterHoldsBeforeRollDelayMs wait!
+    // Roll 3 (rerolling index 0): rolls 1 -> [1, 5, 3, 4, 6] -> scores Small Straight.
+    val rolls = ArrayDeque(listOf(1, 5, 3, 4, 6, 3, 1))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        nextDie = { rolls.removeFirst() },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+
+    // Roll 1 + 4 hold toggles (indices 1, 2, 3, 4 -> 3 inter-toggle gaps) + afterHolds -> Roll 2.
+    advanceTimeBy(
+      timing.turnStartDelayMs +
+        timing.postSnappedRollDelayMs +
+        timing.betweenHoldTogglesDelayMs * 3 +
+        timing.afterHoldsBeforeRollDelayMs,
+    )
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 2
+    viewModel.uiState.value.game.dice shouldBe listOf(3, 5, 3, 4, 6)
+    viewModel.uiState.value.game.held shouldBe listOf(false, true, true, true, true)
+
+    // After postSnappedRollDelayMs ONLY, Sticky produces 0 changes so Roll 3 fires immediately!
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 3
+    viewModel.uiState.value.game.held shouldBe listOf(false, true, true, true, true)
+  }
 }
