@@ -11,60 +11,30 @@ import kotlin.random.Random
  *
  * Behavior:
  * - **Early stopping (`MadeHands`)**: Stops early on Rolls 1 and 2 when holding an open Yahtzee,
- *   Large Straight, Full House, Small Straight (when Large Straight is already filled), or a
- *   five-of-a-kind whose rewarding upper/high-face box cannot be improved.
+ *   Large Straight, Full House, Small Straight (when Large Straight is already filled, or always
+ *   for [BeginnerPersonality.SAFE_SCORER]), or a five-of-a-kind whose rewarding upper/high-face box
+ *   cannot be improved.
  * - **Die holding (`Aware`, `Standard`, `PairsFirst`, `HighestOpen`, `Sticky`)**: Recognizes
  *   multiples, Two Pair toward Full House, and 3/4-die consecutive straights (only when a rewarding
- *   category is still open), prioritizing pairs over 3-in-a-row straights, falling back to holding
- *   the highest matching open upper face (or `5`s/`6`s for `Chance`), and preferring already-held
- *   dice when selecting among duplicate faces or equivalent Yahtzee-only pairs.
+ *   category is still open), falling back to holding the highest matching open upper face (or
+ *   `5`s/`6`s for `Chance`), and preferring already-held dice when selecting among duplicate faces
+ *   or equivalent Yahtzee-only pairs.
+ * - **Personality (`TieBreaks` / `NearTies` + 6 hidden `Quirks`)**: Applies subtle, skill-neutral
+ *   per-bot tendencies ([BeginnerPersonality]) and breaks strict ties, equivalent zero-scratch
+ *   bands, and select Roll 1 near-equal hold forks using [random].
  * - **Scoring (`SpecificFirst`, `LowValue`, `Allow` Chance)**: Picks the highest immediate open
- *   score, breaking ties toward more specific categories, and scratches the lowest-value /
- *   hardest-to-hit open category first when all open categories score zero.
+ *   score, breaking ties toward more specific categories (or open upper categories for
+ *   [BeginnerPersonality.UPPER_HUNTER]), and scratches the lowest-value / hardest-to-hit open
+ *   category tier first when all open categories score zero.
  * - **Pacing & Intent (`Tiered` suspense, `HoldsAndSuspense` telegraph)**: Annotates near-big-hand
  *   rerolls (1 die away from Yahtzee, Large Straight, or Full House), jackpot scores (Yahtzee,
  *   Large Straight, Full House), and forced zero scratches with [BotDecisionPacing] weights that
  *   escalate on the final roll, and emits a typed [BotIntent] on every hold/reroll and suspenseful
  *   score.
  */
-object BeginnerBotStrategy : BotStrategy {
-  internal val SPECIFICITY_TIE_BREAK_ORDER: List<YahtzeeCategory> =
-    listOf(
-      YahtzeeCategory.YAHTZEE,
-      YahtzeeCategory.LARGE_STRAIGHT,
-      YahtzeeCategory.SMALL_STRAIGHT,
-      YahtzeeCategory.FULL_HOUSE,
-      YahtzeeCategory.FOUR_OF_A_KIND,
-      YahtzeeCategory.THREE_OF_A_KIND,
-      YahtzeeCategory.SIXES,
-      YahtzeeCategory.FIVES,
-      YahtzeeCategory.FOURS,
-      YahtzeeCategory.THREES,
-      YahtzeeCategory.TWOS,
-      YahtzeeCategory.ONES,
-      YahtzeeCategory.CHANCE,
-    )
-
-  internal val ZERO_SACRIFICE_ORDER: List<YahtzeeCategory> =
-    listOf(
-      YahtzeeCategory.ONES,
-      YahtzeeCategory.TWOS,
-      YahtzeeCategory.YAHTZEE,
-      YahtzeeCategory.THREES,
-      YahtzeeCategory.LARGE_STRAIGHT,
-      YahtzeeCategory.FOUR_OF_A_KIND,
-      YahtzeeCategory.FOURS,
-      YahtzeeCategory.SMALL_STRAIGHT,
-      YahtzeeCategory.FULL_HOUSE,
-      YahtzeeCategory.FIVES,
-      YahtzeeCategory.THREE_OF_A_KIND,
-      YahtzeeCategory.SIXES,
-      YahtzeeCategory.CHANCE,
-    )
-
-  private val FOUR_STRAIGHT_RUNS: List<IntRange> = listOf(3..6, 2..5, 1..4)
-  private val THREE_STRAIGHT_RUNS: List<IntRange> = listOf(3..5, 2..4, 4..6, 1..3)
-
+class BeginnerBotStrategy(
+  val personality: BeginnerPersonality = BeginnerPersonality.BALANCED,
+) : BotStrategy {
   override fun decide(
     state: YahtzeeGameState,
     random: Random,
@@ -85,19 +55,20 @@ object BeginnerBotStrategy : BotStrategy {
     }
 
     if (state.rollCount >= YahtzeeRules.MAX_ROLLS_PER_TURN) {
-      return scoreDecision(chooseCategory(eligibleScores), eligibleScores)
+      return scoreDecision(chooseCategory(eligibleScores, random), eligibleScores)
     }
 
-    earlyStopCategory(state.dice, eligibleScores)?.let { category ->
+    earlyStopCategory(state.dice, eligibleScores, random)?.let { category ->
       return scoreDecision(category, eligibleScores)
     }
 
-    return chooseHoldDecision(state.dice, state.held, state.rollCount, eligibleScores)
+    return chooseHoldDecision(state.dice, state.held, state.rollCount, eligibleScores, random)
   }
 
   private fun earlyStopCategory(
     dice: List<Int>,
     eligibleScores: Map<YahtzeeCategory, Int>,
+    random: Random,
   ): YahtzeeCategory? {
     val open = eligibleScores.keys
     if (
@@ -120,7 +91,8 @@ object BeginnerBotStrategy : BotStrategy {
     }
     if (
       YahtzeeCategory.SMALL_STRAIGHT in open &&
-        YahtzeeCategory.LARGE_STRAIGHT !in open &&
+        (YahtzeeCategory.LARGE_STRAIGHT !in open ||
+          personality == BeginnerPersonality.SAFE_SCORER) &&
         eligibleScores[YahtzeeCategory.SMALL_STRAIGHT] == YahtzeeRules.SMALL_STRAIGHT_POINTS
     ) {
       return YahtzeeCategory.SMALL_STRAIGHT
@@ -136,7 +108,7 @@ object BeginnerBotStrategy : BotStrategy {
             YahtzeeCategory.THREE_OF_A_KIND in open ||
             YahtzeeCategory.CHANCE in open)
       if (matchingUpper in open || maximizedSixes) {
-        return chooseCategory(eligibleScores)
+        return chooseCategory(eligibleScores, random)
       }
     }
 
@@ -148,6 +120,7 @@ object BeginnerBotStrategy : BotStrategy {
     held: List<Boolean>,
     rollCount: Int,
     eligibleScores: Map<YahtzeeCategory, Int>,
+    random: Random,
   ): BotDecision {
     val open = eligibleScores.keys
     val counts = dice.groupingBy { it }.eachCount()
@@ -227,9 +200,34 @@ object BeginnerBotStrategy : BotStrategy {
       return BotDecision.HoldAndRoll(dice.map { it == threeOfAKindFace }, intent = intent)
     }
 
-    // 4. Two Pair -> Full House.
+    // 4. Two Pair -> Full House (with personality and Roll 1 near-tie forks toward a high pair).
     val pairFaces = counts.entries.filter { it.value == 2 }.map { it.key }
     if (pairFaces.size == 2 && YahtzeeCategory.FULL_HOUSE in open) {
+      val highPairFace = pairFaces.max()
+      val highOpenUpperPair =
+        pairFaces.filter { it >= 4 && upperCategoryFor(it) in open }.maxOrNull()
+      val preferSingleHighPair =
+        when {
+          personality == BeginnerPersonality.YAHTZEE_DREAMER &&
+            rollCount == 1 &&
+            YahtzeeCategory.YAHTZEE in open &&
+            highPairFace >= 5 -> highPairFace
+          personality == BeginnerPersonality.UPPER_HUNTER &&
+            highOpenUpperPair != null &&
+            !isPairFullyHeld(dice, held, pairFaces.min()) -> highOpenUpperPair
+          rollCount == 1 &&
+            highPairFace >= 5 &&
+            upperCategoryFor(highPairFace) in open &&
+            random.nextFloat() < NEAR_TIE_WOBBLE_PROBABILITY -> highPairFace
+          else -> null
+        }
+      if (preferSingleHighPair != null) {
+        return BotDecision.HoldAndRoll(
+          targetHeld = dice.map { it == preferSingleHighPair },
+          intent = BotIntent.KeepFace(preferSingleHighPair),
+        )
+      }
+
       val pairSet = pairFaces.toSet()
       val pacing = if (isFinalRollChase) BotDecisionPacing.HIGH else BotDecisionPacing.MODERATE
       return BotDecision.HoldAndRoll(
@@ -239,25 +237,63 @@ object BeginnerBotStrategy : BotStrategy {
       )
     }
 
-    // 5. Single Pair (preferring faces with an open upper box, sticky already-held pairs when only
-    //    Yahtzee applies, then higher face value).
-    val faceValueMatters =
-      YahtzeeCategory.THREE_OF_A_KIND in open || YahtzeeCategory.FOUR_OF_A_KIND in open
-    val bestPairFace =
-      pairFaces
-        .filter { hasAnyMultipleCategory(it, open) }
-        .sortedWith(
-          compareByDescending<Int> { upperCategoryFor(it) in open }
-            .thenByDescending { face ->
-              if (faceValueMatters || upperCategoryFor(face) in open) {
-                0
-              } else {
-                dice.indices.count { dice[it] == face && held[it] }
-              }
-            }
-            .thenByDescending { it },
-        )
-        .firstOrNull()
+    // 5. Evaluate Single Pair and 3-in-a-row Straight candidates together so quirks and Roll 1
+    //    near-ties can choose naturally between them without breaking Sticky on Roll 2.
+    val bestPairFace = selectBestPairFace(dice, held, pairFaces, open, random)
+    val threeStraightRun =
+      if (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) {
+        findFirstRun(dice, THREE_STRAIGHT_RUNS)
+      } else {
+        null
+      }
+
+    // StraightFan prefers 3-in-a-row straight draws over low single pairs (1s-3s), unless that pair
+    // is already committed/held on Roll 2.
+    if (
+      personality == BeginnerPersonality.STRAIGHT_FAN &&
+        threeStraightRun != null &&
+        (bestPairFace == null || (bestPairFace <= 3 && !isPairFullyHeld(dice, held, bestPairFace)))
+    ) {
+      return BotDecision.HoldAndRoll(
+        targetHeld = holdOnePerFaceInRun(dice, held, threeStraightRun),
+        intent = BotIntent.ChaseStraight,
+      )
+    }
+
+    // HighRoller snubs low single pairs (1s-2s) in favor of holding a 6 when Sixes or Three/Four of
+    // a Kind is open (unless that low pair is already held on Roll 2).
+    if (
+      personality == BeginnerPersonality.HIGH_ROLLER &&
+        bestPairFace != null &&
+        bestPairFace <= 2 &&
+        !isPairFullyHeld(dice, held, bestPairFace) &&
+        6 in dice &&
+        (YahtzeeCategory.SIXES in open ||
+          YahtzeeCategory.THREE_OF_A_KIND in open ||
+          YahtzeeCategory.FOUR_OF_A_KIND in open)
+    ) {
+      return BotDecision.HoldAndRoll(
+        targetHeld = dice.map { it == 6 },
+        intent = BotIntent.KeepFace(6),
+      )
+    }
+
+    // Near-tie wobble on Roll 1: occasionally choose an open-ended 2-3-4 / 3-4-5 draw over a low
+    // single pair (1s-3s).
+    if (
+      rollCount == 1 &&
+        bestPairFace != null &&
+        bestPairFace <= 3 &&
+        threeStraightRun != null &&
+        threeStraightRun in OPEN_ENDED_THREE_STRAIGHT_RUNS &&
+        random.nextFloat() < NEAR_TIE_WOBBLE_PROBABILITY
+    ) {
+      return BotDecision.HoldAndRoll(
+        targetHeld = holdOnePerFaceInRun(dice, held, threeStraightRun),
+        intent = BotIntent.ChaseStraight,
+      )
+    }
+
     if (bestPairFace != null) {
       val intent =
         if (hasUpperKindOrYahtzee(bestPairFace, open)) {
@@ -268,19 +304,54 @@ object BeginnerBotStrategy : BotStrategy {
       return BotDecision.HoldAndRoll(dice.map { it == bestPairFace }, intent = intent)
     }
 
-    // 6. 3-in-a-row straight (middle open-ended runs preferred, then higher faces).
-    if (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) {
-      findFirstRun(dice, THREE_STRAIGHT_RUNS)?.let { run ->
-        return BotDecision.HoldAndRoll(
-          targetHeld = holdOnePerFaceInRun(dice, held, run),
-          intent = BotIntent.ChaseStraight,
-        )
-      }
+    if (threeStraightRun != null) {
+      return BotDecision.HoldAndRoll(
+        targetHeld = holdOnePerFaceInRun(dice, held, threeStraightRun),
+        intent = BotIntent.ChaseStraight,
+      )
     }
 
     // 7. Fallback: HighestOpen upper face, or 5s/6s for Chance, or reroll all 5.
     return chooseFallbackHold(dice, open)
   }
+
+  private fun selectBestPairFace(
+    dice: List<Int>,
+    held: List<Boolean>,
+    pairFaces: List<Int>,
+    open: Set<YahtzeeCategory>,
+    random: Random,
+  ): Int? {
+    val eligible = pairFaces.filter { hasAnyMultipleCategory(it, open) }
+    if (eligible.size <= 1) return eligible.firstOrNull()
+
+    val faceValueMatters =
+      YahtzeeCategory.THREE_OF_A_KIND in open || YahtzeeCategory.FOUR_OF_A_KIND in open
+    val anyOpenUpper = eligible.any { upperCategoryFor(it) in open }
+    if (anyOpenUpper || faceValueMatters) {
+      return eligible
+        .sortedWith(
+          compareByDescending<Int> { upperCategoryFor(it) in open }.thenByDescending { it },
+        )
+        .first()
+    }
+
+    // Neither pair has an open upper box and neither 3oK nor 4oK is open (only Yahtzee/Full House
+    // applies): prefer whichever pair already has more held dice (Sticky), and break exact ties
+    // randomly via `random`.
+    val heldCounts = eligible.associateWith { face ->
+      dice.indices.count { dice[it] == face && held[it] }
+    }
+    val maxHeld = heldCounts.values.max()
+    val tied = eligible.filter { heldCounts.getValue(it) == maxHeld }
+    return if (tied.size == 1) tied.single() else tied[random.nextInt(tied.size)]
+  }
+
+  private fun isPairFullyHeld(
+    dice: List<Int>,
+    held: List<Boolean>,
+    face: Int,
+  ): Boolean = dice.indices.count { dice[it] == face && held[it] } >= 2
 
   private fun chooseFallbackHold(
     dice: List<Int>,
@@ -333,13 +404,33 @@ object BeginnerBotStrategy : BotStrategy {
     return BotDecision.Score(category, pacing = pacing, intent = intent)
   }
 
-  private fun chooseCategory(eligibleScores: Map<YahtzeeCategory, Int>): YahtzeeCategory {
+  private fun chooseCategory(
+    eligibleScores: Map<YahtzeeCategory, Int>,
+    random: Random,
+  ): YahtzeeCategory {
     val maxScore = eligibleScores.values.max()
-    return if (maxScore > 0) {
-      SPECIFICITY_TIE_BREAK_ORDER.first { eligibleScores[it] == maxScore }
-    } else {
-      ZERO_SACRIFICE_ORDER.first { it in eligibleScores }
+    if (maxScore > 0) {
+      val tieBreakOrder =
+        if (personality == BeginnerPersonality.UPPER_HUNTER) {
+          UPPER_HUNTER_TIE_BREAK_ORDER
+        } else {
+          SPECIFICITY_TIE_BREAK_ORDER
+        }
+      return tieBreakOrder.first { eligibleScores[it] == maxScore }
     }
+
+    val bands = zeroSacrificeBandsFor(personality)
+    for (band in bands) {
+      val openInBand = band.filter { it in eligibleScores }
+      if (openInBand.isNotEmpty()) {
+        return if (openInBand.size == 1) {
+          openInBand.single()
+        } else {
+          openInBand[random.nextInt(openInBand.size)]
+        }
+      }
+    }
+    return ZERO_SACRIFICE_ORDER.first { it in eligibleScores }
   }
 
   private fun hasUpperKindOrYahtzee(
@@ -420,5 +511,139 @@ object BeginnerBotStrategy : BotStrategy {
       targetHeld = List(dice.size) { index -> index in selected },
       intent = intent,
     )
+  }
+
+  companion object : BotStrategy {
+    private val DEFAULT_INSTANCE = BeginnerBotStrategy(BeginnerPersonality.BALANCED)
+
+    internal const val NEAR_TIE_WOBBLE_PROBABILITY = 0.25f
+
+    internal val SPECIFICITY_TIE_BREAK_ORDER: List<YahtzeeCategory> =
+      listOf(
+        YahtzeeCategory.YAHTZEE,
+        YahtzeeCategory.LARGE_STRAIGHT,
+        YahtzeeCategory.SMALL_STRAIGHT,
+        YahtzeeCategory.FULL_HOUSE,
+        YahtzeeCategory.FOUR_OF_A_KIND,
+        YahtzeeCategory.THREE_OF_A_KIND,
+        YahtzeeCategory.SIXES,
+        YahtzeeCategory.FIVES,
+        YahtzeeCategory.FOURS,
+        YahtzeeCategory.THREES,
+        YahtzeeCategory.TWOS,
+        YahtzeeCategory.ONES,
+        YahtzeeCategory.CHANCE,
+      )
+
+    internal val UPPER_HUNTER_TIE_BREAK_ORDER: List<YahtzeeCategory> =
+      listOf(
+        YahtzeeCategory.YAHTZEE,
+        YahtzeeCategory.LARGE_STRAIGHT,
+        YahtzeeCategory.SMALL_STRAIGHT,
+        YahtzeeCategory.FULL_HOUSE,
+        YahtzeeCategory.SIXES,
+        YahtzeeCategory.FIVES,
+        YahtzeeCategory.FOURS,
+        YahtzeeCategory.THREES,
+        YahtzeeCategory.TWOS,
+        YahtzeeCategory.ONES,
+        YahtzeeCategory.FOUR_OF_A_KIND,
+        YahtzeeCategory.THREE_OF_A_KIND,
+        YahtzeeCategory.CHANCE,
+      )
+
+    internal val ZERO_SACRIFICE_ORDER: List<YahtzeeCategory> =
+      listOf(
+        YahtzeeCategory.ONES,
+        YahtzeeCategory.TWOS,
+        YahtzeeCategory.YAHTZEE,
+        YahtzeeCategory.THREES,
+        YahtzeeCategory.LARGE_STRAIGHT,
+        YahtzeeCategory.FOUR_OF_A_KIND,
+        YahtzeeCategory.FOURS,
+        YahtzeeCategory.SMALL_STRAIGHT,
+        YahtzeeCategory.FULL_HOUSE,
+        YahtzeeCategory.FIVES,
+        YahtzeeCategory.THREE_OF_A_KIND,
+        YahtzeeCategory.SIXES,
+        YahtzeeCategory.CHANCE,
+      )
+
+    private val DEFAULT_ZERO_SACRIFICE_BANDS: List<List<YahtzeeCategory>> =
+      listOf(
+        listOf(YahtzeeCategory.ONES, YahtzeeCategory.TWOS),
+        listOf(YahtzeeCategory.YAHTZEE),
+        listOf(YahtzeeCategory.THREES),
+        listOf(YahtzeeCategory.LARGE_STRAIGHT, YahtzeeCategory.FOUR_OF_A_KIND),
+        listOf(YahtzeeCategory.FOURS),
+        listOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.FULL_HOUSE),
+        listOf(YahtzeeCategory.FIVES),
+        listOf(YahtzeeCategory.THREE_OF_A_KIND),
+        listOf(YahtzeeCategory.SIXES),
+        listOf(YahtzeeCategory.CHANCE),
+      )
+
+    private val SAFE_SCORER_ZERO_SACRIFICE_BANDS: List<List<YahtzeeCategory>> =
+      listOf(
+        listOf(YahtzeeCategory.YAHTZEE, YahtzeeCategory.LARGE_STRAIGHT),
+        listOf(YahtzeeCategory.FOUR_OF_A_KIND),
+        listOf(YahtzeeCategory.ONES, YahtzeeCategory.TWOS),
+        listOf(YahtzeeCategory.THREES),
+        listOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.FULL_HOUSE),
+        listOf(YahtzeeCategory.FOURS),
+        listOf(YahtzeeCategory.FIVES),
+        listOf(YahtzeeCategory.THREE_OF_A_KIND),
+        listOf(YahtzeeCategory.SIXES),
+        listOf(YahtzeeCategory.CHANCE),
+      )
+
+    private val YAHTZEE_DREAMER_ZERO_SACRIFICE_BANDS: List<List<YahtzeeCategory>> =
+      listOf(
+        listOf(YahtzeeCategory.ONES, YahtzeeCategory.TWOS),
+        listOf(YahtzeeCategory.THREES),
+        listOf(YahtzeeCategory.LARGE_STRAIGHT, YahtzeeCategory.FOUR_OF_A_KIND),
+        listOf(YahtzeeCategory.FOURS),
+        listOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.FULL_HOUSE),
+        listOf(YahtzeeCategory.FIVES),
+        listOf(YahtzeeCategory.THREE_OF_A_KIND),
+        listOf(YahtzeeCategory.YAHTZEE),
+        listOf(YahtzeeCategory.SIXES),
+        listOf(YahtzeeCategory.CHANCE),
+      )
+
+    private val UPPER_HUNTER_ZERO_SACRIFICE_BANDS: List<List<YahtzeeCategory>> =
+      listOf(
+        listOf(YahtzeeCategory.ONES, YahtzeeCategory.TWOS),
+        listOf(YahtzeeCategory.YAHTZEE),
+        listOf(YahtzeeCategory.THREES),
+        listOf(YahtzeeCategory.LARGE_STRAIGHT, YahtzeeCategory.FOUR_OF_A_KIND),
+        listOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.FULL_HOUSE),
+        listOf(YahtzeeCategory.THREE_OF_A_KIND),
+        listOf(YahtzeeCategory.FOURS),
+        listOf(YahtzeeCategory.FIVES),
+        listOf(YahtzeeCategory.SIXES),
+        listOf(YahtzeeCategory.CHANCE),
+      )
+
+    internal fun zeroSacrificeBandsFor(
+      personality: BeginnerPersonality,
+    ): List<List<YahtzeeCategory>> =
+      when (personality) {
+        BeginnerPersonality.BALANCED,
+        BeginnerPersonality.STRAIGHT_FAN,
+        BeginnerPersonality.HIGH_ROLLER -> DEFAULT_ZERO_SACRIFICE_BANDS
+        BeginnerPersonality.SAFE_SCORER -> SAFE_SCORER_ZERO_SACRIFICE_BANDS
+        BeginnerPersonality.YAHTZEE_DREAMER -> YAHTZEE_DREAMER_ZERO_SACRIFICE_BANDS
+        BeginnerPersonality.UPPER_HUNTER -> UPPER_HUNTER_ZERO_SACRIFICE_BANDS
+      }
+
+    private val FOUR_STRAIGHT_RUNS: List<IntRange> = listOf(3..6, 2..5, 1..4)
+    private val THREE_STRAIGHT_RUNS: List<IntRange> = listOf(3..5, 2..4, 4..6, 1..3)
+    private val OPEN_ENDED_THREE_STRAIGHT_RUNS: Set<IntRange> = setOf(3..5, 2..4)
+
+    override fun decide(
+      state: YahtzeeGameState,
+      random: Random,
+    ): BotDecision = DEFAULT_INSTANCE.decide(state, random)
   }
 }
