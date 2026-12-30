@@ -537,7 +537,7 @@ private fun RollButton(
     Row(
       horizontalArrangement = Arrangement.Center,
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxSize(),
+      modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
     ) {
       if (enabled) {
         Icon(
