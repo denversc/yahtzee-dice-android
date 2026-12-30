@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +45,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -58,7 +56,7 @@ import kotlinx.coroutines.launch
 private const val GITHUB_REPO_URL = "https://github.com/denversc/yahtzee-dice-android"
 private const val APACHE_LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 private val ABOUT_ICON_SIZE = 72.dp
-private val ABOUT_ICON_FOREGROUND_SIZE = 100.dp
+private val ABOUT_ICON_LAYER_SIZE = 108.dp
 private val ABOUT_ICON_SHAPE = RoundedCornerShape(18.dp)
 
 internal data class AppBuildInfo(
@@ -78,16 +76,18 @@ internal fun AboutSettingsPage(
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Box(
-        modifier =
-          Modifier.size(ABOUT_ICON_SIZE)
-            .clip(ABOUT_ICON_SHAPE)
-            .background(colorResource(R.color.ic_launcher_background)),
+        modifier = Modifier.size(ABOUT_ICON_SIZE).clip(ABOUT_ICON_SHAPE),
         contentAlignment = Alignment.Center,
       ) {
         Image(
+          painter = painterResource(R.drawable.ic_launcher_background),
+          contentDescription = null,
+          modifier = Modifier.requiredSize(ABOUT_ICON_LAYER_SIZE),
+        )
+        Image(
           painter = painterResource(R.drawable.ic_launcher_foreground),
           contentDescription = null,
-          modifier = Modifier.requiredSize(ABOUT_ICON_FOREGROUND_SIZE),
+          modifier = Modifier.requiredSize(ABOUT_ICON_LAYER_SIZE),
         )
       }
       Spacer(modifier = Modifier.size(6.dp))
