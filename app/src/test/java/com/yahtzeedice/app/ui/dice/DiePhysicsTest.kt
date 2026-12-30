@@ -83,9 +83,9 @@ class DiePhysicsTest {
     finishes.size shouldBe 4
     val minFinish = finishes.min()
     val maxFinish = finishes.max()
-    minFinish shouldBeGreaterThanOrEqual 0.63f
-    maxFinish shouldBeLessThanOrEqual 1.25f
-    (maxFinish - minFinish) shouldBeLessThanOrEqual 0.60f
+    minFinish shouldBeGreaterThanOrEqual 0.39f
+    maxFinish shouldBeLessThanOrEqual 0.80f
+    (maxFinish - minFinish) shouldBeLessThanOrEqual 0.40f
   }
 
   private fun assertNear(actual: Float, expected: Float, tol: Float, label: String) {
