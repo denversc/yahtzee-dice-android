@@ -1,20 +1,10 @@
 package com.yahtzeedice.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,263 +13,127 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yahtzeedice.app.ui.theme.DiePipDark
-import com.yahtzeedice.app.ui.theme.IvoryDieBorder
-import com.yahtzeedice.app.ui.theme.IvoryDieSurface
-import kotlin.random.Random
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.yahtzeedice.app.ui.dice.DiceTrayShaderController
+import com.yahtzeedice.app.ui.dice.DiePose
+import com.yahtzeedice.app.ui.dice.Quat
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
+import kotlin.math.PI
+
+/** Compact primary-colored HELD badge overlapping the bottom edge of a held die slot. */
+@Composable
+fun HeldBadge(modifier: Modifier = Modifier) {
+  Surface(
+    shape = RoundedCornerShape(99.dp),
+    color = MaterialTheme.colorScheme.primary,
+    modifier = modifier.height(15.dp),
+  ) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+      Text(
+        text = "HELD",
+        color = MaterialTheme.colorScheme.onPrimary,
+        fontSize = 8.5.sp,
+        lineHeight = 10.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+      )
+    }
+  }
+}
 
 /**
- * Renders a single ivory 6-sided die with crisp vector pips, fixed slot layout, subtle held state
- * badge, and a short tumble animation triggered when [rollSequence] advances for unheld dice.
+ * Renders the 5 tilted preview dice on [SetupScreen] using a single shared AGSL ray-marched 3D
+ * rounded cube shader (glossy finish, matching the active theme).
  */
 @Composable
-fun DieView(
-  value: Int,
-  isRolled: Boolean,
-  isHeld: Boolean,
-  canToggleHold: Boolean,
-  rollSequence: Int,
-  index: Int,
-  onToggleHold: () -> Unit,
+fun StaticDicePreviewRow(
+  faces: List<Int>,
+  tiltsDeg: List<Float>,
   modifier: Modifier = Modifier,
 ) {
-  var displayValue by remember { mutableIntStateOf(value) }
-  var lastAnimatedSequence by remember { mutableIntStateOf(rollSequence) }
-  val rotation = remember { Animatable(0f) }
-  val hopOffset = remember { Animatable(0f) }
+  val density = LocalDensity.current
+  val isDark = LocalIsDarkTheme.current
+  val onSurface = MaterialTheme.colorScheme.onSurface
+  val controller = remember { DiceTrayShaderController() }
+  val brush = remember(controller) { ShaderBrush(controller.shader) }
+  var boxWidth by remember { mutableIntStateOf(0) }
+  var boxHeight by remember { mutableIntStateOf(0) }
 
-  LaunchedEffect(rollSequence, value, isRolled, isHeld) {
-    if (!isRolled) {
-      displayValue = value
-      lastAnimatedSequence = rollSequence
-      rotation.snapTo(0f)
-      hopOffset.snapTo(0f)
-      return@LaunchedEffect
-    }
-    if (rollSequence != lastAnimatedSequence && !isHeld) {
-      lastAnimatedSequence = rollSequence
-      val tiltDir = if (index % 2 == 0) 1f else -1f
-      val tumbleJob = launch {
-        rotation.snapTo(0f)
-        rotation.animateTo(
-          targetValue = 16f * tiltDir,
-          animationSpec = tween(durationMillis = 100),
-        )
-        rotation.animateTo(
-          targetValue = -12f * tiltDir,
-          animationSpec = tween(durationMillis = 110),
-        )
-        rotation.animateTo(
-          targetValue = 0f,
-          animationSpec =
-            spring(
-              dampingRatio = Spring.DampingRatioMediumBouncy,
-              stiffness = Spring.StiffnessMedium,
-            ),
-        )
-      }
-      val hopJob = launch {
-        hopOffset.snapTo(0f)
-        hopOffset.animateTo(targetValue = -18f, animationSpec = tween(durationMillis = 110))
-        hopOffset.animateTo(
-          targetValue = 0f,
-          animationSpec =
-            spring(
-              dampingRatio = Spring.DampingRatioMediumBouncy,
-              stiffness = Spring.StiffnessMediumLow,
-            ),
-        )
-      }
-      val shuffleFrames = 4 + (index % 2)
-      repeat(shuffleFrames) {
-        displayValue = Random.nextInt(1, 7)
-        delay(48L)
-      }
-      displayValue = value
-      tumbleJob.join()
-      hopJob.join()
-    } else {
-      displayValue = value
-      lastAnimatedSequence = rollSequence
-    }
-  }
+  // Extra vertical headroom so tilted corners and cast shadows never clip.
+  val verticalPad = 14.dp
+  val horizontalPad = 6.dp
+  val spacing = 12.dp
 
-  val scale by
-    animateFloatAsState(
-      targetValue = if (isHeld) 0.93f else 1f,
-      animationSpec = spring(stiffness = Spring.StiffnessMedium),
-      label = "die_scale",
-    )
-
-  val borderColor =
-    when {
-      isHeld -> MaterialTheme.colorScheme.primary
-      isRolled -> IvoryDieBorder
-      else -> MaterialTheme.colorScheme.outlineVariant
-    }
-  val borderWidth = if (isHeld) 3.dp else 1.5.dp
-  val surfaceColor =
-    if (isRolled) IvoryDieSurface else MaterialTheme.colorScheme.surfaceContainerHigh
-  val elevation =
-    when {
-      !isRolled -> 0.dp
-      isHeld -> 1.dp
-      else -> 4.dp
-    }
-
-  val description =
-    if (!isRolled) {
-      "Die ${index + 1}, not rolled yet"
-    } else if (isHeld) {
-      "Die ${index + 1}, showing $value, held"
-    } else {
-      "Die ${index + 1}, showing $value"
-    }
-
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Top,
+  Box(
     modifier =
-      modifier
-        .semantics { contentDescription = description }
-        .clickable(
-          enabled = canToggleHold,
-          role = Role.Checkbox,
-          interactionSource = remember { MutableInteractionSource() },
-          indication = null,
-          onClick = onToggleHold,
-        ),
+      modifier.fillMaxWidth().onSizeChanged { size: IntSize ->
+        boxWidth = size.width
+        boxHeight = size.height
+      },
   ) {
-    Surface(
-      shape = RoundedCornerShape(14.dp),
-      color = surfaceColor,
-      border = BorderStroke(borderWidth, borderColor),
-      shadowElevation = elevation,
+    // Invisible layout skeleton defining exact row height.
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(spacing),
       modifier =
-        Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
-          scaleX = scale
-          scaleY = scale
-          rotationZ = rotation.value
-          translationY = hopOffset.value
-        },
+        Modifier.fillMaxWidth().padding(horizontal = horizontalPad, vertical = verticalPad),
     ) {
-      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(8.dp)) {
-        if (isRolled) {
-          DiePips(
-            face = displayValue,
-            pipColor = DiePipDark,
-            modifier = Modifier.fillMaxSize(),
+      faces.forEach { _ -> Box(modifier = Modifier.weight(1f).aspectRatio(1f)) }
+    }
+
+    Canvas(modifier = Modifier.matchParentSize()) {
+      val w = size.width
+      val h = size.height
+      if (w <= 0f || h <= 0f || boxWidth <= 0 || boxHeight <= 0) return@Canvas
+
+      val hPadPx = with(density) { horizontalPad.toPx() }
+      val spacingPx = with(density) { spacing.toPx() }
+      val count = faces.size.coerceAtMost(5)
+      val dieSizePx = ((w - hPadPx * 2f - spacingPx * (count - 1)) / count).coerceAtLeast(1f)
+      val dieHalfPx = dieSizePx * 0.485f
+      val centerY = h * 0.5f
+
+      controller.setDieHalfPx(dieHalfPx)
+      controller.setCameraZ(9.2f)
+      controller.setDarkMode(isDark)
+      if (isDark) {
+        controller.setShadowColor(0.02f, 0.03f, 0.05f)
+      } else {
+        controller.setShadowColor(
+          r = onSurface.red * 0.55f,
+          g = onSurface.green * 0.55f,
+          b = (onSurface.blue * 0.65f).coerceAtMost(1f),
+        )
+      }
+
+      for (i in 0..4) {
+        if (i < count) {
+          val yawRad = tiltsDeg.getOrElse(i) { 0f } * (PI.toFloat() / 180f)
+          val slotX = hPadPx + i * (dieSizePx + spacingPx) + dieSizePx * 0.5f
+          controller.updateDie(
+            index = i,
+            slotX = slotX,
+            slotY = centerY,
+            pose = DiePose(rotation = Quat.targetForFace(faces[i], yawRad)),
+            scale = 1f,
           )
         } else {
-          Text(
-            text = "?",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-          )
+          controller.setDieHidden(i)
         }
       }
+
+      drawRect(brush = brush)
     }
-    Spacer(modifier = Modifier.height(4.dp))
-    Box(modifier = Modifier.height(16.dp), contentAlignment = Alignment.Center) {
-      if (isHeld) {
-        Surface(
-          shape = RoundedCornerShape(99.dp),
-          color = MaterialTheme.colorScheme.primary,
-        ) {
-          Text(
-            text = "HELD",
-            color = MaterialTheme.colorScheme.onPrimary,
-            fontSize = 9.sp,
-            lineHeight = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-          )
-        }
-      }
-    }
-  }
-}
-
-@Composable
-fun StaticDiePreview(face: Int, modifier: Modifier = Modifier) {
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = IvoryDieSurface,
-    border = BorderStroke(1.dp, IvoryDieBorder),
-    shadowElevation = 3.dp,
-    modifier = modifier.aspectRatio(1f),
-  ) {
-    DiePips(
-      face = face,
-      pipColor = DiePipDark,
-      modifier = Modifier.fillMaxSize().padding(7.dp),
-    )
-  }
-}
-
-@Composable
-private fun DiePips(face: Int, pipColor: Color, modifier: Modifier = Modifier) {
-  Canvas(modifier = modifier) {
-    val left = size.width * 0.2f
-    val center = size.width * 0.5f
-    val right = size.width * 0.8f
-    val top = size.height * 0.2f
-    val middle = size.height * 0.5f
-    val bottom = size.height * 0.8f
-    val radius = minOf(size.width, size.height) * 0.115f
-
-    val positions =
-      when (face) {
-        1 -> listOf(Offset(center, middle))
-        2 -> listOf(Offset(left, top), Offset(right, bottom))
-        3 -> listOf(Offset(left, top), Offset(center, middle), Offset(right, bottom))
-        4 ->
-          listOf(
-            Offset(left, top),
-            Offset(right, top),
-            Offset(left, bottom),
-            Offset(right, bottom),
-          )
-        5 ->
-          listOf(
-            Offset(left, top),
-            Offset(right, top),
-            Offset(center, middle),
-            Offset(left, bottom),
-            Offset(right, bottom),
-          )
-        6 ->
-          listOf(
-            Offset(left, top),
-            Offset(right, top),
-            Offset(left, middle),
-            Offset(right, middle),
-            Offset(left, bottom),
-            Offset(right, bottom),
-          )
-        else -> emptyList()
-      }
-
-    positions.forEach { pos -> drawCircle(color = pipColor, radius = radius, center = pos) }
   }
 }

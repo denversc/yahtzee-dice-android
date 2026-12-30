@@ -31,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -60,19 +59,11 @@ fun SetupScreen(
   ) {
     Spacer(modifier = Modifier.height(12.dp))
 
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxWidth(0.86f),
-    ) {
-      val tilts = listOf(-8f, 5f, -3f, 6f, -5f)
-      listOf(1, 2, 3, 4, 5).forEachIndexed { idx, face ->
-        StaticDiePreview(
-          face = face,
-          modifier = Modifier.weight(1f).graphicsLayer { rotationZ = tilts[idx] },
-        )
-      }
-    }
+    StaticDicePreviewRow(
+      faces = listOf(1, 2, 3, 4, 5),
+      tiltsDeg = listOf(-8f, 5f, -3f, 6f, -5f),
+      modifier = Modifier.fillMaxWidth(0.92f),
+    )
 
     Spacer(modifier = Modifier.height(24.dp))
 

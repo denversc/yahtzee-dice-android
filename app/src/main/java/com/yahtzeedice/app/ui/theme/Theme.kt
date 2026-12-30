@@ -7,6 +7,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -50,9 +52,7 @@ private val EmeraldDarkColors =
     onSurfaceVariant = Color(0xFFBFC9C3),
   )
 
-val IvoryDieSurface = Color(0xFFFAF7F0)
-val IvoryDieBorder = Color(0xFFD4CEC2)
-val DiePipDark = Color(0xFF1E1E24)
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 enum class ThemeMode {
   LIGHT,
@@ -83,8 +83,10 @@ fun YahtzeeTheme(
       else -> EmeraldLightColors
     }
 
-  MaterialTheme(
-    colorScheme = colorScheme,
-    content = content,
-  )
+  CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      content = content,
+    )
+  }
 }
