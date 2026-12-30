@@ -88,8 +88,15 @@ checklist artifact.)_
     - Review all commits and PRs between the most recent prior published release tag and the
       40-character release commit SHA (excluding internal-only changes such as version bumps,
       CI/workflow updates, refactors, and tests).
-    - Write the bullets strictly for **end users of the app** (not developers — avoid code
-      identifiers, Gradle flags, CI internals, or test names).
+    - Write **much terser, scannable one-line bullets** strictly for **end users of the app** (not
+      developers — avoid code identifiers, Gradle flags, CI internals, or test names). Elide
+      fine-grained implementation details, individual sub-toggles, and edge-case behaviors so the
+      list is quick for a human to digest. Follow the contrastive examples below (match the terse
+      style and avoid the wordy style):
+      - **Good (terse, preferred)**:
+        [`assets/release-notes-good-terse.md`](assets/release-notes-good-terse.md)
+      - **Too wordy (avoid)**:
+        [`assets/release-notes-too-wordy.md`](assets/release-notes-too-wordy.md)
     - Save the result as a Markdown artifact named `release-notes-v<X.Y.Z>.md` (`UserFacing: true`,
       `RequestFeedback: false`) without modifying any files in the repository or touching
       `release.yml`.
