@@ -812,20 +812,141 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.rollCount shouldBe 1
     viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
 
-    // Bot 2 scores -> hands off to Alice (triggers botHandoffFeedbackSequence!), accumulates pills.
+    // Bot 2 scores -> hands off to Alice (triggers botHandoffFeedbackSequence!), clears Alice's
+    // stale pill from the previous round while keeping both bots' pills visible.
     advanceTimeBy(timing.postSnappedRollDelayMs)
     runCurrent()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
     viewModel.uiState.value.game.showDiceBeforeRoll shouldBe true
     viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 6)
-    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1, 2)
+    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(1, 2)
     viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 1
 
-    // Alice rolls -> clears ALL accumulated pills and clears showDiceBeforeRoll.
+    // Alice rolls -> clears ALL accumulated bot pills and clears showDiceBeforeRoll.
     viewModel.roll()
     runCurrent()
     viewModel.uiState.value.lastScoredCells shouldBe emptyList()
     viewModel.uiState.value.game.showDiceBeforeRoll shouldBe false
+  }
+
+  @Test
+  fun humanVsBotClearsHumansOldPillWhenHumansTurnBegins() = runTest {
+    val timing = BotTurnTiming()
+    // Bot stops on roll 1 (0) and picks first positive category (0).
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0)))
+    val game =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = game,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 6 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+
+    // Alice rolls and scores SIXES -> Alice's pill stays visible during Bot 1's turn.
+    viewModel.roll()
+    viewModel.scoreCategory(YahtzeeCategory.SIXES)
+    runCurrent()
+    val aliceCell = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.SIXES)
+    viewModel.uiState.value.lastScoredCells shouldBe listOf(aliceCell)
+
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.lastScoredCells shouldBe listOf(aliceCell)
+
+    // Bot 1 scores -> hands off to Alice; Alice's stale pill clears so only Bot 1's pill remains.
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(1)
+
+    // Alice rolls -> clears Bot 1's pill.
+    viewModel.roll()
+    runCurrent()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
+  }
+
+  @Test
+  fun mixedHumansAndBotKeepsOtherHumansPillWhenHandingOffToNextHuman() = runTest {
+    val timing = BotTurnTiming()
+    // Bot stops on roll 1 (0) and picks first positive category (0).
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0)))
+    val game =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Bob", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = game,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 6 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+
+    // Alice scores SIXES -> hands off to Bot 1.
+    viewModel.roll()
+    viewModel.scoreCategory(YahtzeeCategory.SIXES)
+    runCurrent()
+
+    // Bot 1 rolls and scores -> hands off to Bob; both Alice's and Bot 1's pills stay visible
+    // for Bob because neither belongs to Bob.
+    advanceTimeBy(timing.turnStartDelayMs + timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 2
+    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
+
+    // Bob rolls -> clears both pills.
+    viewModel.roll()
+    runCurrent()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
+  }
+
+  @Test
+  fun soloHumanKeepsOwnJustScoredPillUntilNextRoll() = runTest {
+    val game = YahtzeeRules.startNewGame(listOf(SetupPlayer("Solo", PlayerType.Human)))
+    val viewModel = YahtzeeViewModel(FakeGamePersistence(PersistedData(state = game)))
+    advanceUntilIdle()
+
+    viewModel.roll()
+    viewModel.scoreCategory(YahtzeeCategory.CHANCE)
+    advanceUntilIdle()
+
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+    viewModel.uiState.value.lastScoredCells shouldBe
+      listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE))
+
+    viewModel.roll()
+    advanceUntilIdle()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
   }
 
   @Test
