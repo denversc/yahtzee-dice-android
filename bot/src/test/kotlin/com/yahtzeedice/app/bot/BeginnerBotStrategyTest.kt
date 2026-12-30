@@ -318,6 +318,150 @@ class BeginnerBotStrategyTest {
   }
 
   @Test
+  fun stickyHoldsPreferAlreadyHeldDuplicatesAcrossRunsAndMultiples() {
+    // 4-in-a-row straight: duplicate 3 landed to the left of already-held 3 -> keep existing holds.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 5, 3, 4, 6),
+        rollCount = 2,
+        held = listOf(false, true, true, true, true),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, true, true, true, true))
+
+    // 3-in-a-row straight: duplicates of 2 and 4 landed to the left -> keep already-held 2, 3, 4.
+    val straightsOnly = setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT)
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(4, 2, 4, 3, 2),
+        rollCount = 2,
+        open = straightsOnly,
+        held = listOf(false, false, true, true, true),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, true, true, true))
+
+    // Pivoting from held pair of 2s (indices 1, 4) to 2-3-4-5 keeps first held 2 (index 1).
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 2, 4, 5, 2),
+        rollCount = 2,
+        held = listOf(false, true, false, false, true),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, true, false))
+
+    // 4-of-a-kind when only Full House is open:
+    // - 3 already held -> keep exact 3 (0 toggles).
+    val fullHouseOnly = setOf(YahtzeeCategory.FULL_HOUSE)
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(5, 2, 5, 5, 5),
+        rollCount = 2,
+        open = fullHouseOnly,
+        held = listOf(false, false, true, true, true),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, true, true, true))
+
+    // - 2 already held -> keep both and add leftmost unheld matching die.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(5, 5, 5, 5, 2),
+        rollCount = 2,
+        open = fullHouseOnly,
+        held = listOf(false, true, false, true, false),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, false, true, false))
+
+    // - 4 already held -> keep leftmost 3 held dice (drops only index 3).
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(5, 5, 5, 5, 2),
+        rollCount = 2,
+        open = fullHouseOnly,
+        held = listOf(true, true, true, true, false),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, false, false))
+
+    // 5-of-a-kind when Yahtzee & matching upper are closed:
+    // - Full House wants 3: keep 3 already-held dice without reshuffling.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(2, 2, 2, 2, 2),
+        rollCount = 2,
+        open = fullHouseOnly,
+        held = listOf(false, true, true, true, false),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, true, true, true, false))
+
+    // - Full House with 4 already held -> keep leftmost 3 held dice (drops only index 4).
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(2, 2, 2, 2, 2),
+        rollCount = 2,
+        open = fullHouseOnly,
+        held = listOf(false, true, true, true, true),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, true, true, true, false))
+
+    // - Four of a Kind wants 4: keep 4 already-held dice without reshuffling.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(2, 2, 2, 2, 2),
+        rollCount = 2,
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND),
+        held = listOf(false, true, true, true, true),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, true, true, true, true))
+
+    // Unheld duplicates on Roll 1 still pick left-to-right deterministically.
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(3, 4, 3, 5, 6), rollCount = 1),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, false, true, true))
+  }
+
+  @Test
+  fun stickySinglePairPrefersHeldPairOnlyWhenPairsAreYahtzeeEquivalent() {
+    val yahtzeeOnly = setOf(YahtzeeCategory.YAHTZEE)
+
+    // Only Yahtzee open: already-held pair of 3s stays held over newly rolled pair of 4s.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 3, 4, 4, 1),
+        rollCount = 2,
+        open = yahtzeeOnly,
+        held = listOf(true, true, false, false, false),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, false, false, false))
+
+    // Only Yahtzee open on Roll 1 (neither pair held): higher face still wins deterministically.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 3, 4, 4, 1),
+        rollCount = 1,
+        open = yahtzeeOnly,
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, true, true, false))
+
+    // When Three of a Kind is open, higher face genuinely scores more -> switch to 4s.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 3, 4, 4, 1),
+        rollCount = 2,
+        open = setOf(YahtzeeCategory.YAHTZEE, YahtzeeCategory.THREE_OF_A_KIND),
+        held = listOf(true, true, false, false, false),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, true, true, false))
+
+    // When both upper boxes are open, higher face genuinely scores more -> switch to 4s.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 3, 4, 4, 1),
+        rollCount = 2,
+        open = setOf(YahtzeeCategory.THREES, YahtzeeCategory.FOURS),
+        held = listOf(true, true, false, false, false),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, true, true, false))
+  }
+
+  @Test
   fun decideIsDeterministicAcrossSeedsAndSupportsOneArgOverload() {
     val state = playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1)
     val expected = BeginnerBotStrategy.decide(state)
@@ -343,6 +487,7 @@ class BeginnerBotStrategyTest {
     dice: List<Int>,
     rollCount: Int,
     open: Set<YahtzeeCategory> = YahtzeeCategory.entries.toSet(),
+    held: List<Boolean> = YahtzeeRules.INITIAL_HELD,
   ): YahtzeeGameState {
     val closedScores = (YahtzeeCategory.entries.toSet() - open).associateWith { 5 }
     val player =
@@ -356,7 +501,7 @@ class BeginnerBotStrategyTest {
       players = listOf(player),
       currentPlayerIndex = 0,
       dice = dice,
-      held = YahtzeeRules.INITIAL_HELD,
+      held = held,
       rollCount = rollCount,
     )
   }

@@ -13,10 +13,11 @@ import kotlin.random.Random
  * - **Early stopping (`MadeHands`)**: Stops early on Rolls 1 and 2 when holding an open Yahtzee,
  *   Large Straight, Full House, Small Straight (when Large Straight is already filled), or a
  *   five-of-a-kind whose rewarding upper/high-face box cannot be improved.
- * - **Die holding (`Aware`, `Standard`, `PairsFirst`, `HighestOpen`)**: Recognizes multiples, Two
- *   Pair toward Full House, and 3/4-die consecutive straights (only when a rewarding category is
- *   still open), prioritizing pairs over 3-in-a-row straights and falling back to holding the
- *   highest matching open upper face (or `5`s/`6`s for `Chance`).
+ * - **Die holding (`Aware`, `Standard`, `PairsFirst`, `HighestOpen`, `Sticky`)**: Recognizes
+ *   multiples, Two Pair toward Full House, and 3/4-die consecutive straights (only when a rewarding
+ *   category is still open), prioritizing pairs over 3-in-a-row straights, falling back to holding
+ *   the highest matching open upper face (or `5`s/`6`s for `Chance`), and preferring already-held
+ *   dice when selecting among duplicate faces or equivalent Yahtzee-only pairs.
  * - **Scoring (`SpecificFirst`, `LowValue`, `Allow` Chance)**: Picks the highest immediate open
  *   score, breaking ties toward more specific categories, and scratches the lowest-value /
  *   hardest-to-hit open category first when all open categories score zero.
@@ -86,7 +87,7 @@ object BeginnerBotStrategy : BotStrategy {
       return BotDecision.Score(category)
     }
 
-    return chooseHoldDecision(state.dice, eligibleScores)
+    return chooseHoldDecision(state.dice, state.held, eligibleScores)
   }
 
   private fun earlyStopCategory(
@@ -139,6 +140,7 @@ object BeginnerBotStrategy : BotStrategy {
 
   private fun chooseHoldDecision(
     dice: List<Int>,
+    held: List<Boolean>,
     eligibleScores: Map<YahtzeeCategory, Int>,
   ): BotDecision {
     val open = eligibleScores.keys
@@ -147,9 +149,9 @@ object BeginnerBotStrategy : BotStrategy {
     // 0. Five of a kind when Yahtzee & matching upper box are closed (and face < 6).
     if (counts.size == 1) {
       return when {
-        YahtzeeCategory.FULL_HOUSE in open -> holdFirstN(dice, count = 3)
-        YahtzeeCategory.FOUR_OF_A_KIND in open -> holdFirstN(dice, count = 4)
-        YahtzeeCategory.THREE_OF_A_KIND in open -> holdFirstN(dice, count = 3)
+        YahtzeeCategory.FULL_HOUSE in open -> holdFirstN(dice, held, count = 3)
+        YahtzeeCategory.FOUR_OF_A_KIND in open -> holdFirstN(dice, held, count = 4)
+        YahtzeeCategory.THREE_OF_A_KIND in open -> holdFirstN(dice, held, count = 3)
         else -> chooseFallbackHold(dice, open)
       }
     }
@@ -161,14 +163,14 @@ object BeginnerBotStrategy : BotStrategy {
         return BotDecision.HoldAndRoll(dice.map { it == fourOfAKindFace })
       }
       if (YahtzeeCategory.FULL_HOUSE in open) {
-        return holdFirstNMatching(dice, face = fourOfAKindFace, maxCount = 3)
+        return holdFirstNMatching(dice, held, face = fourOfAKindFace, maxCount = 3)
       }
     }
 
     // 2. 4-in-a-row straight (Small Straight made with Large Straight open).
     if (YahtzeeCategory.LARGE_STRAIGHT in open || YahtzeeCategory.SMALL_STRAIGHT in open) {
       findFirstRun(dice, FOUR_STRAIGHT_RUNS)?.let { run ->
-        return BotDecision.HoldAndRoll(holdOnePerFaceInRun(dice, run))
+        return BotDecision.HoldAndRoll(holdOnePerFaceInRun(dice, held, run))
       }
     }
 
@@ -185,12 +187,23 @@ object BeginnerBotStrategy : BotStrategy {
       return BotDecision.HoldAndRoll(dice.map { it in pairSet })
     }
 
-    // 5. Single Pair (preferring faces with an open upper box, then higher face value).
+    // 5. Single Pair (preferring faces with an open upper box, sticky already-held pairs when only
+    //    Yahtzee applies, then higher face value).
+    val faceValueMatters =
+      YahtzeeCategory.THREE_OF_A_KIND in open || YahtzeeCategory.FOUR_OF_A_KIND in open
     val bestPairFace =
       pairFaces
         .filter { hasAnyMultipleCategory(it, open) }
         .sortedWith(
-          compareByDescending<Int> { upperCategoryFor(it) in open }.thenByDescending { it },
+          compareByDescending<Int> { upperCategoryFor(it) in open }
+            .thenByDescending { face ->
+              if (faceValueMatters || upperCategoryFor(face) in open) {
+                0
+              } else {
+                dice.indices.count { dice[it] == face && held[it] }
+              }
+            }
+            .thenByDescending { it },
         )
         .firstOrNull()
     if (bestPairFace != null) {
@@ -200,7 +213,7 @@ object BeginnerBotStrategy : BotStrategy {
     // 6. 3-in-a-row straight (middle open-ended runs preferred, then higher faces).
     if (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) {
       findFirstRun(dice, THREE_STRAIGHT_RUNS)?.let { run ->
-        return BotDecision.HoldAndRoll(holdOnePerFaceInRun(dice, run))
+        return BotDecision.HoldAndRoll(holdOnePerFaceInRun(dice, held, run))
       }
     }
 
@@ -274,31 +287,40 @@ object BeginnerBotStrategy : BotStrategy {
 
   private fun holdOnePerFaceInRun(
     dice: List<Int>,
+    held: List<Boolean>,
     run: IntRange,
   ): List<Boolean> {
-    val remaining = run.toMutableSet()
-    return dice.map { face -> remaining.remove(face) }
+    val selected =
+      run
+        .mapNotNull { face ->
+          dice.indices.firstOrNull { dice[it] == face && held[it] }
+            ?: dice.indices.firstOrNull { dice[it] == face }
+        }
+        .toSet()
+    return List(dice.size) { index -> index in selected }
   }
 
   private fun holdFirstN(
     dice: List<Int>,
+    held: List<Boolean>,
     count: Int,
-  ): BotDecision.HoldAndRoll = BotDecision.HoldAndRoll(List(dice.size) { index -> index < count })
+  ): BotDecision.HoldAndRoll {
+    val selected =
+      (dice.indices.filter { held[it] } + dice.indices.filterNot { held[it] }).take(count).toSet()
+    return BotDecision.HoldAndRoll(List(dice.size) { index -> index in selected })
+  }
 
   private fun holdFirstNMatching(
     dice: List<Int>,
+    held: List<Boolean>,
     face: Int,
     maxCount: Int,
   ): BotDecision.HoldAndRoll {
-    var held = 0
-    val mask = dice.map { value ->
-      if (value == face && held < maxCount) {
-        held++
-        true
-      } else {
-        false
-      }
-    }
-    return BotDecision.HoldAndRoll(mask)
+    val matchingIndices = dice.indices.filter { dice[it] == face }
+    val selected =
+      (matchingIndices.filter { held[it] } + matchingIndices.filterNot { held[it] })
+        .take(maxCount)
+        .toSet()
+    return BotDecision.HoldAndRoll(List(dice.size) { index -> index in selected })
   }
 }
