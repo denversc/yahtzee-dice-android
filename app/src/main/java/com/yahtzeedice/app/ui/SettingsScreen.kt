@@ -91,9 +91,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
-import com.yahtzeedice.app.data.GameStateStore.SoundSettings
-import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
-import com.yahtzeedice.app.ui.theme.ThemeMode
+import com.yahtzeedice.app.data.ActionFeedbackSettings
+import com.yahtzeedice.app.data.AppSettings
+import com.yahtzeedice.app.data.ThemeMode
 import kotlinx.coroutines.launch
 
 private const val GITHUB_REPO_URL = "https://github.com/denversc/yahtzee-dice-android"
@@ -159,16 +159,8 @@ private val THEME_OPTIONS =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-  themeMode: ThemeMode,
-  fullScreenEnabled: Boolean,
-  rollAnimationEnabled: Boolean,
-  vibrationSettings: VibrationSettings,
-  soundSettings: SoundSettings,
-  onThemeModeSelected: (ThemeMode) -> Unit,
-  onFullScreenChanged: (Boolean) -> Unit,
-  onRollAnimationChanged: (Boolean) -> Unit,
-  onVibrationSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
-  onSoundSettingsChanged: ((SoundSettings) -> SoundSettings) -> Unit,
+  settings: AppSettings,
+  onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
   onNavigateBack: () -> Unit,
 ) {
   var activeSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
@@ -234,25 +226,33 @@ fun SettingsScreen(
           )
         SettingsSubpage.APPEARANCE ->
           AppearanceSettingsPage(
-            themeMode = themeMode,
-            fullScreenEnabled = fullScreenEnabled,
-            rollAnimationEnabled = rollAnimationEnabled,
+            themeMode = settings.themeMode,
+            fullScreenEnabled = settings.fullScreenEnabled,
+            rollAnimationEnabled = settings.rollAnimationEnabled,
             innerPadding = innerPadding,
-            onThemeModeSelected = onThemeModeSelected,
-            onFullScreenChanged = onFullScreenChanged,
-            onRollAnimationChanged = onRollAnimationChanged,
+            onThemeModeSelected = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
+            onFullScreenChanged = { enabled ->
+              onUpdateSettings { it.copy(fullScreenEnabled = enabled) }
+            },
+            onRollAnimationChanged = { enabled ->
+              onUpdateSettings { it.copy(rollAnimationEnabled = enabled) }
+            },
           )
         SettingsSubpage.VIBRATION ->
           VibrationSettingsPage(
-            settings = vibrationSettings,
+            settings = settings.vibration,
             innerPadding = innerPadding,
-            onSettingsChanged = onVibrationSettingsChanged,
+            onSettingsChanged = { transform ->
+              onUpdateSettings { it.copy(vibration = transform(it.vibration)) }
+            },
           )
         SettingsSubpage.SOUND ->
           SoundSettingsPage(
-            settings = soundSettings,
+            settings = settings.sound,
             innerPadding = innerPadding,
-            onSettingsChanged = onSoundSettingsChanged,
+            onSettingsChanged = { transform ->
+              onUpdateSettings { it.copy(sound = transform(it.sound)) }
+            },
           )
         SettingsSubpage.ABOUT ->
           AboutSettingsPage(
@@ -417,9 +417,9 @@ private fun AppearanceSettingsPage(
 
 @Composable
 private fun VibrationSettingsPage(
-  settings: VibrationSettings,
+  settings: ActionFeedbackSettings,
   innerPadding: PaddingValues,
-  onSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
+  onSettingsChanged: ((ActionFeedbackSettings) -> ActionFeedbackSettings) -> Unit,
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
     Column {
@@ -456,9 +456,9 @@ private fun VibrationSettingsPage(
 
 @Composable
 private fun SoundSettingsPage(
-  settings: SoundSettings,
+  settings: ActionFeedbackSettings,
   innerPadding: PaddingValues,
-  onSettingsChanged: ((SoundSettings) -> SoundSettings) -> Unit,
+  onSettingsChanged: ((ActionFeedbackSettings) -> ActionFeedbackSettings) -> Unit,
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
     Column {

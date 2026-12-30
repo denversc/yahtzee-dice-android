@@ -1,0 +1,87 @@
+package com.yahtzeedice.app.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import com.yahtzeedice.app.engine.GamePhase
+import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.YahtzeeCategory
+import com.yahtzeedice.app.engine.YahtzeeGameState
+import io.kotest.matchers.shouldBe
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class GameStateStoreTest {
+
+  @get:Rule val tempFolder = TemporaryFolder()
+
+  @Test
+  fun saveAndLoadSettingsAndSessionAtomically() = runTest {
+    val file = File(tempFolder.newFolder(), "test_yahtzee.preferences_pb")
+    val dataStore =
+      PreferenceDataStoreFactory.create(
+        scope = backgroundScope,
+        produceFile = { file },
+      )
+    val store = GameStateStore(dataStore)
+
+    // Empty store loads clean defaults.
+    store.load() shouldBe PersistedData()
+
+    val settings =
+      AppSettings(
+        themeMode = ThemeMode.DARK,
+        fullScreenEnabled = false,
+        rollAnimationEnabled = false,
+        vibration = ActionFeedbackSettings(rollDice = false, undoScore = false),
+        sound = ActionFeedbackSettings(holdDie = false),
+      )
+    val gameState =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.CHANCE to 21)),
+            PlayerScorecard(name = "Bob"),
+          ),
+        currentPlayerIndex = 1,
+        dice = listOf(1, 2, 3, 4, 5),
+        held = listOf(false, false, false, false, false),
+        rollCount = 0,
+        rollSequence = 3,
+      )
+    val lastScored = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
+
+    store.saveSettings(settings)
+    store.saveSession(gameState, lastScored, listOf("Alice", "Bob"))
+
+    store.load() shouldBe
+      PersistedData(
+        state = gameState,
+        lastPlayerNames = listOf("Alice", "Bob"),
+        settings = settings,
+        lastScored = lastScored,
+      )
+  }
+
+  @Test
+  fun loadFallsBackToDefaultsWhenDataStoreThrowsIOException() = runTest {
+    val failingDataStore =
+      object : DataStore<Preferences> {
+        override val data: Flow<Preferences> = flow { throw IOException("simulated disk error") }
+
+        override suspend fun updateData(
+          transform: suspend (t: Preferences) -> Preferences,
+        ): Preferences = throw IOException("simulated disk error")
+      }
+    val store = GameStateStore(failingDataStore)
+
+    store.load() shouldBe PersistedData()
+  }
+}

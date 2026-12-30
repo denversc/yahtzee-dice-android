@@ -104,9 +104,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yahtzeedice.app.data.GameStateStore.LastScoredCell
-import com.yahtzeedice.app.data.GameStateStore.SoundSettings
-import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
+import com.yahtzeedice.app.data.AppSettings
+import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -167,10 +166,7 @@ private val BonusConfettiParticles: List<ConfettiParticle> =
 @Composable
 fun GameScreen(
   game: YahtzeeGameState,
-  fullScreenEnabled: Boolean,
-  rollAnimationEnabled: Boolean,
-  vibrationSettings: VibrationSettings,
-  soundSettings: SoundSettings,
+  settings: AppSettings,
   lastScored: LastScoredCell?,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
@@ -181,6 +177,10 @@ fun GameScreen(
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
 ) {
+  val fullScreenEnabled = settings.fullScreenEnabled
+  val rollAnimationEnabled = settings.rollAnimationEnabled
+  val vibrationSettings = settings.vibration
+  val soundSettings = settings.sound
   val haptics = LocalHapticFeedback.current
   val view = LocalView.current
   var helpSheetTarget by remember { mutableStateOf<ScoringHelpTarget?>(null) }
