@@ -75,7 +75,7 @@ private class GameFeedback(
 fun GameScreen(
   game: YahtzeeGameState,
   settings: AppSettings,
-  lastScored: LastScoredCell?,
+  lastScoredCells: List<LastScoredCell>,
   scoreEventSequence: Int,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
@@ -205,7 +205,7 @@ fun GameScreen(
         eligibleScores =
           if (game.isCurrentPlayerBot) emptyMap() else rollPreview.displayedEligibleScores,
         scoringEnabled = !rollPreview.isRolling && !game.isCurrentPlayerBot,
-        lastScored = lastScored,
+        lastScoredCells = lastScoredCells,
         scorePopScaleProvider = { scorePopScale.value },
         celebratingPlayerIndex = celebratingPlayerIndex,
         bonusPopScaleProvider = { bonusPopScale.value },

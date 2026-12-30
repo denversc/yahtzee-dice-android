@@ -15,7 +15,6 @@ import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.random.Random
@@ -40,7 +39,7 @@ class YahtzeeViewModelTest {
 
   private data class SavedSessionCall(
     val state: YahtzeeGameState,
-    val lastScored: LastScoredCell?,
+    val lastScoredCells: List<LastScoredCell>,
     val lastPlayers: List<SetupPlayer>,
   )
 
@@ -59,10 +58,10 @@ class YahtzeeViewModelTest {
 
     override suspend fun saveSession(
       state: YahtzeeGameState,
-      lastScored: LastScoredCell?,
+      lastScoredCells: List<LastScoredCell>,
       lastPlayers: List<SetupPlayer>,
     ) {
-      val call = SavedSessionCall(state, lastScored, lastPlayers)
+      val call = SavedSessionCall(state, lastScoredCells, lastPlayers)
       activeWriteCount++
       maxConcurrentWrites = maxOf(maxConcurrentWrites, activeWriteCount)
       try {
@@ -138,7 +137,7 @@ class YahtzeeViewModelTest {
           state = persistedState,
           lastPlayers = listOf(SetupPlayer("Old Name")),
           settings = persistedSettings,
-          lastScored = lastScored,
+          lastScoredCells = listOf(lastScored),
         ),
       )
 
@@ -157,7 +156,7 @@ class YahtzeeViewModelTest {
       )
     ui.canCancelSetup shouldBe false
     ui.settings shouldBe persistedSettings
-    ui.lastScored shouldBe lastScored
+    ui.lastScoredCells shouldBe listOf(lastScored)
     ui.scoreEventSequence shouldBe 0
   }
 
@@ -272,12 +271,13 @@ class YahtzeeViewModelTest {
       listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
 
-    // Score a cell so we verify cancelSetup preserves lastScored.
+    // Score a cell so we verify cancelSetup preserves lastScoredCells.
     viewModel.roll()
     viewModel.scoreCategory(YahtzeeCategory.CHANCE)
     advanceUntilIdle()
-    val expectedLastScored = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
-    viewModel.uiState.value.lastScored shouldBe expectedLastScored
+    val expectedLastScored =
+      listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE))
+    viewModel.uiState.value.lastScoredCells shouldBe expectedLastScored
     val writesBeforeSetup = persistence.savedSessions.size
 
     viewModel.openNewGameSetup()
@@ -295,7 +295,7 @@ class YahtzeeViewModelTest {
 
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
     viewModel.uiState.value.canCancelSetup shouldBe false
-    viewModel.uiState.value.lastScored shouldBe expectedLastScored
+    viewModel.uiState.value.lastScoredCells shouldBe expectedLastScored
     persistence.savedSessions.size shouldBe writesBeforeSetup
   }
 
@@ -346,12 +346,12 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
     persistence.savedSessions.size shouldBe savesAfterStart
 
-    // Roll -> hold -> score -> undo -> score -> next player rolls (clears lastScored).
+    // Roll -> hold -> score -> undo -> score -> next player rolls (clears lastScoredCells).
     viewModel.roll()
     advanceUntilIdle()
     viewModel.uiState.value.game.rollCount shouldBe 1
     viewModel.uiState.value.game.rollSequence shouldBe 1
-    viewModel.uiState.value.lastScored.shouldBeNull()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
 
     viewModel.toggleHold(2)
     advanceUntilIdle()
@@ -361,29 +361,27 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
     viewModel.uiState.value.scoreEventSequence shouldBe 1
-    viewModel.uiState.value.lastScored shouldBe
-      LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
-    persistence.savedSessions.last().lastScored shouldBe
-      LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
+    val aliceChance = listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE))
+    viewModel.uiState.value.lastScoredCells shouldBe aliceChance
+    persistence.savedSessions.last().lastScoredCells shouldBe aliceChance
 
     viewModel.undoLastScore()
     advanceUntilIdle()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
     viewModel.uiState.value.game.rollCount shouldBe 1
-    viewModel.uiState.value.lastScored.shouldBeNull()
-    persistence.savedSessions.last().lastScored.shouldBeNull()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
+    persistence.savedSessions.last().lastScoredCells shouldBe emptyList()
 
     viewModel.scoreCategory(YahtzeeCategory.CHANCE)
     advanceUntilIdle()
     viewModel.uiState.value.scoreEventSequence shouldBe 2
-    viewModel.uiState.value.lastScored shouldBe
-      LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
+    viewModel.uiState.value.lastScoredCells shouldBe aliceChance
 
-    // Next roll clears lastScored.
+    // Next human roll clears lastScoredCells.
     viewModel.roll()
     advanceUntilIdle()
-    viewModel.uiState.value.lastScored.shouldBeNull()
-    persistence.savedSessions.last().lastScored.shouldBeNull()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
+    persistence.savedSessions.last().lastScoredCells shouldBe emptyList()
 
     // Play again resets scorecards and preserves player names.
     viewModel.playAgain()
@@ -391,7 +389,7 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
     viewModel.uiState.value.game.players.map { it.name } shouldBe listOf("Alice", "Bob")
     viewModel.uiState.value.game.players.all { it.scores.isEmpty() } shouldBe true
-    viewModel.uiState.value.lastScored.shouldBeNull()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
     persistence.savedSessions.last().lastPlayers shouldBe
       listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
   }
@@ -420,10 +418,10 @@ class YahtzeeViewModelTest {
 
     viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
     viewModel.uiState.value.game.lastScoreSnapshot.shouldNotBeNull()
-    viewModel.uiState.value.lastScored.shouldBeNull()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
     viewModel.uiState.value.scoreEventSequence shouldBe 0
     persistence.savedSessions.last().state.phase shouldBe GamePhase.GAME_OVER
-    persistence.savedSessions.last().lastScored.shouldBeNull()
+    persistence.savedSessions.last().lastScoredCells shouldBe emptyList()
   }
 
   @Test
@@ -600,9 +598,12 @@ class YahtzeeViewModelTest {
 
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
     viewModel.uiState.value.game.rollCount shouldBe 0
+    viewModel.uiState.value.game.showDiceBeforeRoll shouldBe true
+    viewModel.uiState.value.game.dice shouldBe listOf(4, 4, 4, 4, 4)
+    viewModel.uiState.value.game.held shouldBe listOf(true, false, true, false, true)
     viewModel.uiState.value.game.players[0].scores.size shouldBe 1
-    viewModel.uiState.value.lastScored.shouldNotBeNull()
-    viewModel.uiState.value.lastScored!!.playerIndex shouldBe 0
+    viewModel.uiState.value.lastScoredCells.size shouldBe 1
+    viewModel.uiState.value.lastScoredCells.single().playerIndex shouldBe 0
     viewModel.uiState.value.scoreEventSequence shouldBe 1
     viewModel.uiState.value.game.canUndo shouldBe false
   }
@@ -731,7 +732,7 @@ class YahtzeeViewModelTest {
     val finished = viewModel.uiState.value
     finished.game.phase shouldBe GamePhase.GAME_OVER
     finished.game.players.all { it.isComplete } shouldBe true
-    finished.lastScored.shouldBeNull()
+    finished.lastScoredCells shouldBe emptyList()
     finished.game.canUndo shouldBe false
 
     // Play Again preserves bots and automatically plays a fresh game to GAME_OVER.
@@ -746,5 +747,133 @@ class YahtzeeViewModelTest {
         PlayerType.Bot(BotIntelligence.EXPERT),
       )
     replayed.game.players.all { it.isComplete } shouldBe true
+  }
+
+  @Test
+  fun lastScoredCellsAccumulateAcrossBotTurnsAndClearOnlyOnHumanRoll() = runTest {
+    val timing = BotTurnTiming()
+    // Bot 1 stops on roll 1 (0) and picks first positive category (0).
+    // Bot 2 stops on roll 1 (0) and picks first positive category (0).
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0, 0, 0)))
+    val game =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = game,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 6 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+
+    // Alice rolls and scores SIXES.
+    viewModel.roll()
+    viewModel.scoreCategory(YahtzeeCategory.SIXES)
+    runCurrent()
+    val aliceCell = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.SIXES)
+    viewModel.uiState.value.lastScoredCells shouldBe listOf(aliceCell)
+
+    // Bot 1 rolls -> Alice's pill stays visible.
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.lastScoredCells shouldBe listOf(aliceCell)
+
+    // Bot 1 scores -> accumulates Alice + Bot 1 pills and preserves Bot 1's dice.
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 2
+    viewModel.uiState.value.game.showDiceBeforeRoll shouldBe true
+    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
+
+    // Bot 2 rolls -> Alice + Bot 1 pills STILL visible.
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 2
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
+
+    // Bot 2 scores -> accumulates Alice + Bot 1 + Bot 2 pills and preserves Bot 2's dice for Alice.
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+    viewModel.uiState.value.game.showDiceBeforeRoll shouldBe true
+    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 6)
+    viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1, 2)
+
+    // Alice rolls -> clears ALL accumulated pills and clears showDiceBeforeRoll.
+    viewModel.roll()
+    runCurrent()
+    viewModel.uiState.value.lastScoredCells shouldBe emptyList()
+    viewModel.uiState.value.game.showDiceBeforeRoll shouldBe false
+  }
+
+  @Test
+  fun allBotGameReplacesEachBotsPreviousPillPerRound() = runTest {
+    val timing = BotTurnTiming()
+    // 3 bot turns: each stops on roll 1 (0) and picks first positive category (0).
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0, 0, 0, 0, 0)))
+    val game =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = game,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 3 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+
+    val singleRollTurnMs = timing.turnStartDelayMs + timing.postSnappedRollDelayMs
+
+    // Round 1, Bot 1 scores -> [Bot 1].
+    advanceTimeBy(singleRollTurnMs)
+    runCurrent()
+    val bot1Round1 = viewModel.uiState.value.lastScoredCells.single()
+    bot1Round1.playerIndex shouldBe 0
+
+    // Round 1, Bot 2 scores -> [Bot 1, Bot 2].
+    advanceTimeBy(singleRollTurnMs)
+    runCurrent()
+    val afterRound1 = viewModel.uiState.value.lastScoredCells
+    afterRound1.map { it.playerIndex } shouldBe listOf(0, 1)
+    val bot2Round1 = afterRound1[1]
+
+    // Round 2, Bot 1 scores -> replaces Bot 1's old pill -> [Bot 2 (R1), Bot 1 (R2)].
+    advanceTimeBy(singleRollTurnMs)
+    runCurrent()
+    val afterBot1Round2 = viewModel.uiState.value.lastScoredCells
+    afterBot1Round2.size shouldBe 2
+    afterBot1Round2[0] shouldBe bot2Round1
+    afterBot1Round2[1].playerIndex shouldBe 0
+    (afterBot1Round2[1].category != bot1Round1.category) shouldBe true
   }
 }

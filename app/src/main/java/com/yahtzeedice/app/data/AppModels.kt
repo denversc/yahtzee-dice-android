@@ -40,7 +40,7 @@ data class PersistedData(
   val state: YahtzeeGameState = YahtzeeGameState(),
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val settings: AppSettings = AppSettings(),
-  val lastScored: LastScoredCell? = null,
+  val lastScoredCells: List<LastScoredCell> = emptyList(),
 )
 
 interface GamePersistence {
@@ -48,7 +48,7 @@ interface GamePersistence {
 
   suspend fun saveSession(
     state: YahtzeeGameState,
-    lastScored: LastScoredCell?,
+    lastScoredCells: List<LastScoredCell>,
     lastPlayers: List<SetupPlayer>,
   )
 

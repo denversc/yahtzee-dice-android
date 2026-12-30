@@ -90,6 +90,7 @@ object YahtzeeRules {
       held = INITIAL_HELD,
       rollCount = 0,
       rollSequence = 0,
+      showDiceBeforeRoll = false,
       lastScoreSnapshot = null,
     )
   }
@@ -121,6 +122,7 @@ object YahtzeeRules {
       held = newHeld,
       rollCount = nextRollCount,
       rollSequence = state.rollSequence + 1,
+      showDiceBeforeRoll = false,
       lastScoreSnapshot = null,
     )
   }
@@ -155,6 +157,7 @@ object YahtzeeRules {
       }
 
     val allDone = updatedPlayers.all { it.isComplete }
+    val preserveBotDice = !allDone && player.isBot
     return state.copy(
       phase = if (allDone) GamePhase.GAME_OVER else GamePhase.PLAYING,
       players = updatedPlayers,
@@ -164,9 +167,10 @@ object YahtzeeRules {
         } else {
           findNextPlayerIndex(updatedPlayers, state.currentPlayerIndex)
         },
-      dice = INITIAL_DICE,
-      held = INITIAL_HELD,
+      dice = if (preserveBotDice) state.dice else INITIAL_DICE,
+      held = if (preserveBotDice) state.held else INITIAL_HELD,
       rollCount = 0,
+      showDiceBeforeRoll = preserveBotDice,
       lastScoreSnapshot = snapshot,
     )
   }
@@ -181,6 +185,7 @@ object YahtzeeRules {
       dice = snapshot.dice,
       held = snapshot.held,
       rollCount = snapshot.rollCount,
+      showDiceBeforeRoll = false,
       lastScoreSnapshot = null,
     )
   }

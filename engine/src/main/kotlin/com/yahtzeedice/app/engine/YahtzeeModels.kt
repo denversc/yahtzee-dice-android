@@ -58,6 +58,7 @@ data class YahtzeeGameState(
   val held: List<Boolean> = YahtzeeRules.INITIAL_HELD,
   val rollCount: Int = 0,
   val rollSequence: Int = 0,
+  val showDiceBeforeRoll: Boolean = false,
   val lastScoreSnapshot: TurnSnapshot? = null,
 ) {
   val currentPlayer: PlayerScorecard?
@@ -68,6 +69,9 @@ data class YahtzeeGameState(
 
   val isCurrentPlayerBot: Boolean
     get() = currentPlayer?.isBot == true
+
+  val hasVisibleDice: Boolean
+    get() = rollCount > 0 || showDiceBeforeRoll
 
   val canRoll: Boolean
     get() = phase == GamePhase.PLAYING && rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN

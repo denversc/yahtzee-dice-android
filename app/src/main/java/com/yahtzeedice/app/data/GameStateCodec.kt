@@ -22,7 +22,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 
 data class GameSession(
   val state: YahtzeeGameState = YahtzeeGameState(),
-  val lastScored: LastScoredCell? = null,
+  val lastScoredCells: List<LastScoredCell> = emptyList(),
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
 )
 
@@ -44,13 +44,19 @@ object GameStateCodec {
 
   fun encodeSession(
     state: YahtzeeGameState,
-    lastScored: LastScoredCell?,
+    lastScoredCells: List<LastScoredCell>,
     lastPlayers: List<SetupPlayer>,
   ): String =
     json.encodeToString(
       GameSessionDto(
         state = state.toDto(),
-        lastScored = lastScored?.let { json.encodeToJsonElement(it.toDto()) },
+        lastScoredCells =
+          if (lastScoredCells.isEmpty()) {
+            null
+          } else {
+            json.encodeToJsonElement(lastScoredCells.map { it.toDto() })
+          },
+        lastScored = lastScoredCells.lastOrNull()?.let { json.encodeToJsonElement(it.toDto()) },
         lastPlayers = lastPlayers.map { it.toDto() },
         lastPlayerNames = lastPlayers.map { it.name },
       ),
@@ -61,11 +67,11 @@ object GameStateCodec {
     val dto =
       runCatching { json.decodeFromString<GameSessionDto>(raw) }.getOrNull() ?: return GameSession()
     val state = decodeState(dto.state)
-    val lastScored = decodeLastScored(dto.lastScored, state)
+    val lastScoredCells = decodeLastScoredCells(dto.lastScoredCells, dto.lastScored, state)
     val lastPlayers = decodeLastPlayers(dto)
     return GameSession(
       state = state,
-      lastScored = lastScored,
+      lastScoredCells = lastScoredCells,
       lastPlayers = lastPlayers,
     )
   }
@@ -123,6 +129,7 @@ object GameStateCodec {
       if (players.isEmpty()) 0 else dto.currentPlayerIndex.coerceIn(0, players.lastIndex)
     val rollCount = dto.rollCount.coerceIn(0, YahtzeeRules.MAX_ROLLS_PER_TURN)
     val rollSequence = dto.rollSequence.coerceAtLeast(0)
+    val showDiceBeforeRoll = phase == GamePhase.PLAYING && rollCount == 0 && dto.showDiceBeforeRoll
     val lastScoreSnapshot =
       if (phase == GamePhase.SETUP || players.any { it.isBot }) {
         null
@@ -137,6 +144,7 @@ object GameStateCodec {
       held = held,
       rollCount = rollCount,
       rollSequence = rollSequence,
+      showDiceBeforeRoll = showDiceBeforeRoll,
       lastScoreSnapshot = lastScoreSnapshot,
     )
   }
@@ -162,15 +170,43 @@ object GameStateCodec {
     )
   }
 
-  private fun decodeLastScored(
+  private fun decodeLastScoredCells(
+    listElement: JsonElement?,
+    singleElement: JsonElement?,
+    state: YahtzeeGameState,
+  ): List<LastScoredCell> {
+    if (state.phase != GamePhase.PLAYING) return emptyList()
+    if (listElement != null && listElement !is JsonNull) {
+      val dtos =
+        runCatching { json.decodeFromJsonElement<List<LastScoredCellDto>>(listElement) }.getOrNull()
+          ?: return emptyList()
+      val valid = mutableListOf<LastScoredCell>()
+      for (dto in dtos) {
+        val cell = validateLastScoredCell(dto, state) ?: continue
+        valid.removeAll { it.playerIndex == cell.playerIndex }
+        valid.add(cell)
+      }
+      return valid
+    }
+    val legacySingle = decodeSingleLastScored(singleElement, state)
+    return if (legacySingle != null) listOf(legacySingle) else emptyList()
+  }
+
+  private fun decodeSingleLastScored(
     element: JsonElement?,
     state: YahtzeeGameState,
   ): LastScoredCell? {
     if (element == null || element is JsonNull) return null
-    if (state.phase != GamePhase.PLAYING) return null
     val dto =
       runCatching { json.decodeFromJsonElement<LastScoredCellDto>(element) }.getOrNull()
         ?: return null
+    return validateLastScoredCell(dto, state)
+  }
+
+  private fun validateLastScoredCell(
+    dto: LastScoredCellDto,
+    state: YahtzeeGameState,
+  ): LastScoredCell? {
     val category = YahtzeeCategory.entries.firstOrNull { it.name == dto.category } ?: return null
     if (dto.playerIndex !in state.players.indices) return null
     if (state.players[dto.playerIndex].scores[category] == null) return null
@@ -217,6 +253,7 @@ object GameStateCodec {
       held = held,
       rollCount = rollCount,
       rollSequence = rollSequence,
+      showDiceBeforeRoll = showDiceBeforeRoll,
       lastScoreSnapshot = lastScoreSnapshot?.let { json.encodeToJsonElement(it.toDto()) },
     )
 
@@ -254,6 +291,7 @@ object GameStateCodec {
 @Serializable
 private data class GameSessionDto(
   @SerialName("state") val state: GameStateDto? = null,
+  @SerialName("last_scored_cells") val lastScoredCells: JsonElement? = null,
   @SerialName("last_scored") val lastScored: JsonElement? = null,
   @SerialName("last_players") val lastPlayers: List<SetupPlayerDto> = emptyList(),
   @SerialName("last_player_names") val lastPlayerNames: List<String> = emptyList(),
@@ -275,6 +313,7 @@ private data class GameStateDto(
   @SerialName("held") val held: List<Boolean> = YahtzeeRules.INITIAL_HELD,
   @SerialName("roll_count") val rollCount: Int = 0,
   @SerialName("roll_sequence") val rollSequence: Int = 0,
+  @SerialName("show_dice_before_roll") val showDiceBeforeRoll: Boolean = false,
   @SerialName("last_score_snapshot") val lastScoreSnapshot: JsonElement? = null,
 )
 

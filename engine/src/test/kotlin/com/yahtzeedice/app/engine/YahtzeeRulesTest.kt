@@ -499,4 +499,82 @@ class YahtzeeRulesTest {
     sixBots.players.all { it.isBot } shouldBe true
     sixBots.isCurrentPlayerBot shouldBe true
   }
+
+  @Test
+  fun botScorePreservesFinalDiceAndHeldConfigurationUntilNextRoll() {
+    var state =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe false
+
+    val faces = listOf(5, 2, 5, 4, 6).iterator()
+    state = YahtzeeRules.roll(state) { faces.next() }
+    state = YahtzeeRules.toggleHold(state, 0)
+    state = YahtzeeRules.toggleHold(state, 2)
+    val finalHeld = listOf(true, false, true, false, false)
+
+    // Bot 1 scores -> preserves exact dice & held while advancing to Alice at rollCount = 0.
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.FIVES)
+    state.currentPlayerIndex shouldBe 1
+    state.rollCount shouldBe 0
+    state.dice shouldBe listOf(5, 2, 5, 4, 6)
+    state.held shouldBe finalHeld
+    state.showDiceBeforeRoll shouldBe true
+    state.hasVisibleDice shouldBe true
+    state.canRoll shouldBe true
+    state.canHold shouldBe false
+    state.canScore shouldBe false
+    state.eligibleScores shouldBe emptyMap()
+
+    // Alice rolls -> clears showDiceBeforeRoll, resets held, and rolls all 5 dice fresh.
+    val aliceFaces = listOf(1, 2, 3, 4, 5).iterator()
+    state = YahtzeeRules.roll(state) { aliceFaces.next() }
+    state.rollCount shouldBe 1
+    state.dice shouldBe listOf(1, 2, 3, 4, 5)
+    state.held shouldBe YahtzeeRules.INITIAL_HELD
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe true
+
+    // Human scores -> clears dice back to INITIAL_DICE and hides dice until next roll.
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.LARGE_STRAIGHT)
+    state.currentPlayerIndex shouldBe 0
+    state.rollCount shouldBe 0
+    state.dice shouldBe YahtzeeRules.INITIAL_DICE
+    state.held shouldBe YahtzeeRules.INITIAL_HELD
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe false
+  }
+
+  @Test
+  fun finalBotScoreOnGameOverClearsShowDiceBeforeRoll() {
+    val almostComplete =
+      YahtzeeCategory.entries.filter { it != YahtzeeCategory.CHANCE }.associateWith { 10 }
+    var state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = almostComplete,
+              type = PlayerType.Bot(BotIntelligence.MONKEY),
+            ),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(6, 6, 5, 4, 3),
+        held = listOf(true, true, false, false, false),
+        rollCount = 2,
+      )
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.CHANCE)
+    state.phase shouldBe GamePhase.GAME_OVER
+    state.showDiceBeforeRoll shouldBe false
+    state.hasVisibleDice shouldBe false
+    state.dice shouldBe YahtzeeRules.INITIAL_DICE
+    state.held shouldBe YahtzeeRules.INITIAL_HELD
+  }
 }

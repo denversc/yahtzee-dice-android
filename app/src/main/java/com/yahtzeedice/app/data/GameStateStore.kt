@@ -40,16 +40,16 @@ class GameStateStore(
       state = session.state,
       lastPlayers = session.lastPlayers,
       settings = settings,
-      lastScored = session.lastScored,
+      lastScoredCells = session.lastScoredCells,
     )
   }
 
   override suspend fun saveSession(
     state: YahtzeeGameState,
-    lastScored: LastScoredCell?,
+    lastScoredCells: List<LastScoredCell>,
     lastPlayers: List<SetupPlayer>,
   ) {
-    val encoded = GameStateCodec.encodeSession(state, lastScored, lastPlayers)
+    val encoded = GameStateCodec.encodeSession(state, lastScoredCells, lastPlayers)
     dataStore.edit { prefs -> prefs[GAME_SESSION_KEY] = encoded }
   }
 

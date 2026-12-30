@@ -11,10 +11,12 @@ import kotlin.random.Random
  *
  * Behavior:
  * - Stops after 1, 2, or 3 rolls with equal 1/3 probability using stateless conditional stop odds
- *   (1/3 after roll 1, 1/2 after roll 2, and always after roll 3).
- * - When continuing to roll, independently flips a fair coin for each die up to [MAX_HOLD_ATTEMPTS]
- *   times until at least one die is unheld; if all attempts yield all dice held, falls back to
- *   scoring.
+ *   (1/3 after roll 1, 1/2 after roll 2, and always after roll 3) — except if every open category
+ *   currently scores zero while rolls remain (`rollCount < 3`), in which case it must roll again
+ *   instead of prematurely accepting zero.
+ * - When continuing to roll (including forced zero-avoidance re-rolls), independently flips a fair
+ *   coin for each die up to [MAX_HOLD_ATTEMPTS] times until at least one die is unheld; if all
+ *   attempts yield all dice held, falls back to scoring.
  * - When scoring, picks uniformly at random among open categories with a positive score, falling
  *   back to a uniform pick across all open categories only when every open category scores zero.
  */
@@ -40,7 +42,9 @@ object MonkeyBotStrategy : BotStrategy {
       "Active player '${player.name}' has no open categories to score"
     }
 
-    if (shouldStopRolling(state.rollCount, random)) {
+    val hasPositiveScore = eligibleScores.values.any { it > 0 }
+    val mustScoreNow = state.rollCount >= YahtzeeRules.MAX_ROLLS_PER_TURN
+    if (mustScoreNow || (hasPositiveScore && shouldStopRolling(state.rollCount, random))) {
       return BotDecision.Score(chooseCategory(eligibleScores, random))
     }
 

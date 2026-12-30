@@ -124,7 +124,7 @@ internal fun ScorecardSection(
   game: YahtzeeGameState,
   eligibleScores: Map<YahtzeeCategory, Int>,
   scoringEnabled: Boolean,
-  lastScored: LastScoredCell?,
+  lastScoredCells: List<LastScoredCell>,
   scorePopScaleProvider: () -> Float,
   celebratingPlayerIndex: Int,
   bonusPopScaleProvider: () -> Float,
@@ -198,7 +198,7 @@ internal fun ScorecardSection(
             players = game.players,
             activePlayerIndex = activePlayerIndex,
             highlightedPlayerIndices = highlightedPlayers,
-            lastScored = lastScored,
+            lastScoredCells = lastScoredCells,
             scorePopScaleProvider = scorePopScaleProvider,
             eligibleScores = eligibleScores,
             scoringEnabled = scoringEnabled,
@@ -218,7 +218,7 @@ internal fun ScorecardSection(
             players = game.players,
             activePlayerIndex = activePlayerIndex,
             highlightedPlayerIndices = highlightedPlayers,
-            lastScored = lastScored,
+            lastScoredCells = lastScoredCells,
             scorePopScaleProvider = scorePopScaleProvider,
             eligibleScores = eligibleScores,
             scoringEnabled = scoringEnabled,
@@ -275,7 +275,7 @@ internal fun ScorecardSection(
             players = game.players,
             activePlayerIndex = activePlayerIndex,
             highlightedPlayerIndices = highlightedPlayers,
-            lastScored = lastScored,
+            lastScoredCells = lastScoredCells,
             scorePopScaleProvider = scorePopScaleProvider,
             eligibleScores = eligibleScores,
             scoringEnabled = scoringEnabled,
@@ -303,7 +303,7 @@ internal fun ScorecardSection(
             players = game.players,
             activePlayerIndex = activePlayerIndex,
             highlightedPlayerIndices = highlightedPlayers,
-            lastScored = lastScored,
+            lastScoredCells = lastScoredCells,
             scorePopScaleProvider = scorePopScaleProvider,
             eligibleScores = eligibleScores,
             scoringEnabled = scoringEnabled,
@@ -458,7 +458,7 @@ private fun UpperScorecardCard(
   players: List<PlayerScorecard>,
   activePlayerIndex: Int,
   highlightedPlayerIndices: Set<Int>,
-  lastScored: LastScoredCell?,
+  lastScoredCells: List<LastScoredCell>,
   scorePopScaleProvider: () -> Float,
   eligibleScores: Map<YahtzeeCategory, Int>,
   scoringEnabled: Boolean,
@@ -505,7 +505,7 @@ private fun UpperScorecardCard(
           players = players,
           activePlayerIndex = activePlayerIndex,
           highlightedPlayerIndices = highlightedPlayerIndices,
-          lastScored = lastScored,
+          lastScoredCells = lastScoredCells,
           scorePopScaleProvider = scorePopScaleProvider,
           eligibleScore = eligibleScores[category],
           scoringEnabled = scoringEnabled,
@@ -605,7 +605,7 @@ private fun LowerScorecardCard(
   players: List<PlayerScorecard>,
   activePlayerIndex: Int,
   highlightedPlayerIndices: Set<Int>,
-  lastScored: LastScoredCell?,
+  lastScoredCells: List<LastScoredCell>,
   scorePopScaleProvider: () -> Float,
   eligibleScores: Map<YahtzeeCategory, Int>,
   scoringEnabled: Boolean,
@@ -636,7 +636,7 @@ private fun LowerScorecardCard(
           players = players,
           activePlayerIndex = activePlayerIndex,
           highlightedPlayerIndices = highlightedPlayerIndices,
-          lastScored = lastScored,
+          lastScoredCells = lastScoredCells,
           scorePopScaleProvider = scorePopScaleProvider,
           eligibleScore = eligibleScores[category],
           scoringEnabled = scoringEnabled,
@@ -733,7 +733,7 @@ private fun ScorecardCategoryRow(
   players: List<PlayerScorecard>,
   activePlayerIndex: Int,
   highlightedPlayerIndices: Set<Int>,
-  lastScored: LastScoredCell?,
+  lastScoredCells: List<LastScoredCell>,
   scorePopScaleProvider: () -> Float,
   eligibleScore: Int?,
   scoringEnabled: Boolean,
@@ -749,7 +749,8 @@ private fun ScorecardCategoryRow(
       activePlayerIndex in players.indices &&
       players[activePlayerIndex].scores[category] == null &&
       eligibleScore != null
-  val isLastScoredRow = lastScored != null && lastScored.category == category
+  val isLastScoredRow = lastScoredCells.size == 1 && lastScoredCells[0].category == category
+  val mostRecentScored = lastScoredCells.lastOrNull()
   val iconColWidth = metrics.iconColWidthDp.dp
   val iconSize = metrics.iconSizeDp.dp
   val valueFontSize = metrics.cellFontSizeSp.sp
@@ -782,10 +783,13 @@ private fun ScorecardCategoryRow(
       val recorded = card.scores[category]
       val preview = if (isActive && recorded == null) eligibleScore else null
       val isLastScored =
-        lastScored != null &&
-          lastScored.playerIndex == index &&
-          lastScored.category == category &&
-          recorded != null
+        recorded != null &&
+          lastScoredCells.any { it.playerIndex == index && it.category == category }
+      val isMostRecentScored =
+        recorded != null &&
+          mostRecentScored != null &&
+          mostRecentScored.playerIndex == index &&
+          mostRecentScored.category == category
       val cellModifier =
         Modifier.weight(1f).fillMaxHeight().let { base ->
           if (onColumnPositioned != null) {
@@ -801,6 +805,7 @@ private fun ScorecardCategoryRow(
         recorded = recorded,
         preview = preview,
         isLastScored = isLastScored,
+        isMostRecentScored = isMostRecentScored,
         scorePopScaleProvider = scorePopScaleProvider,
         isHighlightedColumn = isHighlighted,
         activeColumnTint = colors.activeColumnTint,
@@ -818,6 +823,7 @@ private fun ScoreCell(
   recorded: Int?,
   preview: Int?,
   isLastScored: Boolean,
+  isMostRecentScored: Boolean,
   scorePopScaleProvider: () -> Float,
   isHighlightedColumn: Boolean,
   activeColumnTint: Color,
@@ -847,7 +853,7 @@ private fun ScoreCell(
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
           modifier =
             Modifier.width(pillWidth).height(pillHeight).graphicsLayer {
-              val scale = if (isLastScored) scorePopScaleProvider() else 1f
+              val scale = if (isMostRecentScored) scorePopScaleProvider() else 1f
               scaleX = scale
               scaleY = scale
             },

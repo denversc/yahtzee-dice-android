@@ -242,6 +242,75 @@ class MonkeyBotStrategyTest {
   }
 
   @Test
+  fun mustRerollInsteadOfScoringZeroWhenRollsRemain() {
+    // Dice [1, 2, 3, 5, 6] scores 0 on all remaining open categories.
+    val zeroOnlyOpen =
+      setOf(
+        YahtzeeCategory.THREE_OF_A_KIND,
+        YahtzeeCategory.FOUR_OF_A_KIND,
+        YahtzeeCategory.FULL_HOUSE,
+        YahtzeeCategory.SMALL_STRAIGHT,
+        YahtzeeCategory.LARGE_STRAIGHT,
+        YahtzeeCategory.YAHTZEE,
+      )
+    val alreadyScored = (YahtzeeCategory.entries.toSet() - zeroOnlyOpen).associateWith { 5 }
+    val baseState =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = alreadyScored,
+              type = PlayerType.Bot(BotIntelligence.MONKEY),
+            ),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(1, 2, 3, 5, 6),
+        rollCount = 1,
+      )
+
+    // Across 500 draws at rollCount = 1 and rollCount = 2, Monkey never accepts 0 while rolls
+    // remain, and uses the normal random hold sampling (covering 0..4 held dice).
+    val random = Random(555)
+    for (rollCount in 1 until YahtzeeRules.MAX_ROLLS_PER_TURN) {
+      val state = baseState.copy(rollCount = rollCount)
+      val observedHoldCounts = mutableSetOf<Int>()
+      repeat(500) {
+        val decision = MonkeyBotStrategy.decide(state, random)
+        val holdAndRoll = decision.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+        observedHoldCounts += holdAndRoll.targetHeld.count { it }
+      }
+      observedHoldCounts shouldContainAll listOf(0, 1, 2, 3, 4)
+    }
+
+    // Scripted Random that never permits nextInt() confirms shouldStopRolling isn't consulted when
+    // only 0s are open and rolls remain; it goes straight to the 50/50 hold draw.
+    val scriptedHold =
+      ScriptedRandom(
+        intSequence = emptyList<Int>().iterator(),
+        booleanSequence = listOf(true, false, false, true, false).iterator(),
+      )
+    MonkeyBotStrategy.decide(baseState.copy(rollCount = 2), scriptedHold) shouldBe
+      BotDecision.HoldAndRoll(listOf(true, false, false, true, false))
+    scriptedHold.intCalls shouldBe 0
+    scriptedHold.booleanCalls shouldBe YahtzeeRules.DICE_COUNT
+
+    // If all MAX_HOLD_ATTEMPTS yield all 5 held, safely falls back to scoring a 0 category.
+    val allTenHeld = List(MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT) { true }
+    val scriptedFallback =
+      ScriptedRandom(
+        intSequence = listOf(0).iterator(),
+        booleanSequence = allTenHeld.iterator(),
+      )
+    val fallbackDecision = MonkeyBotStrategy.decide(baseState.copy(rollCount = 1), scriptedFallback)
+    val fallbackScore = fallbackDecision.shouldBeInstanceOf<BotDecision.Score>()
+    zeroOnlyOpen shouldContain fallbackScore.category
+    scriptedFallback.booleanCalls shouldBe
+      MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT
+  }
+
+  @Test
   fun holdSamplingNeverHoldsAllFiveAndCoversZeroThroughFourHeldAndUnholdingOnRoll2() {
     val roll1State =
       YahtzeeGameState(

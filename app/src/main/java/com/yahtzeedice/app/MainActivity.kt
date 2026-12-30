@@ -146,7 +146,7 @@ private fun YahtzeeApp(
                 GameScreen(
                   game = uiState.game,
                   settings = uiState.settings,
-                  lastScored = uiState.lastScored,
+                  lastScoredCells = uiState.lastScoredCells,
                   scoreEventSequence = uiState.scoreEventSequence,
                   onRoll = viewModel::roll,
                   onToggleHold = viewModel::toggleHold,

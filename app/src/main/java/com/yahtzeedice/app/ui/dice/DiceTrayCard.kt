@@ -215,7 +215,7 @@ internal fun DiceTrayCard(
   val heldProgress: List<State<Float>> =
     List(YahtzeeRules.DICE_COUNT) { idx ->
       animateFloatAsState(
-        targetValue = if (game.rollCount > 0 && game.held.getOrElse(idx) { false }) 1f else 0f,
+        targetValue = if (game.hasVisibleDice && game.held.getOrElse(idx) { false }) 1f else 0f,
         animationSpec = spring(),
         label = "held_progress_$idx",
       )
@@ -276,7 +276,7 @@ internal fun DiceTrayCard(
     // Layer 1: Recessed DynamicSurface tray + dashed slot outlines + Primary held rings.
     DiceTrayBackgroundCanvas(
       isDark = isDark,
-      isRolled = game.rollCount > 0,
+      isRolled = game.hasVisibleDice,
       heldProgress = heldProgress,
       slotCentersInRoot = slotCentersInRoot,
       slotSizePxProvider = { slotSizePx },
@@ -285,7 +285,7 @@ internal fun DiceTrayCard(
     )
 
     // Layer 2: Single tray-wide AGSL ray-marched rounded 3D dice shader (PerDie centered camera).
-    if (game.rollCount > 0) {
+    if (game.hasVisibleDice) {
       DiceTrayShaderCanvas(
         isDark = isDark,
         onSurfaceColor = onSurfaceColor,
@@ -569,7 +569,7 @@ private fun DiceTraySlotsOverlay(
       horizontalArrangement = Arrangement.spacedBy(DiceTrayLayoutDefaults.DiceSpacing),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      val isRolled = game.rollCount > 0
+      val hasVisibleDice = game.hasVisibleDice
       val canHumanHold = game.canHold && !game.isCurrentPlayerBot
       game.dice.forEachIndexed { index, value ->
         val isHeld = game.held[index]
@@ -578,7 +578,7 @@ private fun DiceTraySlotsOverlay(
             index = index,
             face = value,
             isHeld = isHeld,
-            isRolled = isRolled,
+            isRolled = hasVisibleDice,
           )
 
         // Use pointerInput instead of clickable so holding/unholding skips system click sounds.
@@ -616,7 +616,7 @@ private fun DiceTraySlotsOverlay(
                 )
               },
         ) {
-          if (isRolled && isHeld) {
+          if (hasVisibleDice && isHeld) {
             HeldBadge(modifier = Modifier.align(Alignment.BottomCenter).offset(y = 10.dp))
           }
         }

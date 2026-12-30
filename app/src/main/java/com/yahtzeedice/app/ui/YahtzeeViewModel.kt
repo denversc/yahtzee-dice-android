@@ -48,7 +48,7 @@ data class YahtzeeUiState(
   val setupPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val canCancelSetup: Boolean = false,
   val settings: AppSettings = AppSettings(),
-  val lastScored: LastScoredCell? = null,
+  val lastScoredCells: List<LastScoredCell> = emptyList(),
   val scoreEventSequence: Int = 0,
 )
 
@@ -60,7 +60,7 @@ class YahtzeeViewModel(
 ) : ViewModel() {
   private data class SessionRecord(
     val state: YahtzeeGameState,
-    val lastScored: LastScoredCell?,
+    val lastScoredCells: List<LastScoredCell>,
     val lastPlayers: List<SetupPlayer>,
   )
 
@@ -91,7 +91,7 @@ class YahtzeeViewModel(
         lastPersistedSession =
           SessionRecord(
             state = persisted.state,
-            lastScored = persisted.lastScored,
+            lastScoredCells = persisted.lastScoredCells,
             lastPlayers = initialPlayers,
           )
         synchronized(stateLock) {
@@ -103,7 +103,7 @@ class YahtzeeViewModel(
               setupPlayers = initialPlayers,
               canCancelSetup = false,
               settings = persisted.settings,
-              lastScored = persisted.lastScored,
+              lastScoredCells = persisted.lastScoredCells,
               scoreEventSequence = 0,
             )
           syncBotRunnerLocked()
@@ -208,12 +208,12 @@ class YahtzeeViewModel(
           game = newGame,
           setupPlayers = sanitizedPlayers,
           canCancelSetup = false,
-          lastScored = null,
+          lastScoredCells = emptyList(),
         )
       latestSession =
         SessionRecord(
           state = newGame,
-          lastScored = null,
+          lastScoredCells = emptyList(),
           lastPlayers = sanitizedPlayers,
         )
       syncBotRunnerLocked()
@@ -265,12 +265,12 @@ class YahtzeeViewModel(
             game = newGame,
             setupPlayers = players,
             canCancelSetup = false,
-            lastScored = null,
+            lastScoredCells = emptyList(),
           )
         latestSession =
           SessionRecord(
             state = newGame,
-            lastScored = null,
+            lastScoredCells = emptyList(),
             lastPlayers = players,
           )
         syncBotRunnerLocked()
@@ -294,13 +294,15 @@ class YahtzeeViewModel(
   }
 
   fun undoLastScore() {
-    updateGame(nextLastScored = { _, _ -> null }) { YahtzeeRules.undoLastScore(it) }
+    updateGame(nextLastScoredCells = { _, _, _ -> emptyList() }) { YahtzeeRules.undoLastScore(it) }
   }
 
   private fun performRoll(allowBot: Boolean): YahtzeeGameState? =
     updateGame(
       allowBot = allowBot,
-      nextLastScored = { _, _ -> null },
+      nextLastScoredCells = { prev, _, currentCells ->
+        if (prev.isCurrentPlayerBot) currentCells else emptyList()
+      },
     ) {
       YahtzeeRules.roll(it, nextDie = nextDie)
     }
@@ -315,11 +317,12 @@ class YahtzeeViewModel(
     updateGame(
       allowBot = allowBot,
       incrementScoreEvent = true,
-      nextLastScored = { prev, next ->
+      nextLastScoredCells = { prev, next, currentCells ->
         if (next.phase == GamePhase.GAME_OVER) {
-          null
+          emptyList()
         } else {
-          LastScoredCell(playerIndex = prev.currentPlayerIndex, category = category)
+          val newCell = LastScoredCell(playerIndex = prev.currentPlayerIndex, category = category)
+          currentCells.filterNot { it.playerIndex == prev.currentPlayerIndex } + newCell
         }
       },
     ) {
@@ -329,7 +332,9 @@ class YahtzeeViewModel(
   private fun updateGame(
     allowBot: Boolean = false,
     incrementScoreEvent: Boolean = false,
-    nextLastScored: ((YahtzeeGameState, YahtzeeGameState) -> LastScoredCell?)? = null,
+    nextLastScoredCells:
+      ((YahtzeeGameState, YahtzeeGameState, List<LastScoredCell>) -> List<LastScoredCell>)? =
+      null,
     transform: (YahtzeeGameState) -> YahtzeeGameState,
   ): YahtzeeGameState? {
     val updatedState =
@@ -342,11 +347,11 @@ class YahtzeeViewModel(
         if (next == current.game) {
           null
         } else {
-          val nextLast =
-            if (nextLastScored != null) {
-              nextLastScored(current.game, next)
+          val nextCells =
+            if (nextLastScoredCells != null) {
+              nextLastScoredCells(current.game, next, current.lastScoredCells)
             } else {
-              current.lastScored
+              current.lastScoredCells
             }
           val nextScoreEventSeq =
             if (incrementScoreEvent && next.phase != GamePhase.GAME_OVER) {
@@ -361,13 +366,13 @@ class YahtzeeViewModel(
           _uiState.value =
             current.copy(
               game = next,
-              lastScored = nextLast,
+              lastScoredCells = nextCells,
               scoreEventSequence = nextScoreEventSeq,
             )
           latestSession =
             SessionRecord(
               state = next,
-              lastScored = nextLast,
+              lastScoredCells = nextCells,
               lastPlayers = players,
             )
           syncBotRunnerLocked()
@@ -490,7 +495,7 @@ class YahtzeeViewModel(
       persistenceMutex.withLock {
         val snapshot = synchronized(stateLock) { latestSession } ?: return@withLock
         if (snapshot == lastPersistedSession) return@withLock
-        persistence.saveSession(snapshot.state, snapshot.lastScored, snapshot.lastPlayers)
+        persistence.saveSession(snapshot.state, snapshot.lastScoredCells, snapshot.lastPlayers)
         lastPersistedSession = snapshot
       }
     }

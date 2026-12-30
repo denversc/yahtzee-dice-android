@@ -59,7 +59,7 @@ class GameStateStoreTest {
         rollCount = 0,
         rollSequence = 3,
       )
-    val lastScored = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
+    val lastScoredCells = listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE))
     val lastPlayers =
       listOf(
         SetupPlayer("Alice", PlayerType.Human),
@@ -67,14 +67,14 @@ class GameStateStoreTest {
       )
 
     store.saveSettings(settings)
-    store.saveSession(gameState, lastScored, lastPlayers)
+    store.saveSession(gameState, lastScoredCells, lastPlayers)
 
     store.load() shouldBe
       PersistedData(
         state = gameState,
         lastPlayers = lastPlayers,
         settings = settings,
-        lastScored = lastScored,
+        lastScoredCells = lastScoredCells,
       )
   }
 
