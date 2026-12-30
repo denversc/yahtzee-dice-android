@@ -56,16 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.input.pointer.PointerInputEventHandler
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
@@ -92,6 +86,7 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 /**
  * Click/long-click modifier backed by [detectTapGestures] and Material ripple without invoking
@@ -544,53 +539,6 @@ internal fun RollButton(
 }
 
 private const val BORDER_TRACE_ORBIT_DURATION_MS = 10_000
-private const val BORDER_TRACE_COMET_FRACTION = 0.25f
-private const val BORDER_TRACE_SLICE_COUNT = 20
-private const val BORDER_TRACE_PEAK_POSITION = 0.85f
-private const val BORDER_TRACE_PEAK_ALPHA = 0.90f
-private const val BORDER_TRACE_HALO_ALPHA = 0.22f
-
-/** Smooth tapered intensity envelope in `[0, 1]` along the comet from tail (`0`) to nose (`1`). */
-internal fun borderTraceEnvelope(u: Float): Float {
-  val clamped = u.coerceIn(0f, 1f)
-  return if (clamped <= BORDER_TRACE_PEAK_POSITION) {
-    val t = clamped / BORDER_TRACE_PEAK_POSITION
-    t * t
-  } else {
-    val t = (clamped - BORDER_TRACE_PEAK_POSITION) / (1f - BORDER_TRACE_PEAK_POSITION)
-    1f - t * t
-  }
-}
-
-private fun DrawScope.drawWrappedPathSegment(
-  pathMeasure: PathMeasure,
-  segmentPath: Path,
-  totalLength: Float,
-  rawStart: Float,
-  segmentLength: Float,
-  color: Color,
-  stroke: Stroke,
-) {
-  if (totalLength <= 0f || segmentLength <= 0f) return
-  val start = ((rawStart % totalLength) + totalLength) % totalLength
-  val end = start + segmentLength
-  if (end <= totalLength) {
-    segmentPath.reset()
-    pathMeasure.getSegment(start, end, segmentPath, startWithMoveTo = true)
-    drawPath(path = segmentPath, color = color, style = stroke)
-  } else {
-    segmentPath.reset()
-    pathMeasure.getSegment(start, totalLength, segmentPath, startWithMoveTo = true)
-    drawPath(path = segmentPath, color = color, style = stroke)
-
-    val wrappedEnd = (end - totalLength).coerceAtMost(totalLength)
-    if (wrappedEnd > 0f) {
-      segmentPath.reset()
-      pathMeasure.getSegment(0f, wrappedEnd, segmentPath, startWithMoveTo = true)
-      drawPath(path = segmentPath, color = color, style = stroke)
-    }
-  }
-}
 
 @Composable
 internal fun BotStatusCard(
@@ -600,6 +548,7 @@ internal fun BotStatusCard(
 ) {
   val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
   val primaryColor = MaterialTheme.colorScheme.primary
+  val isDark = LocalIsDarkTheme.current
   val traceProgressState =
     if (borderTraceEnabled) {
       val infiniteTransition = rememberInfiniteTransition(label = "bot_border_trace")
@@ -620,73 +569,27 @@ internal fun BotStatusCard(
 
   val borderTraceModifier =
     if (traceProgressState != null) {
-      Modifier.drawWithCache {
-        val maxStrokePx = 1.75.dp.toPx()
-        val minStrokePx = 1.05.dp.toPx()
-        val haloStrokePx = 3.5.dp.toPx()
-        val inset = maxStrokePx / 2f
-        val cornerPx =
-          (DiceTrayLayoutDefaults.RollButtonCornerRadius.toPx() - inset).coerceAtLeast(0f)
-        val perimeterPath =
-          Path().apply {
-            addRoundRect(
-              RoundRect(
-                left = inset,
-                top = inset,
-                right = (size.width - inset).coerceAtLeast(inset),
-                bottom = (size.height - inset).coerceAtLeast(inset),
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-              ),
-            )
-          }
-        val pathMeasure = PathMeasure().apply { setPath(perimeterPath, forceClosed = true) }
-        val totalLength = pathMeasure.length
-        val segmentPath = Path()
-        val haloStroke = Stroke(width = haloStrokePx, cap = StrokeCap.Round)
-        val coreStrokes =
-          List(BORDER_TRACE_SLICE_COUNT) { idx ->
-            val u = (idx + 0.5f) / BORDER_TRACE_SLICE_COUNT
-            val env = borderTraceEnvelope(u)
-            Stroke(
-              width = minStrokePx + (maxStrokePx - minStrokePx) * env,
-              cap = StrokeCap.Round,
-            )
-          }
-
-        onDrawWithContent {
-          drawContent()
-          if (totalLength > 0f) {
-            val cometLength = totalLength * BORDER_TRACE_COMET_FRACTION
-            val sliceLength = cometLength / BORDER_TRACE_SLICE_COUNT
-            val headDistance = traceProgressState.value * totalLength
-            val tailDistance = headDistance - cometLength
-            for (i in 0 until BORDER_TRACE_SLICE_COUNT) {
-              val u = (i + 0.5f) / BORDER_TRACE_SLICE_COUNT
-              val env = borderTraceEnvelope(u)
-              if (env <= 0.005f) continue
-              val segStart = tailDistance + i * sliceLength
-              // Overlap slightly (+0.75px) so consecutive round-capped slices blend seamlessly.
-              val drawLen = sliceLength + 0.75f
-              drawWrappedPathSegment(
-                pathMeasure = pathMeasure,
-                segmentPath = segmentPath,
-                totalLength = totalLength,
-                rawStart = segStart,
-                segmentLength = drawLen,
-                color = primaryColor.copy(alpha = env * BORDER_TRACE_HALO_ALPHA),
-                stroke = haloStroke,
-              )
-              drawWrappedPathSegment(
-                pathMeasure = pathMeasure,
-                segmentPath = segmentPath,
-                totalLength = totalLength,
-                rawStart = segStart,
-                segmentLength = drawLen,
-                color = primaryColor.copy(alpha = env * BORDER_TRACE_PEAK_ALPHA),
-                stroke = coreStrokes[i],
-              )
-            }
-          }
+      val shaderController = remember { BotBorderTraceShaderController() }
+      val shaderBrush = remember(shaderController) { ShaderBrush(shaderController.shader) }
+      Modifier.drawWithContent {
+        drawContent()
+        if (size.width > 0f && size.height > 0f) {
+          val bleedPx = 5.dp.toPx()
+          shaderController.update(
+            widthPx = size.width,
+            heightPx = size.height,
+            cornerRadiusPx = DiceTrayLayoutDefaults.RollButtonCornerRadius.toPx(),
+            insetPx = 0.5.dp.toPx(),
+            density = density,
+            progress = traceProgressState.value,
+            isDark = isDark,
+            color = primaryColor,
+          )
+          drawRect(
+            brush = shaderBrush,
+            topLeft = Offset(-bleedPx, -bleedPx),
+            size = Size(size.width + bleedPx * 2f, size.height + bleedPx * 2f),
+          )
         }
       }
     } else {

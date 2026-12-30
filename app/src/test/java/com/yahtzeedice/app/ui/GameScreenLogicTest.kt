@@ -436,13 +436,16 @@ class GameScreenLogicTest {
   }
 
   @Test
-  fun borderTraceEnvelopeTapersSmoothlyFromTailToPeakToNose() {
-    borderTraceEnvelope(0f) shouldBe 0f
-    borderTraceEnvelope(1f) shouldBe 0f
-    borderTraceEnvelope(0.85f) shouldBe 1f
-    (borderTraceEnvelope(0.25f) < borderTraceEnvelope(0.5f)).shouldBeTrue()
-    (borderTraceEnvelope(0.5f) < borderTraceEnvelope(0.85f)).shouldBeTrue()
-    (borderTraceEnvelope(0.95f) in 0.01f..0.99f).shouldBeTrue()
+  fun borderTraceRibbonEnvelopeFadesSmoothlyAcrossHeadAndTail() {
+    borderTraceRibbonEnvelope(0f) shouldBe 1f
+    borderTraceRibbonEnvelope(BORDER_TRACE_HEAD_SPAN) shouldBe 0f
+    borderTraceRibbonEnvelope(-BORDER_TRACE_TAIL_SPAN) shouldBe 0f
+    borderTraceRibbonEnvelope(0.4f) shouldBe 0f
+    borderTraceRibbonEnvelope(-0.4f) shouldBe 0f
+    (borderTraceRibbonEnvelope(-0.14f) > borderTraceRibbonEnvelope(-0.24f)).shouldBeTrue()
+    (borderTraceRibbonEnvelope(0.05f) > borderTraceRibbonEnvelope(0.11f)).shouldBeTrue()
+    // Tail fades more gently than the leading edge at equal absolute distance from peak.
+    (borderTraceRibbonEnvelope(-0.10f) > borderTraceRibbonEnvelope(0.10f)).shouldBeTrue()
   }
 
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {
