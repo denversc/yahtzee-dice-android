@@ -435,6 +435,16 @@ class GameScreenLogicTest {
     shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
   }
 
+  @Test
+  fun borderTraceEnvelopeTapersSmoothlyFromTailToPeakToNose() {
+    borderTraceEnvelope(0f) shouldBe 0f
+    borderTraceEnvelope(1f) shouldBe 0f
+    borderTraceEnvelope(0.85f) shouldBe 1f
+    (borderTraceEnvelope(0.25f) < borderTraceEnvelope(0.5f)).shouldBeTrue()
+    (borderTraceEnvelope(0.5f) < borderTraceEnvelope(0.85f)).shouldBeTrue()
+    (borderTraceEnvelope(0.95f) in 0.01f..0.99f).shouldBeTrue()
+  }
+
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {
     var idx = 0
     return YahtzeeRules.roll(state) { faces[idx++] }

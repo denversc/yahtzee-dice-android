@@ -299,6 +299,7 @@ fun GameScreen(
                 game = game,
                 botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
               ),
+            borderTraceEnabled = settings.botTurnAnimationEnabled,
             modifier = bottomSlotModifier,
           )
         } else {
