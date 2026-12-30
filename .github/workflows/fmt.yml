@@ -9,6 +9,7 @@ on:
         type: string
   pull_request:
     paths:
+      - ".editorconfig"
       - ".github/workflows/fmt.yml"
       - "bunfig.toml"
       - "**/*.css"

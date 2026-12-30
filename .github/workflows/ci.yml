@@ -17,6 +17,8 @@ on:
       - ".github/workflows/ci.yml"
       - "app/**"
       - "build.gradle.kts"
+      - "dice-physics/**"
+      - "engine/**"
       - "gradle.properties"
       - "gradle/**"
       - "gradlew"
@@ -30,7 +32,9 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' ||
+    github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
