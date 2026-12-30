@@ -7,12 +7,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,25 +15,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.ui.GameScreen
-import com.yahtzeedice.app.ui.ScoringHelpScreen
-import com.yahtzeedice.app.ui.SettingsScreen
 import com.yahtzeedice.app.ui.SetupScreen
 import com.yahtzeedice.app.ui.YahtzeeViewModel
+import com.yahtzeedice.app.ui.applyHideStatusBar
+import com.yahtzeedice.app.ui.help.ScoringHelpScreen
+import com.yahtzeedice.app.ui.horizontalParallaxTransition
+import com.yahtzeedice.app.ui.settings.SettingsScreen
 import com.yahtzeedice.app.ui.theme.YahtzeeTheme
 import com.yahtzeedice.app.ui.theme.isDarkTheme
-
-private const val SETTINGS_TRANSITION_MS = 280
 
 class MainActivity : ComponentActivity() {
   private var keepFullScreen: Boolean = false
@@ -51,7 +43,7 @@ class MainActivity : ComponentActivity() {
       YahtzeeApp(
         onFullScreenChanged = { enabled ->
           keepFullScreen = enabled
-          applyFullScreen(enabled)
+          window.applyHideStatusBar(enabled)
         },
         onDarkThemeChanged = { darkTheme ->
           val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }
@@ -64,20 +56,7 @@ class MainActivity : ComponentActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) {
-      applyFullScreen(enabled = keepFullScreen)
-    }
-  }
-
-  private fun applyFullScreen(enabled: Boolean) {
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    if (enabled) {
-      controller.systemBarsBehavior =
-        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      controller.hide(WindowInsetsCompat.Type.statusBars())
-      controller.show(WindowInsetsCompat.Type.navigationBars())
-    } else {
-      controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-      controller.show(WindowInsetsCompat.Type.systemBars())
+      window.applyHideStatusBar(enabled = keepFullScreen)
     }
   }
 }
@@ -92,14 +71,15 @@ private enum class AppOverlay {
 private fun YahtzeeApp(
   onFullScreenChanged: (Boolean) -> Unit,
   onDarkThemeChanged: (Boolean) -> Unit,
-  viewModel: YahtzeeViewModel = viewModel(),
+  viewModel: YahtzeeViewModel =
+    viewModel(factory = YahtzeeViewModel.factory(LocalContext.current.applicationContext)),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  var activeOverlay by remember { mutableStateOf(AppOverlay.NONE) }
-  val darkTheme = uiState.themeMode.isDarkTheme()
+  var activeOverlay by rememberSaveable { mutableStateOf(AppOverlay.NONE) }
+  val darkTheme = uiState.settings.themeMode.isDarkTheme()
   val useImmersive =
     uiState.isLoaded &&
-      uiState.fullScreenEnabled &&
+      uiState.settings.fullScreenEnabled &&
       activeOverlay == AppOverlay.NONE &&
       uiState.game.phase != GamePhase.SETUP
 
@@ -118,32 +98,15 @@ private fun YahtzeeApp(
       AnimatedContent(
         targetState = activeOverlay,
         transitionSpec = {
-          val enteringOverlay = targetState != AppOverlay.NONE
-          val enter =
-            slideInHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
-              if (enteringOverlay) fullWidth else -fullWidth / 3
-            } + fadeIn(animationSpec = tween(SETTINGS_TRANSITION_MS))
-          val exit =
-            slideOutHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
-              if (enteringOverlay) -fullWidth / 3 else fullWidth
-            } + fadeOut(animationSpec = tween(SETTINGS_TRANSITION_MS))
-          enter togetherWith exit
+          horizontalParallaxTransition(entering = targetState != AppOverlay.NONE)
         },
         label = "root_screen",
       ) { overlay ->
         when (overlay) {
           AppOverlay.SETTINGS ->
             SettingsScreen(
-              themeMode = uiState.themeMode,
-              fullScreenEnabled = uiState.fullScreenEnabled,
-              rollAnimationEnabled = uiState.rollAnimationEnabled,
-              vibrationSettings = uiState.vibrationSettings,
-              soundSettings = uiState.soundSettings,
-              onThemeModeSelected = viewModel::setThemeMode,
-              onFullScreenChanged = viewModel::setFullScreenEnabled,
-              onRollAnimationChanged = viewModel::setRollAnimationEnabled,
-              onVibrationSettingsChanged = viewModel::updateVibrationSettings,
-              onSoundSettingsChanged = viewModel::updateSoundSettings,
+              settings = uiState.settings,
+              onUpdateSettings = viewModel::updateSettings,
               onNavigateBack = { activeOverlay = AppOverlay.NONE },
             )
           AppOverlay.HELP -> ScoringHelpScreen(onNavigateBack = { activeOverlay = AppOverlay.NONE })
@@ -163,10 +126,7 @@ private fun YahtzeeApp(
               GamePhase.GAME_OVER ->
                 GameScreen(
                   game = uiState.game,
-                  fullScreenEnabled = uiState.fullScreenEnabled,
-                  rollAnimationEnabled = uiState.rollAnimationEnabled,
-                  vibrationSettings = uiState.vibrationSettings,
-                  soundSettings = uiState.soundSettings,
+                  settings = uiState.settings,
                   lastScored = uiState.lastScored,
                   onRoll = viewModel::roll,
                   onToggleHold = viewModel::toggleHold,

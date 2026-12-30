@@ -2,14 +2,16 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.util.Locale
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
@@ -20,6 +22,11 @@ import org.gradle.jvm.toolchain.JvmVendorSpec
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.kotlin.serialization)
+}
+
+abstract class CurrentInstantValueSource : ValueSource<Instant, ValueSourceParameters.None> {
+  override fun obtain(): Instant = Instant.now()
 }
 
 val buildTimeSourceRaw = providers.gradleProperty("yahtzeeDiceBuildTime").orElse("0").get().trim()
@@ -29,18 +36,18 @@ val buildTimeInstant: Instant =
       throw GradleException(
         "yahtzeeDiceBuildTime must not be blank; expected 'now', epoch millis, or ISO-8601 instant",
       )
-    buildTimeSourceRaw == "now" -> Instant.now()
+    buildTimeSourceRaw == "now" -> providers.of(CurrentInstantValueSource::class) {}.get()
     else ->
-      buildTimeSourceRaw.toLongOrNull()?.let(Instant::ofEpochMilli)
-        ?: try {
-          Instant.parse(buildTimeSourceRaw)
-        } catch (e: DateTimeParseException) {
-          throw GradleException(
-            "Invalid yahtzeeDiceBuildTime '$buildTimeSourceRaw'; expected 'now', " +
-              "a 64-bit signed epoch millisecond integer, or an ISO-8601 instant (e.g. 2026-12-27T06:20:06Z)",
-            e,
-          )
-        }
+      try {
+        buildTimeSourceRaw.toLongOrNull()?.let(Instant::ofEpochMilli)
+          ?: Instant.parse(buildTimeSourceRaw)
+      } catch (e: DateTimeException) {
+        throw GradleException(
+          "Invalid yahtzeeDiceBuildTime '$buildTimeSourceRaw'; expected 'now', " +
+            "a 64-bit signed epoch millisecond integer, or an ISO-8601 instant (e.g. 2026-12-27T06:20:06Z)",
+          e,
+        )
+      }
   }
 val formattedBuildTimeUtc: String =
   DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm 'UTC'", Locale.US)
@@ -60,8 +67,8 @@ android {
     applicationId = "com.yahtzeedice.app"
     minSdk = 37
     targetSdk = 37
-    versionCode = 1_001_001
-    versionName = "1.1.1-dev"
+    versionCode = 2_000_000
+    versionName = "2.0.0-dev"
     buildConfigField("String", "BUILD_TIME_UTC", "\"$formattedBuildTimeUtc\"")
   }
 
@@ -105,25 +112,24 @@ kotlin {
 }
 
 dependencies {
-  implementation(libs.androidx.core.ktx)
+  implementation(project(":engine"))
+  implementation(project(":dice-physics"))
+
   implementation(libs.androidx.activity.compose)
-  implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.kotlinx.serialization.json)
 
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
-  implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.extended)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotest.assertions.core)
   testImplementation(libs.kotlinx.coroutines.test)
-
-  debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
 abstract class ExportReleaseMetadataTask : DefaultTask() {

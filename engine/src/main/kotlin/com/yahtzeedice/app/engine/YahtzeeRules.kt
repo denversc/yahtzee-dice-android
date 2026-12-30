@@ -15,10 +15,8 @@ object YahtzeeRules {
   const val LARGE_STRAIGHT_POINTS = 40
   const val YAHTZEE_POINTS = 50
 
-  fun isYahtzee(dice: List<Int>): Boolean {
-    validateDice(dice)
-    return dice.distinct().size == 1
-  }
+  val INITIAL_DICE: List<Int> = List(DICE_COUNT) { 1 }
+  val INITIAL_HELD: List<Boolean> = List(DICE_COUNT) { false }
 
   /** Standard score for [category] given [dice]. */
   fun standardScore(dice: List<Int>, category: YahtzeeCategory): Int {
@@ -84,8 +82,8 @@ object YahtzeeRules {
       phase = GamePhase.PLAYING,
       players = players,
       currentPlayerIndex = 0,
-      dice = List(DICE_COUNT) { 1 },
-      held = List(DICE_COUNT) { false },
+      dice = INITIAL_DICE,
+      held = INITIAL_HELD,
       rollCount = 0,
       rollSequence = 0,
       lastScoreSnapshot = null,
@@ -109,7 +107,7 @@ object YahtzeeRules {
           if (state.held[idx]) value else nextDie().also(::validateDieFace)
         }
       }
-    val newHeld = if (state.rollCount == 0) List(DICE_COUNT) { false } else state.held
+    val newHeld = if (state.rollCount == 0) INITIAL_HELD else state.held
     return state.copy(
       dice = newDice,
       held = newHeld,
@@ -145,24 +143,17 @@ object YahtzeeRules {
       )
 
     val allDone = updatedPlayers.all { it.isComplete }
-    if (allDone) {
-      return state.copy(
-        phase = GamePhase.GAME_OVER,
-        players = updatedPlayers,
-        dice = List(DICE_COUNT) { 1 },
-        held = List(DICE_COUNT) { false },
-        rollCount = 0,
-        lastScoreSnapshot = snapshot,
-      )
-    }
-
-    val nextIndex = findNextPlayerIndex(updatedPlayers, state.currentPlayerIndex)
     return state.copy(
-      phase = GamePhase.PLAYING,
+      phase = if (allDone) GamePhase.GAME_OVER else GamePhase.PLAYING,
       players = updatedPlayers,
-      currentPlayerIndex = nextIndex,
-      dice = List(DICE_COUNT) { 1 },
-      held = List(DICE_COUNT) { false },
+      currentPlayerIndex =
+        if (allDone) {
+          state.currentPlayerIndex
+        } else {
+          findNextPlayerIndex(updatedPlayers, state.currentPlayerIndex)
+        },
+      dice = INITIAL_DICE,
+      held = INITIAL_HELD,
       rollCount = 0,
       lastScoreSnapshot = snapshot,
     )

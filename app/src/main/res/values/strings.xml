@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">Yahtzee Dice</string>
+  <string name="navigate_back">Back</string>
   <string name="version_label">Yahtzee Dice v%1$s</string>
   <string name="settings_title">Settings</string>
   <string name="settings_section_appearance">Appearance</string>
@@ -39,5 +40,4 @@
   <string name="about_link_more_options">More link options</string>
   <string name="about_link_copy">Copy URL</string>
   <string name="about_link_share">Share URL</string>
-  <string name="about_link_copied">Link copied</string>
 </resources>

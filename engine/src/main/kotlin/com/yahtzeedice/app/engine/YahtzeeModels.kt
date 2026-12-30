@@ -24,21 +24,14 @@ data class PlayerScorecard(
   val lowerSubtotal: Int
     get() = YahtzeeCategory.lowerCategories.sumOf { scores[it] ?: 0 }
 
-  val lowerTotal: Int
-    get() = lowerSubtotal
-
   val grandTotal: Int
-    get() = upperTotal + lowerTotal
+    get() = upperTotal + lowerSubtotal
 
   val isComplete: Boolean
     get() = scores.size == YahtzeeCategory.entries.size
 
   val upperComplete: Boolean
     get() = YahtzeeCategory.upperCategories.all { it in scores }
-
-  /** Remaining points needed to reach the 63-point upper section bonus threshold. */
-  val pointsToUpperBonus: Int
-    get() = (YahtzeeRules.UPPER_BONUS_THRESHOLD - upperSubtotal).coerceAtLeast(0)
 }
 
 /** Snapshot captured immediately before a score is committed so Undo can restore it cleanly. */
@@ -50,14 +43,12 @@ data class TurnSnapshot(
   val rollCount: Int,
 )
 
-data class PlayerRanking(val rank: Int, val playerIndex: Int, val scorecard: PlayerScorecard)
-
 data class YahtzeeGameState(
   val phase: GamePhase = GamePhase.SETUP,
   val players: List<PlayerScorecard> = emptyList(),
   val currentPlayerIndex: Int = 0,
-  val dice: List<Int> = List(YahtzeeRules.DICE_COUNT) { 1 },
-  val held: List<Boolean> = List(YahtzeeRules.DICE_COUNT) { false },
+  val dice: List<Int> = YahtzeeRules.INITIAL_DICE,
+  val held: List<Boolean> = YahtzeeRules.INITIAL_HELD,
   val rollCount: Int = 0,
   val rollSequence: Int = 0,
   val lastScoreSnapshot: TurnSnapshot? = null,
@@ -77,32 +68,10 @@ data class YahtzeeGameState(
   val canUndo: Boolean
     get() = lastScoreSnapshot != null && rollCount == 0
 
-  val diceSum: Int
-    get() = if (rollCount > 0) dice.sum() else 0
-
   val eligibleScores: Map<YahtzeeCategory, Int>
     get() {
       val player = currentPlayer ?: return emptyMap()
       if (phase != GamePhase.PLAYING || rollCount == 0) return emptyMap()
       return YahtzeeRules.eligibleScores(dice, player)
     }
-
-  val currentRound: Int
-    get() {
-      if (players.isEmpty()) return 1
-      val maxCompleted = players.minOf { it.scores.size }
-      return (maxCompleted + 1).coerceAtMost(YahtzeeCategory.entries.size)
-    }
-
-  fun rankings(): List<PlayerRanking> {
-    val sorted =
-      players.mapIndexed { idx, card -> idx to card }.sortedByDescending { it.second.grandTotal }
-    var currentRank = 1
-    return sorted.mapIndexed { pos, (playerIndex, card) ->
-      if (pos > 0 && card.grandTotal < sorted[pos - 1].second.grandTotal) {
-        currentRank = pos + 1
-      }
-      PlayerRanking(rank = currentRank, playerIndex = playerIndex, scorecard = card)
-    }
-  }
 }

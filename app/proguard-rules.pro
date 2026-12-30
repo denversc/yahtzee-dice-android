@@ -1,2 +1,3 @@
 # App-specific ProGuard rules
-# All state serialization uses explicit org.json keys with no reflection.
+# All state and settings serialization uses kotlinx-serialization-json compile-time
+# generated serializers with explicit @SerialName keys and no reflection.

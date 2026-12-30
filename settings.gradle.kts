@@ -27,3 +27,7 @@ dependencyResolutionManagement {
 rootProject.name = "YahtzeeDice"
 
 include(":app")
+
+include(":engine")
+
+include(":dice-physics")

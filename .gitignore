@@ -2,6 +2,7 @@
 /.agents/rules/local-*
 /.gradle/
 /.idea/
+/.kotlin/
 /captures/
 /local.properties
 /worktrees/
