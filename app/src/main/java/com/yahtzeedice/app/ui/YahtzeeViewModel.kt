@@ -323,8 +323,12 @@ class YahtzeeViewModel(
         if (next.phase == GamePhase.GAME_OVER) {
           emptyList()
         } else {
+          val clearIncomingHuman = !next.isCurrentPlayerBot
           val newCell = LastScoredCell(playerIndex = prev.currentPlayerIndex, category = category)
-          currentCells.filterNot { it.playerIndex == prev.currentPlayerIndex } + newCell
+          currentCells.filterNot {
+            it.playerIndex == prev.currentPlayerIndex ||
+              (clearIncomingHuman && it.playerIndex == next.currentPlayerIndex)
+          } + newCell
         }
       },
     ) {
