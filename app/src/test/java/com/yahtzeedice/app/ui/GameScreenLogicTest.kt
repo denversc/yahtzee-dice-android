@@ -1,8 +1,11 @@
 package com.yahtzeedice.app.ui
 
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.ScoringHelpTarget
+import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
@@ -374,6 +377,60 @@ class GameScreenLogicTest {
       encoded shouldBe "CAT:${category.name}"
       decodeScoringHelpTarget(encoded) shouldBe target
     }
+  }
+
+  @Test
+  fun botPresentationHelpersHeaderLabelsAndSetupStackingBehaveAsExpected() {
+    val soloBot =
+      YahtzeeRules.startNewGame(
+        listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY))),
+      )
+    val mixedMulti =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Bob", PlayerType.Human),
+          SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+        ),
+      )
+
+    // Solo bot before Roll 1 uses "<Bot Name>'s turn" instead of "Roll to start turn".
+    diceTrayHeaderText(soloBot.copy(rollCount = 0)) shouldBe "Bot 1's turn"
+    diceTrayHeaderText(soloBot.copy(rollCount = 2)) shouldBe "Roll 2 of 3"
+    rollButtonLabel(soloBot.copy(rollCount = 0)) shouldBe "Bot 1 is playing..."
+    rollButtonLabel(soloBot.copy(rollCount = 3)) shouldBe "Bot 1 is playing..."
+    gameTopBarTitle(soloBot) shouldBe "Bot 1"
+    gameTopBarTitle(soloBot.copy(phase = GamePhase.GAME_OVER)) shouldBe "Bot 1"
+
+    // Multiplayer bot turn copy.
+    val onBotTurn = mixedMulti.copy(currentPlayerIndex = 1, rollCount = 0)
+    diceTrayHeaderText(onBotTurn) shouldBe "Bot 1's turn"
+    rollButtonLabel(onBotTurn) shouldBe "Bot 1 is playing..."
+    gameTopBarTitle(onBotTurn) shouldBe "Bot 1"
+    gameTopBarTitle(onBotTurn.copy(phase = GamePhase.GAME_OVER)) shouldBe "Final Scores"
+
+    // 2-player headers keep full names; 3-6 player headers use per-type P1/P2 & B1/B2.
+    multiplayerHeaderLabels(
+      listOf(
+        PlayerScorecard("Alice", type = PlayerType.Human),
+        PlayerScorecard("Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+      ),
+    ) shouldBe listOf("Alice", "Bot 1")
+    multiplayerHeaderLabels(mixedMulti.players) shouldBe listOf("P1", "B1", "P2", "B2")
+    multiplayerHeaderLabels(
+      listOf(
+        PlayerScorecard("Alpha", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard("Beta", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
+        PlayerScorecard("Gamma", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+      ),
+    ) shouldBe listOf("B1", "B2", "B3")
+
+    // Setup adaptive stacking threshold.
+    shouldStackSetupControls(maxWidthDp = 299f, fontScale = 1.0f).shouldBeTrue()
+    shouldStackSetupControls(maxWidthDp = 300f, fontScale = 1.0f).shouldBeFalse()
+    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.35f).shouldBeTrue()
+    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
   }
 
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {

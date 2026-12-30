@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -370,6 +374,9 @@ private fun MultiplayerHeaderStrip(
   headerFontSize: TextUnit,
 ) {
   val playerCount = players.size
+  val headerLabels = multiplayerHeaderLabels(players)
+  val botIconSize = (headerFontSize.value * 1.05f).dp.coerceIn(10.dp, 14.dp)
+
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
@@ -377,7 +384,10 @@ private fun MultiplayerHeaderStrip(
     Spacer(modifier = Modifier.width(iconColWidth))
     players.forEachIndexed { index, card ->
       val isHighlighted = index in highlightedPlayerIndices
-      val headerLabel = if (playerCount >= 3) "P${index + 1}" else card.name
+      val headerLabel = headerLabels[index]
+      val contentColor =
+        if (isHighlighted) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
@@ -394,22 +404,49 @@ private fun MultiplayerHeaderStrip(
                 vertical = 3.dp,
               ),
         ) {
-          Text(
-            text = headerLabel,
-            style =
-              MaterialTheme.typography.labelMedium.copy(
-                fontSize = headerFontSize,
-                lineHeight = headerFontSize,
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-              ),
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            color =
-              if (isHighlighted) MaterialTheme.colorScheme.onPrimary
-              else MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          if (card.isBot) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.SmartToy,
+                contentDescription = "Bot",
+                tint = contentColor,
+                modifier = Modifier.size(botIconSize),
+              )
+              Spacer(modifier = Modifier.width(if (playerCount >= 3) 2.dp else 4.dp))
+              Text(
+                text = headerLabel,
+                style =
+                  MaterialTheme.typography.labelMedium.copy(
+                    fontSize = headerFontSize,
+                    lineHeight = headerFontSize,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                  ),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                color = contentColor,
+              )
+            }
+          } else {
+            Text(
+              text = headerLabel,
+              style =
+                MaterialTheme.typography.labelMedium.copy(
+                  fontSize = headerFontSize,
+                  lineHeight = headerFontSize,
+                  platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              color = contentColor,
+            )
+          }
         }
       }
     }

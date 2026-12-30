@@ -269,6 +269,7 @@ fun gameTopBarTitle(game: YahtzeeGameState): String {
 
 fun rollButtonLabel(game: YahtzeeGameState): String =
   when {
+    game.isCurrentPlayerBot -> "${game.currentPlayer?.name.orEmpty()} is playing..."
     game.rollCount <= 0 -> "Roll Dice"
     game.rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN -> "Roll Again"
     else -> "Pick a box to score"
@@ -276,15 +277,37 @@ fun rollButtonLabel(game: YahtzeeGameState): String =
 
 fun diceTrayHeaderText(game: YahtzeeGameState): String =
   if (game.rollCount <= 0) {
-    if (game.players.size > 1) {
-      "Your turn, ${game.currentPlayer?.name.orEmpty()}"
-    } else {
-      "Roll to start turn"
+    when {
+      game.isCurrentPlayerBot -> "${game.currentPlayer?.name.orEmpty()}'s turn"
+      game.players.size > 1 -> "Your turn, ${game.currentPlayer?.name.orEmpty()}"
+      else -> "Roll to start turn"
     }
   } else {
     val clampedRoll = game.rollCount.coerceAtMost(YahtzeeRules.MAX_ROLLS_PER_TURN)
     "Roll $clampedRoll of ${YahtzeeRules.MAX_ROLLS_PER_TURN}"
   }
+
+/**
+ * Computes column header labels for [MultiplayerHeaderStrip]: full names for 2 players, and compact
+ * per-type 1-based labels (`P1`, `P2`, … for humans; `B1`, `B2`, … for bots) for 3–6 players.
+ */
+fun multiplayerHeaderLabels(players: List<PlayerScorecard>): List<String> {
+  if (players.size < 3) return players.map { it.name }
+  var humanNum = 0
+  var botNum = 0
+  return players.map { player ->
+    if (player.isBot) {
+      botNum++
+      "B$botNum"
+    } else {
+      humanNum++
+      "P$humanNum"
+    }
+  }
+}
+
+fun shouldStackSetupControls(maxWidthDp: Float, fontScale: Float): Boolean =
+  maxWidthDp < 300f || fontScale >= 1.35f
 
 fun dieContentDescription(
   index: Int,

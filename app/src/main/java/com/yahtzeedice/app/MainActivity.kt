@@ -15,11 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yahtzeedice.app.engine.GamePhase
@@ -76,15 +78,30 @@ private fun YahtzeeApp(
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   var activeOverlay by rememberSaveable { mutableStateOf(AppOverlay.NONE) }
+  var isHelpSheetOpen by remember { mutableStateOf(false) }
+  var isAppResumed by remember { mutableStateOf(false) }
+
+  LifecycleResumeEffect(Unit) {
+    isAppResumed = true
+    onPauseOrDispose { isAppResumed = false }
+  }
+
   val darkTheme = uiState.settings.themeMode.isDarkTheme()
   val useImmersive =
     uiState.isLoaded &&
       uiState.settings.fullScreenEnabled &&
       activeOverlay == AppOverlay.NONE &&
       uiState.game.phase != GamePhase.SETUP
+  val botExecutionActive =
+    uiState.isLoaded &&
+      isAppResumed &&
+      activeOverlay == AppOverlay.NONE &&
+      !isHelpSheetOpen &&
+      uiState.game.phase == GamePhase.PLAYING
 
   LaunchedEffect(useImmersive) { onFullScreenChanged(useImmersive) }
   LaunchedEffect(darkTheme) { onDarkThemeChanged(darkTheme) }
+  LaunchedEffect(botExecutionActive) { viewModel.setBotExecutionActive(botExecutionActive) }
 
   YahtzeeTheme(darkTheme = darkTheme) {
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -114,10 +131,12 @@ private fun YahtzeeApp(
             when (uiState.game.phase) {
               GamePhase.SETUP ->
                 SetupScreen(
-                  playerNames = uiState.setupPlayerNames,
+                  players = uiState.setupPlayers,
                   canCancel = uiState.canCancelSetup,
                   onNameChange = viewModel::updateSetupPlayerName,
-                  onAddPlayer = viewModel::addSetupPlayer,
+                  onTypeChange = viewModel::updateSetupPlayerType,
+                  onAddHuman = viewModel::addSetupHuman,
+                  onAddBot = viewModel::addSetupBot,
                   onRemovePlayer = viewModel::removeSetupPlayer,
                   onStartGame = viewModel::startGameFromSetup,
                   onCancel = viewModel::cancelSetup,
@@ -128,6 +147,7 @@ private fun YahtzeeApp(
                   game = uiState.game,
                   settings = uiState.settings,
                   lastScored = uiState.lastScored,
+                  scoreEventSequence = uiState.scoreEventSequence,
                   onRoll = viewModel::roll,
                   onToggleHold = viewModel::toggleHold,
                   onScoreCategory = viewModel::scoreCategory,
@@ -136,6 +156,8 @@ private fun YahtzeeApp(
                   onPlayAgain = viewModel::playAgain,
                   onHelpClick = { activeOverlay = AppOverlay.HELP },
                   onSettingsClick = { activeOverlay = AppOverlay.SETTINGS },
+                  onRollAnimationSettled = viewModel::onRollAnimationSettled,
+                  onHelpSheetVisibleChanged = { isHelpSheetOpen = it },
                 )
             }
         }

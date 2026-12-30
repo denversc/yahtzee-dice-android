@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +76,7 @@ fun GameScreen(
   game: YahtzeeGameState,
   settings: AppSettings,
   lastScored: LastScoredCell?,
+  scoreEventSequence: Int,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
@@ -83,6 +85,8 @@ fun GameScreen(
   onPlayAgain: () -> Unit,
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
+  onRollAnimationSettled: (Int) -> Unit = {},
+  onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
 ) {
   val fullScreenEnabled = settings.fullScreenEnabled
   val rollAnimationEnabled = settings.rollAnimationEnabled
@@ -96,6 +100,11 @@ fun GameScreen(
     rememberSaveable(stateSaver = ScoringHelpTargetSaver) {
       mutableStateOf<ScoringHelpTarget?>(null)
     }
+  val latestOnHelpSheetVisibleChanged by rememberUpdatedState(onHelpSheetVisibleChanged)
+  LaunchedEffect(helpSheetTarget != null) {
+    latestOnHelpSheetVisibleChanged(helpSheetTarget != null)
+  }
+  DisposableEffect(Unit) { onDispose { latestOnHelpSheetVisibleChanged(false) } }
 
   // Manage preview pill reveal timing across Roll 1 (AfterSettle) and Rolls 2-3 (KeepUntilSettled).
   var rollPreview by remember { mutableStateOf(RollPreviewState.initial(game)) }
@@ -105,11 +114,16 @@ fun GameScreen(
     rollPreview = rollPreview.onGameChanged(game, rollAnimationEnabled)
   }
 
-  // Spring lock-in pop on the just-recorded pill (live non-final tap only; never on app restart).
-  var scorePopSeq by remember { mutableIntStateOf(0) }
+  // Spring lock-in pop on the just-recorded pill (live non-final human or bot score; never on
+  // load or when returning from overlays/configuration changes).
+  var lastPoppedScoreSeq by remember { mutableIntStateOf(scoreEventSequence) }
   val scorePopScale = remember { Animatable(1f) }
-  LaunchedEffect(scorePopSeq) {
-    if (scorePopSeq <= 0) return@LaunchedEffect
+  LaunchedEffect(scoreEventSequence) {
+    if (scoreEventSequence <= lastPoppedScoreSeq) {
+      lastPoppedScoreSeq = scoreEventSequence
+      return@LaunchedEffect
+    }
+    lastPoppedScoreSeq = scoreEventSequence
     scorePopScale.snapTo(1.14f)
     scorePopScale.animateTo(
       targetValue = 1f,
@@ -188,8 +202,9 @@ fun GameScreen(
 
       ScorecardSection(
         game = game,
-        eligibleScores = rollPreview.displayedEligibleScores,
-        scoringEnabled = !rollPreview.isRolling,
+        eligibleScores =
+          if (game.isCurrentPlayerBot) emptyMap() else rollPreview.displayedEligibleScores,
+        scoringEnabled = !rollPreview.isRolling && !game.isCurrentPlayerBot,
         lastScored = lastScored,
         scorePopScaleProvider = { scorePopScale.value },
         celebratingPlayerIndex = celebratingPlayerIndex,
@@ -201,13 +216,11 @@ fun GameScreen(
           bonusCellCentersInRoot[playerIndex] = centerInRoot
         },
         onScoreCategory = { category ->
+          if (game.isCurrentPlayerBot) return@ScorecardSection
           feedback.trigger(
             playSound = soundSettings.scoreCategory,
             vibrate = vibrationSettings.scoreCategory,
           )
-          if (!willScoringFinishGame(game, category)) {
-            scorePopSeq++
-          }
           onScoreCategory(category)
         },
         onRowLongPress = { target ->
@@ -235,10 +248,12 @@ fun GameScreen(
         DiceTrayCard(
           game = game,
           rollAnimationEnabled = rollAnimationEnabled,
-          onRollAnimationSettled = {
+          onRollAnimationSettled = { settledSequence ->
             rollPreview = rollPreview.onRollSettled(latestGame)
+            onRollAnimationSettled(settledSequence)
           },
           onToggleHold = { index ->
+            if (game.isCurrentPlayerBot) return@DiceTrayCard
             feedback.trigger(
               playSound = soundSettings.holdDie,
               vibrate = vibrationSettings.holdDie,
@@ -252,8 +267,10 @@ fun GameScreen(
 
         RollButton(
           label = rollButtonLabel(game),
-          enabled = game.canRoll,
+          enabled = game.canRoll && !game.isCurrentPlayerBot,
+          isBotTurn = game.isCurrentPlayerBot,
           onClick = {
+            if (game.isCurrentPlayerBot) return@RollButton
             feedback.trigger(
               playSound = soundSettings.rollDice,
               vibrate = vibrationSettings.rollDice,
