@@ -1,5 +1,7 @@
 package com.yahtzeedice.app.data
 
+import com.yahtzeedice.app.engine.SetupPlayer
+import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import kotlinx.serialization.SerialName
@@ -36,7 +38,7 @@ data class LastScoredCell(
 
 data class PersistedData(
   val state: YahtzeeGameState = YahtzeeGameState(),
-  val lastPlayerNames: List<String> = listOf("Player 1"),
+  val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val settings: AppSettings = AppSettings(),
   val lastScored: LastScoredCell? = null,
 )
@@ -47,7 +49,7 @@ interface GamePersistence {
   suspend fun saveSession(
     state: YahtzeeGameState,
     lastScored: LastScoredCell?,
-    lastPlayerNames: List<String>,
+    lastPlayers: List<SetupPlayer>,
   )
 
   suspend fun saveSettings(settings: AppSettings)

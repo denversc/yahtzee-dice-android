@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import java.io.IOException
 import kotlinx.coroutines.flow.catch
@@ -37,7 +38,7 @@ class GameStateStore(
     val session = GameStateCodec.decodeSession(prefs[GAME_SESSION_KEY])
     return PersistedData(
       state = session.state,
-      lastPlayerNames = session.lastPlayerNames,
+      lastPlayers = session.lastPlayers,
       settings = settings,
       lastScored = session.lastScored,
     )
@@ -46,9 +47,9 @@ class GameStateStore(
   override suspend fun saveSession(
     state: YahtzeeGameState,
     lastScored: LastScoredCell?,
-    lastPlayerNames: List<String>,
+    lastPlayers: List<SetupPlayer>,
   ) {
-    val encoded = GameStateCodec.encodeSession(state, lastScored, lastPlayerNames)
+    val encoded = GameStateCodec.encodeSession(state, lastScored, lastPlayers)
     dataStore.edit { prefs -> prefs[GAME_SESSION_KEY] = encoded }
   }
 

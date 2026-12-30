@@ -6,8 +6,11 @@ import com.yahtzeedice.app.data.GamePersistence
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.data.PersistedData
 import com.yahtzeedice.app.data.ThemeMode
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.PlayerType
+import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
@@ -15,10 +18,12 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -36,7 +41,7 @@ class YahtzeeViewModelTest {
   private data class SavedSessionCall(
     val state: YahtzeeGameState,
     val lastScored: LastScoredCell?,
-    val lastPlayerNames: List<String>,
+    val lastPlayers: List<SetupPlayer>,
   )
 
   private class FakeGamePersistence(
@@ -55,9 +60,9 @@ class YahtzeeViewModelTest {
     override suspend fun saveSession(
       state: YahtzeeGameState,
       lastScored: LastScoredCell?,
-      lastPlayerNames: List<String>,
+      lastPlayers: List<SetupPlayer>,
     ) {
-      val call = SavedSessionCall(state, lastScored, lastPlayerNames)
+      val call = SavedSessionCall(state, lastScored, lastPlayers)
       activeWriteCount++
       maxConcurrentWrites = maxOf(maxConcurrentWrites, activeWriteCount)
       try {
@@ -80,6 +85,20 @@ class YahtzeeViewModelTest {
     }
   }
 
+  /** Deterministic Random feeding queued `nextInt(bound)` and `nextBoolean()` outcomes. */
+  private class ScriptedRandom(
+    private val ints: ArrayDeque<Int> = ArrayDeque(),
+    private val booleans: ArrayDeque<Boolean> = ArrayDeque(),
+  ) : Random() {
+    override fun nextBits(bitCount: Int): Int = 0
+
+    override fun nextInt(until: Int): Int =
+      if (ints.isNotEmpty()) ints.removeFirst().coerceIn(0, until - 1) else 0
+
+    override fun nextBoolean(): Boolean =
+      if (booleans.isNotEmpty()) booleans.removeFirst() else false
+  }
+
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
@@ -98,7 +117,7 @@ class YahtzeeViewModelTest {
         players =
           listOf(
             PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.ONES to 3)),
-            PlayerScorecard(name = "Bob"),
+            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.EXPERT)),
           ),
         currentPlayerIndex = 1,
         rollCount = 0,
@@ -117,7 +136,7 @@ class YahtzeeViewModelTest {
       FakeGamePersistence(
         PersistedData(
           state = persistedState,
-          lastPlayerNames = listOf("Old Name"),
+          lastPlayers = listOf(SetupPlayer("Old Name")),
           settings = persistedSettings,
           lastScored = lastScored,
         ),
@@ -131,25 +150,35 @@ class YahtzeeViewModelTest {
     val ui = viewModel.uiState.value
     ui.isLoaded shouldBe true
     ui.game shouldBe persistedState
-    ui.setupPlayerNames shouldBe listOf("Alice", "Bob")
+    ui.setupPlayers shouldBe
+      listOf(
+        SetupPlayer("Alice", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
     ui.canCancelSetup shouldBe false
     ui.settings shouldBe persistedSettings
     ui.lastScored shouldBe lastScored
+    ui.scoreEventSequence shouldBe 0
   }
 
   @Test
-  fun hydratesLastPlayerNamesWhenPersistedGameHasNoPlayers() = runTest {
+  fun hydratesLastPlayersWhenPersistedGameHasNoPlayers() = runTest {
+    val persistedRoster =
+      listOf(
+        SetupPlayer("Dana", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+      )
     val persistence =
       FakeGamePersistence(
         PersistedData(
           state = YahtzeeGameState(phase = GamePhase.SETUP),
-          lastPlayerNames = listOf("Dana", "Eli"),
+          lastPlayers = persistedRoster,
         ),
       )
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
-    viewModel.uiState.value.setupPlayerNames shouldBe listOf("Dana", "Eli")
+    viewModel.uiState.value.setupPlayers shouldBe persistedRoster
   }
 
   @Test
@@ -182,38 +211,49 @@ class YahtzeeViewModelTest {
   }
 
   @Test
-  fun setupPlayerRosterDelegatesToSetupPlayersAndAvoidsCollidingNames() = runTest {
+  fun setupPlayerRosterSupportsHumansBotsTypeSwitchingAndBounds() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
-    viewModel.uiState.value.setupPlayerNames shouldBe listOf("Player 1")
+    viewModel.uiState.value.setupPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
 
-    viewModel.addSetupPlayer()
-    viewModel.addSetupPlayer()
-    viewModel.uiState.value.setupPlayerNames shouldBe listOf("Player 1", "Player 2", "Player 3")
+    viewModel.addSetupHuman()
+    viewModel.addSetupBot()
+    viewModel.uiState.value.setupPlayers shouldBe
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human),
+        SetupPlayer("Player 2", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+      )
 
-    // Remove middle player and re-add: Bug Fix #14b picks smallest unused ("Player 2"), not
-    // duplicate "Player 3".
+    // Switch Player 2 -> Bot auto-swaps default name to "Bot 2"; switching tier keeps name.
+    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.BEGINNER))
+    viewModel.uiState.value.setupPlayers[1] shouldBe
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER))
+    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.EXPERT))
+    viewModel.uiState.value.setupPlayers[1] shouldBe
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+
+    // Remove middle player and add human -> picks smallest unused "Player 2".
     viewModel.removeSetupPlayer(1)
-    viewModel.uiState.value.setupPlayerNames shouldBe listOf("Player 1", "Player 3")
-
-    viewModel.addSetupPlayer()
-    viewModel.uiState.value.setupPlayerNames shouldBe listOf("Player 1", "Player 3", "Player 2")
+    viewModel.addSetupHuman()
+    viewModel.uiState.value.setupPlayers.map { it.name } shouldBe
+      listOf("Player 1", "Bot 1", "Player 2")
 
     // Update name clamps to MAX_PLAYER_NAME_LENGTH and ignores out-of-bounds index.
     val longName = "X".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH + 20)
     viewModel.updateSetupPlayerName(0, longName)
     viewModel.updateSetupPlayerName(99, "Ignored")
-    viewModel.uiState.value.setupPlayerNames[0] shouldBe
+    viewModel.uiState.value.setupPlayers[0].name shouldBe
       "X".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
 
     // Respects MAX_PLAYERS and MIN_PLAYERS bounds.
-    repeat(10) { viewModel.addSetupPlayer() }
-    viewModel.uiState.value.setupPlayerNames.size shouldBe YahtzeeRules.MAX_PLAYERS
+    repeat(10) { viewModel.addSetupBot() }
+    viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MAX_PLAYERS
 
     repeat(10) { viewModel.removeSetupPlayer(0) }
-    viewModel.uiState.value.setupPlayerNames.size shouldBe YahtzeeRules.MIN_PLAYERS
+    viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MIN_PLAYERS
   }
 
   @Test
@@ -223,12 +263,13 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
 
     viewModel.updateSetupPlayerName(0, "  Alice  ")
-    viewModel.addSetupPlayer()
+    viewModel.addSetupHuman()
     viewModel.startGameFromSetup()
     advanceUntilIdle()
 
     persistence.savedSessions.size shouldBe 1
-    persistence.savedSessions.last().lastPlayerNames shouldBe listOf("Alice", "Player 1")
+    persistence.savedSessions.last().lastPlayers shouldBe
+      listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
 
     // Score a cell so we verify cancelSetup preserves lastScored.
@@ -244,7 +285,8 @@ class YahtzeeViewModelTest {
 
     viewModel.uiState.value.game.phase shouldBe GamePhase.SETUP
     viewModel.uiState.value.canCancelSetup shouldBe true
-    viewModel.uiState.value.setupPlayerNames shouldBe listOf("Alice", "Player 1")
+    viewModel.uiState.value.setupPlayers shouldBe
+      listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
     // Opening New Game setup is strictly in-memory and must not overwrite saved game with SETUP.
     persistence.savedSessions.size shouldBe writesBeforeSetup
 
@@ -270,7 +312,7 @@ class YahtzeeViewModelTest {
       FakeGamePersistence(
         PersistedData(
           state = gameOverState,
-          lastPlayerNames = listOf("Alice"),
+          lastPlayers = listOf(SetupPlayer("Alice")),
         ),
       )
     val viewModel = YahtzeeViewModel(persistence)
@@ -291,7 +333,7 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
 
     viewModel.updateSetupPlayerName(0, "Alice")
-    viewModel.addSetupPlayer()
+    viewModel.addSetupHuman()
     viewModel.updateSetupPlayerName(1, "Bob")
     viewModel.startGameFromSetup()
     advanceUntilIdle()
@@ -318,6 +360,7 @@ class YahtzeeViewModelTest {
     viewModel.scoreCategory(YahtzeeCategory.CHANCE)
     advanceUntilIdle()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.scoreEventSequence shouldBe 1
     viewModel.uiState.value.lastScored shouldBe
       LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
     persistence.savedSessions.last().lastScored shouldBe
@@ -332,6 +375,7 @@ class YahtzeeViewModelTest {
 
     viewModel.scoreCategory(YahtzeeCategory.CHANCE)
     advanceUntilIdle()
+    viewModel.uiState.value.scoreEventSequence shouldBe 2
     viewModel.uiState.value.lastScored shouldBe
       LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
 
@@ -348,7 +392,8 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.players.map { it.name } shouldBe listOf("Alice", "Bob")
     viewModel.uiState.value.game.players.all { it.scores.isEmpty() } shouldBe true
     viewModel.uiState.value.lastScored.shouldBeNull()
-    persistence.savedSessions.last().lastPlayerNames shouldBe listOf("Alice", "Bob")
+    persistence.savedSessions.last().lastPlayers shouldBe
+      listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
   }
 
   @Test
@@ -366,7 +411,7 @@ class YahtzeeViewModelTest {
         rollSequence = 13,
       )
     val persistence =
-      FakeGamePersistence(PersistedData(state = state, lastPlayerNames = listOf("Solo")))
+      FakeGamePersistence(PersistedData(state = state, lastPlayers = listOf(SetupPlayer("Solo"))))
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
@@ -376,6 +421,7 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
     viewModel.uiState.value.game.lastScoreSnapshot.shouldNotBeNull()
     viewModel.uiState.value.lastScored.shouldBeNull()
+    viewModel.uiState.value.scoreEventSequence shouldBe 0
     persistence.savedSessions.last().state.phase shouldBe GamePhase.GAME_OVER
     persistence.savedSessions.last().lastScored.shouldBeNull()
   }
@@ -438,5 +484,267 @@ class YahtzeeViewModelTest {
     persistence.savedSessions.size shouldBe 1
     persistence.savedSessions.single().state shouldBe expectedPlayingState
     persistence.savedSessions.single().state.phase shouldBe GamePhase.PLAYING
+  }
+
+  @Test
+  fun humanInputIsLockedOutDuringBotTurn() = runTest {
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence = FakeGamePersistence(PersistedData(state = botGame))
+    val viewModel = YahtzeeViewModel(persistence)
+    advanceUntilIdle()
+
+    // Bot execution is paused (inactive), and human calls must all no-op.
+    val before = viewModel.uiState.value.game
+    viewModel.roll()
+    viewModel.toggleHold(0)
+    viewModel.scoreCategory(YahtzeeCategory.CHANCE)
+    advanceUntilIdle()
+
+    viewModel.uiState.value.game shouldBe before
+    persistence.savedSessions.size shouldBe 0
+  }
+
+  @Test
+  fun botTurnFollowsSnappyTimingAnimationSettlementAndSequentialHolds() = runTest {
+    val timing = BotTurnTiming()
+    // After Roll 1: nextInt(3)=1 (continue), holds = [true, false, true, false, true] (3 toggles).
+    // After Roll 2: nextInt(2)=0 (stop & score), nextInt(n)=0 (pick first >0 category).
+    val scriptedRandom =
+      ScriptedRandom(
+        ints = ArrayDeque(listOf(1, 0, 0)),
+        booleans = ArrayDeque(listOf(true, false, true, false, true)),
+      )
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = true),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 4 },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    runCurrent()
+
+    // Before 450 ms turn-start delay, Roll 1 has not occurred.
+    advanceTimeBy(timing.turnStartDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 0
+
+    // At 450 ms, Bot 1 rolls Roll 1 (rollSequence = 1).
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.game.rollSequence shouldBe 1
+
+    // Bot waits indefinitely until DiceTrayCard reports rollSequence 1 settled.
+    advanceTimeBy(2_000)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe YahtzeeRules.INITIAL_HELD
+
+    // Roll 1 settles -> waits 350 ms post-settle delay before first hold toggle.
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(timing.postSettleDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe YahtzeeRules.INITIAL_HELD
+
+    // At +350 ms: die 0 toggled immediately.
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, false, false, false, false)
+
+    // At +100 ms: die 2 toggled.
+    advanceTimeBy(timing.betweenHoldTogglesDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, false, true, false, false)
+
+    // At +100 ms: die 4 toggled.
+    advanceTimeBy(timing.betweenHoldTogglesDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, false, true, false, true)
+
+    // Pause 250 ms before Roll 2.
+    advanceTimeBy(timing.afterHoldsBeforeRollDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 2
+    viewModel.uiState.value.game.rollSequence shouldBe 2
+
+    // Roll 2 settles -> after 350 ms, Bot 1 scores and hands turn to Alice!
+    viewModel.onRollAnimationSettled(2)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.rollCount shouldBe 0
+    viewModel.uiState.value.game.players[0].scores.size shouldBe 1
+    viewModel.uiState.value.lastScored.shouldNotBeNull()
+    viewModel.uiState.value.lastScored!!.playerIndex shouldBe 0
+    viewModel.uiState.value.scoreEventSequence shouldBe 1
+    viewModel.uiState.value.game.canUndo shouldBe false
+  }
+
+  @Test
+  fun botTurnUsesPacedDelayWithoutWaitingForAnimationWhenDiceAnimationIsOff() = runTest {
+    val timing = BotTurnTiming()
+    // Stop on Roll 1 (nextInt(3)=0), pick first >0 category (nextInt(n)=0).
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0)))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 5 },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+
+    // Without calling onRollAnimationSettled, bot waits 500 ms (postSnappedRollDelayMs) and scores.
+    advanceTimeBy(timing.postSnappedRollDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores.size shouldBe 1
+  }
+
+  @Test
+  fun pauseAndResumeHaltsMidTurnAndResumesCleanly() = runTest {
+    val timing = BotTurnTiming()
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0)))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 6 },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+
+    // Pause mid-turn (e.g., Settings opened or app backgrounded).
+    viewModel.setBotExecutionActive(false)
+    advanceTimeBy(10_000)
+    runCurrent()
+    // Must not have advanced at all while paused.
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.game.players[0].scores.isEmpty() shouldBe true
+
+    // Resume -> waits post-snapped-roll delay and completes the turn cleanly.
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.postSnappedRollDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores.size shouldBe 1
+  }
+
+  @Test
+  fun allBotGamePlaysToCompletionAndPlayAgainStartsFreshBotGame() = runTest {
+    val rng = Random(12345)
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state =
+            YahtzeeRules.startNewGame(
+              listOf(
+                SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+                SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+              ),
+            ),
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = BotTurnTiming(1L, 1L, 1L, 1L, 1L),
+        botRandom = rng,
+        nextDie = { rng.nextInt(1, 7) },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceUntilIdle()
+
+    val finished = viewModel.uiState.value
+    finished.game.phase shouldBe GamePhase.GAME_OVER
+    finished.game.players.all { it.isComplete } shouldBe true
+    finished.lastScored.shouldBeNull()
+    finished.game.canUndo shouldBe false
+
+    // Play Again preserves bots and automatically plays a fresh game to GAME_OVER.
+    viewModel.playAgain()
+    advanceUntilIdle()
+
+    val replayed = viewModel.uiState.value
+    replayed.game.phase shouldBe GamePhase.GAME_OVER
+    replayed.game.players.map { it.type } shouldBe
+      listOf(
+        PlayerType.Bot(BotIntelligence.MONKEY),
+        PlayerType.Bot(BotIntelligence.EXPERT),
+      )
+    replayed.game.players.all { it.isComplete } shouldBe true
   }
 }

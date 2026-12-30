@@ -3,8 +3,11 @@ package com.yahtzeedice.app.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.PlayerType
+import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import io.kotest.matchers.shouldBe
@@ -48,7 +51,7 @@ class GameStateStoreTest {
         players =
           listOf(
             PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.CHANCE to 21)),
-            PlayerScorecard(name = "Bob"),
+            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
           ),
         currentPlayerIndex = 1,
         dice = listOf(1, 2, 3, 4, 5),
@@ -57,14 +60,19 @@ class GameStateStoreTest {
         rollSequence = 3,
       )
     val lastScored = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)
+    val lastPlayers =
+      listOf(
+        SetupPlayer("Alice", PlayerType.Human),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+      )
 
     store.saveSettings(settings)
-    store.saveSession(gameState, lastScored, listOf("Alice", "Bob"))
+    store.saveSession(gameState, lastScored, lastPlayers)
 
     store.load() shouldBe
       PersistedData(
         state = gameState,
-        lastPlayerNames = listOf("Alice", "Bob"),
+        lastPlayers = lastPlayers,
         settings = settings,
         lastScored = lastScored,
       )

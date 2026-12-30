@@ -1,12 +1,17 @@
 package com.yahtzeedice.app.data
 
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.PlayerType
+import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.TurnSnapshot
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.engine.botIntelligenceOrNull
+import com.yahtzeedice.app.engine.isBot
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -18,14 +23,13 @@ import kotlinx.serialization.json.encodeToJsonElement
 data class GameSession(
   val state: YahtzeeGameState = YahtzeeGameState(),
   val lastScored: LastScoredCell? = null,
-  val lastPlayerNames: List<String> = DEFAULT_PLAYER_NAMES,
-) {
-  companion object {
-    val DEFAULT_PLAYER_NAMES: List<String> = listOf("Player 1")
-  }
-}
+  val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
+)
 
 object GameStateCodec {
+  private const val PLAYER_TYPE_HUMAN = "HUMAN"
+  private const val PLAYER_TYPE_BOT = "BOT"
+
   private val json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
@@ -41,13 +45,14 @@ object GameStateCodec {
   fun encodeSession(
     state: YahtzeeGameState,
     lastScored: LastScoredCell?,
-    lastPlayerNames: List<String>,
+    lastPlayers: List<SetupPlayer>,
   ): String =
     json.encodeToString(
       GameSessionDto(
         state = state.toDto(),
         lastScored = lastScored?.let { json.encodeToJsonElement(it.toDto()) },
-        lastPlayerNames = lastPlayerNames,
+        lastPlayers = lastPlayers.map { it.toDto() },
+        lastPlayerNames = lastPlayers.map { it.name },
       ),
     )
 
@@ -57,19 +62,42 @@ object GameStateCodec {
       runCatching { json.decodeFromString<GameSessionDto>(raw) }.getOrNull() ?: return GameSession()
     val state = decodeState(dto.state)
     val lastScored = decodeLastScored(dto.lastScored, state)
-    val lastPlayerNames =
-      dto.lastPlayerNames
-        .asSequence()
-        .filter { it.isNotBlank() }
-        .take(YahtzeeRules.MAX_PLAYERS)
-        .map { it.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH) }
-        .toList()
-        .ifEmpty { GameSession.DEFAULT_PLAYER_NAMES }
+    val lastPlayers = decodeLastPlayers(dto)
     return GameSession(
       state = state,
       lastScored = lastScored,
-      lastPlayerNames = lastPlayerNames,
+      lastPlayers = lastPlayers,
     )
+  }
+
+  private fun decodeLastPlayers(dto: GameSessionDto): List<SetupPlayer> {
+    if (dto.lastPlayers.isNotEmpty()) {
+      val decoded =
+        dto.lastPlayers
+          .asSequence()
+          .filter { it.name.isNotBlank() }
+          .take(YahtzeeRules.MAX_PLAYERS)
+          .map {
+            SetupPlayer(
+              name = it.name.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+              type = decodePlayerType(it.type, it.botIntelligence),
+            )
+          }
+          .toList()
+      if (decoded.isNotEmpty()) return decoded
+    }
+    return dto.lastPlayerNames
+      .asSequence()
+      .filter { it.isNotBlank() }
+      .take(YahtzeeRules.MAX_PLAYERS)
+      .map {
+        SetupPlayer(
+          name = it.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+          type = PlayerType.Human,
+        )
+      }
+      .toList()
+      .ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
   }
 
   private fun decodeState(dto: GameStateDto?): YahtzeeGameState {
@@ -96,7 +124,7 @@ object GameStateCodec {
     val rollCount = dto.rollCount.coerceIn(0, YahtzeeRules.MAX_ROLLS_PER_TURN)
     val rollSequence = dto.rollSequence.coerceAtLeast(0)
     val lastScoreSnapshot =
-      if (phase == GamePhase.SETUP) {
+      if (phase == GamePhase.SETUP || players.any { it.isBot }) {
         null
       } else {
         decodeSnapshot(dto.lastScoreSnapshot)
@@ -123,6 +151,7 @@ object GameStateCodec {
     if (dto.held.size != YahtzeeRules.DICE_COUNT) return null
     if (dto.rollCount !in 1..YahtzeeRules.MAX_ROLLS_PER_TURN) return null
     val players = decodePlayers(dto.players)
+    if (players.any { it.isBot }) return null
     if (dto.currentPlayerIndex !in players.indices) return null
     return TurnSnapshot(
       players = players,
@@ -150,6 +179,8 @@ object GameStateCodec {
 
   private fun decodePlayers(dtos: List<PlayerScorecardDto>): List<PlayerScorecard> =
     dtos.take(YahtzeeRules.MAX_PLAYERS).mapIndexed { index, dto ->
+      val type = decodePlayerType(dto.type, dto.botIntelligence)
+      val fallbackName = if (type.isBot) "Bot ${index + 1}" else "Player ${index + 1}"
       val scores = buildMap {
         for ((key, points) in dto.scores) {
           val category = YahtzeeCategory.entries.firstOrNull { it.name == key }
@@ -159,10 +190,23 @@ object GameStateCodec {
         }
       }
       PlayerScorecard(
-        name = dto.name.ifBlank { "Player ${index + 1}" }.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+        name = dto.name.ifBlank { fallbackName }.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
         scores = scores,
+        type = type,
       )
     }
+
+  private fun decodePlayerType(rawType: String?, rawIntelligence: String?): PlayerType {
+    if (rawType != PLAYER_TYPE_BOT) return PlayerType.Human
+    val intelligence =
+      BotIntelligence.entries.firstOrNull { it.name == rawIntelligence }
+        ?: SetupPlayers.DEFAULT_BOT_INTELLIGENCE
+    return PlayerType.Bot(intelligence)
+  }
+
+  private fun PlayerType.toDtoType(): String = if (isBot) PLAYER_TYPE_BOT else PLAYER_TYPE_HUMAN
+
+  private fun PlayerType.toDtoIntelligence(): String? = botIntelligenceOrNull?.name
 
   private fun YahtzeeGameState.toDto(): GameStateDto =
     GameStateDto(
@@ -189,6 +233,15 @@ object GameStateCodec {
     PlayerScorecardDto(
       name = name,
       scores = scores.entries.associate { (category, points) -> category.name to points },
+      type = type.toDtoType(),
+      botIntelligence = type.toDtoIntelligence(),
+    )
+
+  private fun SetupPlayer.toDto(): SetupPlayerDto =
+    SetupPlayerDto(
+      name = name,
+      type = type.toDtoType(),
+      botIntelligence = type.toDtoIntelligence(),
     )
 
   private fun LastScoredCell.toDto(): LastScoredCellDto =
@@ -202,7 +255,15 @@ object GameStateCodec {
 private data class GameSessionDto(
   @SerialName("state") val state: GameStateDto? = null,
   @SerialName("last_scored") val lastScored: JsonElement? = null,
+  @SerialName("last_players") val lastPlayers: List<SetupPlayerDto> = emptyList(),
   @SerialName("last_player_names") val lastPlayerNames: List<String> = emptyList(),
+)
+
+@Serializable
+private data class SetupPlayerDto(
+  @SerialName("name") val name: String,
+  @SerialName("type") val type: String? = null,
+  @SerialName("bot_intelligence") val botIntelligence: String? = null,
 )
 
 @Serializable
@@ -230,6 +291,8 @@ private data class TurnSnapshotDto(
 private data class PlayerScorecardDto(
   @SerialName("name") val name: String,
   @SerialName("scores") val scores: Map<String, Int> = emptyMap(),
+  @SerialName("type") val type: String? = null,
+  @SerialName("bot_intelligence") val botIntelligence: String? = null,
 )
 
 @Serializable

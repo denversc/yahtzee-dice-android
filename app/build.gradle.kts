@@ -113,6 +113,7 @@ kotlin {
 
 dependencies {
   implementation(project(":engine"))
+  implementation(project(":bot"))
   implementation(project(":dice-physics"))
 
   implementation(libs.androidx.activity.compose)
