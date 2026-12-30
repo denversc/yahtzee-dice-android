@@ -196,6 +196,39 @@ To make Beginner's plans immediately legible and fun to watch without changing i
   handoffs, `SurfaceSweep` enters immediately in the incoming bot's color while `BorderTrace` and
   the `SmartToy` icon crossfade smoothly (`SmoothFade`, `450 ms`).
 
+## Personality (`TieBreaks` + `Quirks`, `Hidden`, `PerGamePersisted`, `NearTies`)
+
+To make multi-bot games feel like playing with distinct casual players rather than cloned flowcharts
+(without shifting average scores out of the Beginner band), `BeginnerBotStrategy` combines hidden
+per-bot quirks with near-tie randomization:
+
+- **Six hidden quirks (`BeginnerPersonality`)**:
+  - `BALANCED` — Standard Beginner priorities with `NearTies` randomization.
+  - `STRAIGHT_FAN` — Checks 3-in-a-row straight draws before low single pairs (`1`s–`3`s) while a
+    straight category is open (respecting already-held pairs on Roll 2).
+  - `SAFE_SCORER` — Locks in a made `Small Straight` (`30`) early on Roll 1–2 even while
+    `Large Straight` is open, and scratches low-odds longshots (`Yahtzee`, `Large Straight`,
+    `Four of a Kind`) before upper boxes.
+  - `YAHTZEE_DREAMER` — Moves `Yahtzee` near the bottom of zero-scratches (just above `Sixes` /
+    `Chance`) and, on Roll 1 Two Pair with a `5`s or `6`s pair while `Yahtzee` is open, holds just
+    that high pair instead of both pairs for `Full House`.
+  - `UPPER_HUNTER` — Breaks equal positive score ties toward upper categories over
+    `Three`/`Four of a Kind`, prefers keeping an open high upper pair (`4`s–`6`s) over a Two-Pair
+    `Full House` chase, and scratches lower-section longshots before `Fours`+.
+  - `HIGH_ROLLER` — Snubs low single pairs (`1`s–`2`s) in favor of holding a single `6` whenever
+    `Sixes`, `Three of a Kind`, or `Four of a Kind` is open (respecting already-held pairs on Roll
+    2).
+- **Near-tie randomization (`NearTies`)**: Uses `random` to break strict Yahtzee-only pair ties,
+  pick randomly within tight zero-scratch tiers (such as `[Ones, Twos]`,
+  `[Large Straight, Four of a Kind]`, and `[Small Straight, Full House]`), and apply a `25%` Roll 1
+  wobble on close hold forks (low single pair vs. open-ended `2-3-4`/`3-4-5` straight draw; Two Pair
+  vs. an open `5`s/`6`s upper pair) without disturbing Sticky holds on Roll 2.
+- **Hidden & `PerGamePersisted`**: Personalities stay completely under the hood (zero Setup or Game
+  UI clutter). On each new game and `Play Again`, `YahtzeeViewModel` deals unique personalities
+  without replacement across Beginner seats (up to 6 distinct quirks) and persists them inside
+  `:app`'s `GameSession` JSON (`bot_personalities`, keeping `:engine` untouched) so every bot
+  retains its exact quirk across app restarts.
+
 ## Tier Routing
 
 In `BotStrategies.forIntelligence`:

@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.ui
 
+import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.data.ActionFeedbackSettings
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
@@ -41,6 +42,7 @@ class YahtzeeViewModelTest {
     val state: YahtzeeGameState,
     val lastScoredCells: List<LastScoredCell>,
     val lastPlayers: List<SetupPlayer>,
+    val botPersonalities: Map<Int, BeginnerPersonality> = emptyMap(),
   )
 
   private class FakeGamePersistence(
@@ -60,8 +62,9 @@ class YahtzeeViewModelTest {
       state: YahtzeeGameState,
       lastScoredCells: List<LastScoredCell>,
       lastPlayers: List<SetupPlayer>,
+      botPersonalities: Map<Int, BeginnerPersonality>,
     ) {
-      val call = SavedSessionCall(state, lastScoredCells, lastPlayers)
+      val call = SavedSessionCall(state, lastScoredCells, lastPlayers, botPersonalities)
       activeWriteCount++
       maxConcurrentWrites = maxOf(maxConcurrentWrites, activeWriteCount)
       try {
@@ -1077,6 +1080,7 @@ class YahtzeeViewModelTest {
         PersistedData(
           state = botGame,
           settings = AppSettings(rollAnimationEnabled = false),
+          botPersonalities = mapOf(0 to BeginnerPersonality.BALANCED),
         ),
       )
     val viewModel =
@@ -1154,6 +1158,7 @@ class YahtzeeViewModelTest {
         PersistedData(
           state = botGame,
           settings = AppSettings(rollAnimationEnabled = false),
+          botPersonalities = mapOf(0 to BeginnerPersonality.BALANCED),
         ),
       )
     val viewModel =
@@ -1477,4 +1482,74 @@ class YahtzeeViewModelTest {
     viewModel.updateSettings { it.copy(botCommentaryEnabled = false) }
     viewModel.uiState.value.botStatusText shouldBe null
   }
+
+  @Test
+  fun beginnerPersonalitiesAreDealtUniquelyPersistedAndHonoredAcrossRestartAndPlayAgain() =
+    runTest {
+      val timing = BotTurnTiming()
+      val persistence = FakeGamePersistence()
+      val viewModel =
+        YahtzeeViewModel(
+          persistence = persistence,
+          botTurnTiming = timing,
+          botRandom = Random(1234),
+        )
+      advanceUntilIdle()
+
+      // Configure 6 Beginner bots in Setup and start a game.
+      viewModel.updateSetupPlayerType(0, PlayerType.Bot(BotIntelligence.BEGINNER))
+      repeat(YahtzeeRules.MAX_PLAYERS - 1) {
+        viewModel.addSetupBot(BotIntelligence.BEGINNER)
+      }
+      viewModel.startGameFromSetup()
+      advanceUntilIdle()
+
+      val dealtAtStart = persistence.savedSessions.last().botPersonalities
+      dealtAtStart.keys shouldBe (0 until YahtzeeRules.MAX_PLAYERS).toSet()
+      dealtAtStart.values.toSet() shouldBe BeginnerPersonality.entries.toSet()
+
+      // Play Again deals a fresh unique set of personalities and persists them.
+      viewModel.playAgain()
+      advanceUntilIdle()
+      val dealtAfterPlayAgain = persistence.savedSessions.last().botPersonalities
+      dealtAfterPlayAgain.keys shouldBe (0 until YahtzeeRules.MAX_PLAYERS).toSet()
+      dealtAfterPlayAgain.values.toSet() shouldBe BeginnerPersonality.entries.toSet()
+
+      // Restoring a persisted SAFE_SCORER bot honors its quirk (early-stops on Small Straight even
+      // while Large Straight is open) and preserves the persisted personality on subsequent saves.
+      val restoredGame =
+        YahtzeeRules.startNewGame(
+          listOf(
+            SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+            SetupPlayer("Alice", PlayerType.Human),
+          ),
+        )
+      val rolls = ArrayDeque(listOf(2, 3, 4, 5, 5))
+      val restoredPersistence =
+        FakeGamePersistence(
+          PersistedData(
+            state = restoredGame,
+            settings = AppSettings(rollAnimationEnabled = false),
+            botPersonalities = mapOf(0 to BeginnerPersonality.SAFE_SCORER),
+          ),
+        )
+      val restoredVm =
+        YahtzeeViewModel(
+          persistence = restoredPersistence,
+          botTurnTiming = timing,
+          nextDie = { rolls.removeFirst() },
+        )
+      advanceUntilIdle()
+
+      restoredVm.setBotExecutionActive(true)
+      advanceTimeBy(timing.turnStartDelayMs + timing.postSnappedRollDelayMs)
+      runCurrent()
+
+      // SAFE_SCORER banks Small Straight (30) immediately on Roll 1 instead of chasing Large
+      // Straight.
+      restoredVm.uiState.value.game.currentPlayerIndex shouldBe 1
+      restoredVm.uiState.value.game.players[0].scores[YahtzeeCategory.SMALL_STRAIGHT] shouldBe 30
+      restoredPersistence.savedSessions.last().botPersonalities shouldBe
+        mapOf(0 to BeginnerPersonality.SAFE_SCORER)
+    }
 }

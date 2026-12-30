@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.data
 
+import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -44,6 +45,7 @@ data class PersistedData(
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val settings: AppSettings = AppSettings(),
   val lastScoredCells: List<LastScoredCell> = emptyList(),
+  val botPersonalities: Map<Int, BeginnerPersonality> = emptyMap(),
 )
 
 interface GamePersistence {
@@ -53,6 +55,7 @@ interface GamePersistence {
     state: YahtzeeGameState,
     lastScoredCells: List<LastScoredCell>,
     lastPlayers: List<SetupPlayer>,
+    botPersonalities: Map<Int, BeginnerPersonality> = emptyMap(),
   )
 
   suspend fun saveSettings(settings: AppSettings)
