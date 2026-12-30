@@ -2,18 +2,18 @@ package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,18 +71,14 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -94,8 +90,11 @@ import com.yahtzeedice.app.ui.dice.DieRollTrajectory
 import com.yahtzeedice.app.ui.dice.Quat
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
-private val CategoryColumnWidth = 112.dp
-private val MinPlayerColumnWidth = 78.dp
+private val IconColumnWidth = 44.dp
+private val ScoreRowHeight = 36.dp
+private val BonusRowHeight = 36.dp
+private val GrandTotalRowHeight = 42.dp
+private val ScoreCardShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun GameScreen(
@@ -674,188 +673,188 @@ private fun ScorecardSection(
   onScoreCategory: (YahtzeeCategory) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val isDark = LocalIsDarkTheme.current
   val eligibleScores = game.eligibleScores
-  val horizontalScroll = rememberScrollState()
   val verticalScroll = rememberScrollState()
-  val density = LocalDensity.current
+  val playerCount = game.players.size.coerceAtLeast(1)
+  val activePlayerIndex = if (game.phase == GamePhase.PLAYING) game.currentPlayerIndex else -1
+  val activeColumnTint =
+    if (playerCount > 1) {
+      MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.24f else 0.30f)
+    } else {
+      Color.Transparent
+    }
+  val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+  val cardBg = MaterialTheme.colorScheme.surface
+  val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+  val bonusRowBg = MaterialTheme.colorScheme.surfaceContainerLow
 
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    tonalElevation = 1.dp,
-    modifier = modifier,
+  Column(
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = modifier.verticalScroll(verticalScroll),
   ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-      val playerCount = game.players.size.coerceAtLeast(1)
-      val availableForPlayers = (maxWidth - CategoryColumnWidth).coerceAtLeast(MinPlayerColumnWidth)
-      val columnWidth: Dp = maxOf(MinPlayerColumnWidth, availableForPlayers / playerCount)
-
-      LaunchedEffect(game.currentPlayerIndex, columnWidth) {
-        if (game.phase == GamePhase.PLAYING && game.players.size > 1) {
-          val colPx = with(density) { columnWidth.toPx() }
-          val viewportPx = with(density) { availableForPlayers.toPx() }
-          val targetStart = game.currentPlayerIndex * colPx
-          val targetEnd = targetStart + colPx
-          val scrollPos = horizontalScroll.value.toFloat()
-          if (targetStart < scrollPos) {
-            horizontalScroll.animateScrollTo(targetStart.toInt())
-          } else if (targetEnd > scrollPos + viewportPx) {
-            horizontalScroll.animateScrollTo((targetEnd - viewportPx).toInt().coerceAtLeast(0))
+    // Player header strip (omitted for 1P per NoHeader decision).
+    if (playerCount > 1) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+      ) {
+        Spacer(modifier = Modifier.width(IconColumnWidth))
+        game.players.forEachIndexed { index, card ->
+          val isActive = index == activePlayerIndex
+          val headerLabel = if (playerCount >= 3) "P${index + 1}" else card.name
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.clip(RoundedCornerShape(99.dp))
+                  .background(
+                    if (isActive) MaterialTheme.colorScheme.primary else Color.Transparent,
+                  )
+                  .padding(horizontal = if (playerCount >= 3) 8.dp else 12.dp, vertical = 3.dp),
+            ) {
+              Text(
+                text = headerLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color =
+                  if (isActive) MaterialTheme.colorScheme.onPrimary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
       }
+    }
 
-      Column(modifier = Modifier.fillMaxSize()) {
-        // Sticky player header row
+    // Upper card (no "Upper" header; ends with Bonus (+35) row).
+    Surface(
+      shape = ScoreCardShape,
+      color = cardBg,
+      border = cardBorder,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        YahtzeeCategory.upperCategories.forEach { category ->
+          ScorecardCategoryRow(
+            category = category,
+            players = game.players,
+            activePlayerIndex = activePlayerIndex,
+            eligibleScore = eligibleScores[category],
+            activeColumnTint = activeColumnTint,
+            dividerColor = dividerColor,
+            isCompact = playerCount >= 3,
+            onScoreClick = { onScoreCategory(category) },
+          )
+          HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+        }
+
+        // Bonus (+35) footer row.
         Row(
-          modifier =
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth().height(BonusRowHeight).background(bonusRowBg),
         ) {
+          ScorecardBonusLabel(modifier = Modifier.width(IconColumnWidth).fillMaxHeight())
+          Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
+          game.players.forEachIndexed { index, card ->
+            val isActive = index == activePlayerIndex
+            val text =
+              when {
+                card.upperBonus > 0 -> "35"
+                card.upperComplete -> "0"
+                else -> "${card.upperSubtotal}/63"
+              }
+            val isResolved = card.upperBonus > 0 || card.upperComplete
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.weight(1f)
+                  .fillMaxHeight()
+                  .background(if (isActive) activeColumnTint else Color.Transparent),
+            ) {
+              Text(
+                text = text,
+                style =
+                  (if (playerCount >= 3 && !isResolved) {
+                      MaterialTheme.typography.labelSmall
+                    } else {
+                      MaterialTheme.typography.bodyMedium
+                    })
+                    .copy(fontFeatureSettings = "tnum"),
+                fontWeight = if (isResolved) FontWeight.SemiBold else FontWeight.Medium,
+                color =
+                  if (isResolved) MaterialTheme.colorScheme.onSurface
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Lower card (no "Lower" header, no footer).
+    Surface(
+      shape = ScoreCardShape,
+      color = cardBg,
+      border = cardBorder,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        YahtzeeCategory.lowerCategories.forEachIndexed { idx, category ->
+          ScorecardCategoryRow(
+            category = category,
+            players = game.players,
+            activePlayerIndex = activePlayerIndex,
+            eligibleScore = eligibleScores[category],
+            activeColumnTint = activeColumnTint,
+            dividerColor = dividerColor,
+            isCompact = playerCount >= 3,
+            onScoreClick = { onScoreCategory(category) },
+          )
+          if (idx < YahtzeeCategory.lowerCategories.lastIndex) {
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+          }
+        }
+      }
+    }
+
+    // Dedicated Grand Total card.
+    Surface(
+      shape = ScoreCardShape,
+      color = cardBg,
+      border = cardBorder,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(GrandTotalRowHeight),
+      ) {
+        ScorecardTotalLabel(modifier = Modifier.width(IconColumnWidth).fillMaxHeight())
+        Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
+        game.players.forEachIndexed { index, card ->
+          val isActive = index == activePlayerIndex
           Box(
-            contentAlignment = Alignment.CenterStart,
-            modifier = Modifier.width(CategoryColumnWidth).height(46.dp).padding(start = 12.dp),
+            contentAlignment = Alignment.Center,
+            modifier =
+              Modifier.weight(1f)
+                .fillMaxHeight()
+                .background(if (isActive) activeColumnTint else Color.Transparent),
           ) {
             Text(
-              text = "CATEGORY",
-              style = MaterialTheme.typography.labelSmall,
+              text = "${card.grandTotal}",
+              style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
               fontWeight = FontWeight.Bold,
-              letterSpacing = 0.8.sp,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              color =
+                if (playerCount > 1 && isActive) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
             )
-          }
-          Row(modifier = Modifier.horizontalScroll(horizontalScroll)) {
-            game.players.forEachIndexed { index, card ->
-              val isActive = game.phase == GamePhase.PLAYING && index == game.currentPlayerIndex
-              PlayerHeaderCell(
-                card = card,
-                isActive = isActive,
-                width = columnWidth,
-              )
-            }
-          }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        // Scrollable body
-        Row(
-          modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(verticalScroll),
-        ) {
-          // Fixed category label column
-          Column(modifier = Modifier.width(CategoryColumnWidth)) {
-            YahtzeeCategory.upperCategories.forEach { category ->
-              CategoryLabelCell(
-                label = category.displayName,
-                height = 38.dp,
-              )
-              ThinRowDivider()
-            }
-            SummaryLabelCell(label = "Upper Sum", height = 31.dp)
-            ThinRowDivider()
-            SummaryLabelCell(label = "Bonus (63+)", height = 31.dp)
-            ThinRowDivider()
-            SummaryLabelCell(label = "Upper Total", height = 34.dp, emphasize = true)
-            HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-
-            YahtzeeCategory.lowerCategories.forEach { category ->
-              CategoryLabelCell(
-                label = category.displayName,
-                height = 38.dp,
-              )
-              ThinRowDivider()
-            }
-            SummaryLabelCell(label = "Lower Total", height = 34.dp, emphasize = true)
-            HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            SummaryLabelCell(
-              label = "GRAND TOTAL",
-              height = 42.dp,
-              emphasize = true,
-              isGrand = true,
-            )
-          }
-
-          // Horizontally scrollable player columns (shared scroll state with header)
-          Row(modifier = Modifier.horizontalScroll(horizontalScroll)) {
-            game.players.forEachIndexed { playerIndex, card ->
-              val isActive =
-                game.phase == GamePhase.PLAYING && playerIndex == game.currentPlayerIndex
-              Column(
-                modifier =
-                  Modifier.width(columnWidth)
-                    .background(
-                      if (isActive) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
-                      } else {
-                        Color.Transparent
-                      },
-                    ),
-              ) {
-                YahtzeeCategory.upperCategories.forEach { category ->
-                  ScoreCell(
-                    recorded = card.scores[category],
-                    preview = if (isActive) eligibleScores[category] else null,
-                    isActiveColumn = isActive,
-                    isSelectable = isActive && category in eligibleScores,
-                    height = 38.dp,
-                    onClick = { onScoreCategory(category) },
-                  )
-                  ThinRowDivider()
-                }
-                SummaryValueCell(
-                  text = "${card.upperSubtotal}",
-                  height = 31.dp,
-                  muted = card.upperSubtotal == 0,
-                )
-                ThinRowDivider()
-                SummaryValueCell(
-                  text =
-                    when {
-                      card.upperBonus > 0 -> "+${card.upperBonus}"
-                      card.upperComplete -> "0"
-                      else -> "-${card.pointsToUpperBonus}"
-                    },
-                  height = 31.dp,
-                  accent = card.upperBonus > 0,
-                  muted = card.upperBonus == 0,
-                )
-                ThinRowDivider()
-                SummaryValueCell(
-                  text = "${card.upperTotal}",
-                  height = 34.dp,
-                  emphasize = true,
-                )
-                HorizontalDivider(
-                  thickness = 1.5.dp,
-                  color = MaterialTheme.colorScheme.outlineVariant,
-                )
-
-                YahtzeeCategory.lowerCategories.forEach { category ->
-                  ScoreCell(
-                    recorded = card.scores[category],
-                    preview = if (isActive) eligibleScores[category] else null,
-                    isActiveColumn = isActive,
-                    isSelectable = isActive && category in eligibleScores,
-                    height = 38.dp,
-                    onClick = { onScoreCategory(category) },
-                  )
-                  ThinRowDivider()
-                }
-                SummaryValueCell(
-                  text = "${card.lowerTotal}",
-                  height = 34.dp,
-                  emphasize = true,
-                )
-                HorizontalDivider(
-                  thickness = 1.5.dp,
-                  color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                SummaryValueCell(
-                  text = "${card.grandTotal}",
-                  height = 42.dp,
-                  emphasize = true,
-                  isGrand = true,
-                )
-              }
-            }
           }
         }
       }
@@ -864,104 +863,39 @@ private fun ScorecardSection(
 }
 
 @Composable
-private fun PlayerHeaderCell(
-  card: PlayerScorecard,
-  isActive: Boolean,
-  width: Dp,
+private fun ScorecardCategoryRow(
+  category: YahtzeeCategory,
+  players: List<PlayerScorecard>,
+  activePlayerIndex: Int,
+  eligibleScore: Int?,
+  activeColumnTint: Color,
+  dividerColor: Color,
+  isCompact: Boolean,
+  onScoreClick: () -> Unit,
 ) {
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
-    modifier =
-      Modifier.width(width)
-        .height(46.dp)
-        .background(
-          if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-          else Color.Transparent,
-        )
-        .padding(horizontal = 4.dp),
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier.fillMaxWidth().height(ScoreRowHeight),
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center,
-    ) {
-      if (isActive) {
-        Box(
-          modifier =
-            Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-      }
-      Text(
-        text = card.name,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        color =
-          if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
-          else MaterialTheme.colorScheme.onSurface,
+    ScorecardCategoryIcon(
+      category = category,
+      modifier = Modifier.width(IconColumnWidth).fillMaxHeight(),
+    )
+    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(dividerColor))
+    players.forEachIndexed { index, card ->
+      val isActive = index == activePlayerIndex
+      val recorded = card.scores[category]
+      val preview = if (isActive && recorded == null) eligibleScore else null
+      ScoreCell(
+        recorded = recorded,
+        preview = preview,
+        isActiveColumn = isActive,
+        activeColumnTint = activeColumnTint,
+        isCompact = isCompact,
+        onClick = onScoreClick,
+        modifier = Modifier.weight(1f).fillMaxHeight(),
       )
     }
-    Text(
-      text = "${card.grandTotal}",
-      style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-      fontWeight = FontWeight.SemiBold,
-      color =
-        if (isActive) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-  }
-}
-
-@Composable
-private fun CategoryLabelCell(label: String, height: Dp) {
-  Box(
-    contentAlignment = Alignment.CenterStart,
-    modifier = Modifier.fillMaxWidth().height(height).padding(start = 12.dp, end = 4.dp),
-  ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.bodyMedium,
-      fontWeight = FontWeight.Medium,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      color = MaterialTheme.colorScheme.onSurface,
-    )
-  }
-}
-
-@Composable
-private fun SummaryLabelCell(
-  label: String,
-  height: Dp,
-  emphasize: Boolean = false,
-  isGrand: Boolean = false,
-) {
-  Box(
-    contentAlignment = Alignment.CenterStart,
-    modifier =
-      Modifier.fillMaxWidth()
-        .height(height)
-        .background(
-          when {
-            isGrand -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-            emphasize -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
-          },
-        )
-        .padding(start = 12.dp, end = 4.dp),
-  ) {
-    Text(
-      text = label,
-      style =
-        if (isGrand) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
-      fontWeight = if (emphasize || isGrand) FontWeight.Bold else FontWeight.Medium,
-      maxLines = 1,
-      color =
-        if (isGrand) MaterialTheme.colorScheme.onSecondaryContainer
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
   }
 }
 
@@ -970,107 +904,59 @@ private fun ScoreCell(
   recorded: Int?,
   preview: Int?,
   isActiveColumn: Boolean,
-  isSelectable: Boolean,
-  height: Dp,
+  activeColumnTint: Color,
+  isCompact: Boolean,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  val bgColor =
-    when {
-      isSelectable && preview != null && preview > 0 ->
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-      isSelectable -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f)
-      else -> Color.Transparent
-    }
-
   Box(
     contentAlignment = Alignment.Center,
     modifier =
-      Modifier.fillMaxWidth()
-        .height(height)
-        .background(bgColor)
-        .clickable(enabled = isSelectable, onClick = onClick),
+      modifier
+        .background(if (isActiveColumn) activeColumnTint else Color.Transparent)
+        .clickable(enabled = preview != null, onClick = onClick),
   ) {
     when {
       recorded != null -> {
         Text(
           text = "$recorded",
           style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-          fontWeight = FontWeight.Bold,
-          color =
-            if (recorded == 0) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.onSurface,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
           textAlign = TextAlign.Center,
+          maxLines = 1,
         )
       }
       preview != null -> {
-        Text(
-          text = "$preview",
-          style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-          fontWeight = if (preview > 0) FontWeight.SemiBold else FontWeight.Normal,
-          fontStyle = FontStyle.Italic,
-          color =
-            if (preview > 0) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-          textAlign = TextAlign.Center,
-        )
-      }
-      isActiveColumn -> {
-        Text(
-          text = "·",
-          color = MaterialTheme.colorScheme.outlineVariant,
-          style = MaterialTheme.typography.bodySmall,
-        )
+        // Uniform filled tonal pill with 1.dp primary border for ALL preview values (including 0).
+        Surface(
+          shape = RoundedCornerShape(99.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+          modifier =
+            Modifier.height(if (isCompact) 22.dp else 24.dp)
+              .padding(horizontal = if (isCompact) 1.dp else 0.dp),
+        ) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = if (isCompact) 7.dp else 12.dp),
+          ) {
+            Text(
+              text = "$preview",
+              style =
+                (if (isCompact) MaterialTheme.typography.labelMedium
+                  else MaterialTheme.typography.bodySmall)
+                  .copy(fontFeatureSettings = "tnum"),
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+            )
+          }
+        }
       }
     }
   }
-}
-
-@Composable
-private fun SummaryValueCell(
-  text: String,
-  height: Dp,
-  emphasize: Boolean = false,
-  accent: Boolean = false,
-  muted: Boolean = false,
-  isGrand: Boolean = false,
-) {
-  Box(
-    contentAlignment = Alignment.Center,
-    modifier =
-      Modifier.fillMaxWidth()
-        .height(height)
-        .background(
-          when {
-            isGrand -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-            emphasize -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
-          },
-        ),
-  ) {
-    Text(
-      text = text,
-      style =
-        (if (isGrand) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall)
-          .copy(fontFeatureSettings = "tnum"),
-      fontWeight = if (emphasize || isGrand || accent) FontWeight.Bold else FontWeight.Medium,
-      color =
-        when {
-          isGrand -> MaterialTheme.colorScheme.onSecondaryContainer
-          accent -> MaterialTheme.colorScheme.primary
-          muted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-          else -> MaterialTheme.colorScheme.onSurface
-        },
-      textAlign = TextAlign.Center,
-    )
-  }
-}
-
-@Composable
-private fun ThinRowDivider() {
-  HorizontalDivider(
-    thickness = 0.5.dp,
-    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-  )
 }
 
 @Composable
