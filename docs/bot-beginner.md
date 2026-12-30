@@ -179,7 +179,7 @@ To make Beginner's plans immediately legible and fun to watch without changing i
   Roll 1), `BotStatusCard` shows `"<Bot> is playing..."`.
 - **Bot Turn Animation (`BorderTrace`, `Balanced`, `Steady`)**: While any bot turn is active, a
   smooth `PathMeasure`-traced `primary` glow orbits the rounded perimeter of `BotStatusCard` at
-  constant linear speed (~`2.0 s` per orbit, ~`25%` comet arc) to visually show the app is actively
+  constant linear speed (`20 s` per orbit, ~`25%` comet arc) to visually show the app is actively
   working rather than awaiting user input. Toggleable independently via **Settings → Bots → Bot Turn
   Animation** (`AppSettings.botTurnAnimationEnabled`, default `true`).
 

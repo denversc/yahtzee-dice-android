@@ -543,7 +543,7 @@ internal fun RollButton(
   }
 }
 
-private const val BORDER_TRACE_ORBIT_DURATION_MS = 2000
+private const val BORDER_TRACE_ORBIT_DURATION_MS = 20_000
 private const val BORDER_TRACE_COMET_FRACTION = 0.25f
 private const val BORDER_TRACE_SLICE_COUNT = 20
 private const val BORDER_TRACE_PEAK_POSITION = 0.85f
