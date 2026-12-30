@@ -1,6 +1,8 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
@@ -51,7 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,9 +64,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.input.pointer.PointerInputEventHandler
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
@@ -543,6 +550,12 @@ internal fun RollButton(
 }
 
 private const val BORDER_TRACE_ORBIT_DURATION_MS = 5_000
+private const val BOT_HANDOFF_SWEEP_DURATION_MS = 1_000
+private const val SURFACE_SWEEP_SLANT_RAD = 20.0 * Math.PI / 180.0
+private val SURFACE_SWEEP_COS = kotlin.math.cos(SURFACE_SWEEP_SLANT_RAD).toFloat()
+private val SURFACE_SWEEP_SIN = kotlin.math.sin(SURFACE_SWEEP_SLANT_RAD).toFloat()
+private val SURFACE_SWEEP_TAN = SURFACE_SWEEP_SIN / SURFACE_SWEEP_COS
+private val BotHandoffSweepEasing = CubicBezierEasing(0.30f, 0f, 0.70f, 1f)
 
 /** Computes the fast-forward start offset in ms to resume the border trace at [initialProgress]. */
 internal fun borderTraceStartOffsetMs(
@@ -554,11 +567,48 @@ internal fun borderTraceStartOffsetMs(
   return (normalized * durationMs).toInt().coerceIn(0, durationMs - 1)
 }
 
+/**
+ * Computes the angled linear-gradient endpoints for a one-time left-to-right surface sheen across a
+ * `[width] x [height]` card so the entire band starts completely off the left edge at `progress =
+ * 0f` and exits completely past the right edge at `progress = 1f`.
+ */
+internal fun surfaceSweepGradientEndpoints(
+  width: Float,
+  height: Float,
+  progress: Float,
+): Pair<Offset, Offset> {
+  val halfWidth = maxOf(width * 0.26f, height * 1.35f)
+  val margin = (halfWidth / SURFACE_SWEEP_COS) + (height * 0.5f) * SURFACE_SWEEP_TAN
+  val centerX = -margin + (width + 2f * margin) * progress
+  val centerY = height * 0.5f
+  val dx = halfWidth * SURFACE_SWEEP_COS
+  val dy = halfWidth * SURFACE_SWEEP_SIN
+  return Offset(centerX - dx, centerY - dy) to Offset(centerX + dx, centerY + dy)
+}
+
+/** Raised-cosine (`sin²`) color stops for a smooth, edge-free [BotStatusCard] handoff sheen. */
+internal fun surfaceSweepColorStops(
+  color: Color,
+  peakAlpha: Float,
+): Array<Pair<Float, Color>> =
+  Array(9) { index ->
+    val t = index / 8f
+    val weight =
+      if (index == 0 || index == 8) {
+        0f
+      } else {
+        val sinVal = kotlin.math.sin(Math.PI * t)
+        (sinVal * sinVal).toFloat()
+      }
+    t to color.copy(alpha = (peakAlpha * weight).coerceIn(0f, 1f))
+  }
+
 @Composable
 internal fun BotStatusCard(
   label: String,
   borderTraceEnabled: Boolean,
   modifier: Modifier = Modifier,
+  scoreEventSequence: Int = 0,
   initialBorderTraceProgress: Float = 0f,
   onSaveBorderTraceProgress: (Float) -> Unit = {},
 ) {
@@ -566,6 +616,31 @@ internal fun BotStatusCard(
   val primaryColor = MaterialTheme.colorScheme.primary
   val isDark = LocalIsDarkTheme.current
   val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
+  val latestSweepEnabled by rememberUpdatedState(borderTraceEnabled)
+
+  // One-time left-to-right interior sheen when a bot finishes scoring and hands off directly to
+  // another bot (never fires on fresh mount from a human turn, rotation, or app resume).
+  var lastSweepScoreSeq by remember { mutableIntStateOf(scoreEventSequence) }
+  val sweepProgress = remember { Animatable(0f) }
+  LaunchedEffect(scoreEventSequence) {
+    if (scoreEventSequence > lastSweepScoreSeq) {
+      lastSweepScoreSeq = scoreEventSequence
+      if (latestSweepEnabled) {
+        sweepProgress.snapTo(0f)
+        sweepProgress.animateTo(
+          targetValue = 1f,
+          animationSpec =
+            tween(durationMillis = BOT_HANDOFF_SWEEP_DURATION_MS, easing = BotHandoffSweepEasing),
+        )
+      }
+    } else {
+      lastSweepScoreSeq = scoreEventSequence
+    }
+  }
+  val sweepStops =
+    remember(primaryColor, isDark) {
+      surfaceSweepColorStops(color = primaryColor, peakAlpha = if (isDark) 0.22f else 0.18f)
+    }
 
   val traceProgressState =
     if (borderTraceEnabled) {
@@ -636,6 +711,26 @@ internal fun BotStatusCard(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
+          .drawBehind {
+            val progress = sweepProgress.value
+            if (
+              latestSweepEnabled &&
+                progress > 0f &&
+                progress < 1f &&
+                size.width > 0f &&
+                size.height > 0f
+            ) {
+              val (start, end) =
+                surfaceSweepGradientEndpoints(
+                  width = size.width,
+                  height = size.height,
+                  progress = progress,
+                )
+              drawRect(
+                brush = Brush.linearGradient(*sweepStops, start = start, end = end),
+              )
+            }
+          }
           .padding(
             horizontal = 16.dp,
             vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding,

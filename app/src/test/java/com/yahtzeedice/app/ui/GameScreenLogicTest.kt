@@ -458,6 +458,51 @@ class GameScreenLogicTest {
     borderTraceStartOffsetMs(0.9999f, durationMs = 5_000) shouldBe 4_999
   }
 
+  @Test
+  fun surfaceSweepStartsAndEndsCompletelyOffCardWithSymmetricBellStops() {
+    val width = 380f
+    val height = 56f
+    val corners = listOf(0f to 0f, width to 0f, 0f to height, width to height)
+
+    fun gradientProjection(
+      start: androidx.compose.ui.geometry.Offset,
+      end: androidx.compose.ui.geometry.Offset,
+      x: Float,
+      y: Float,
+    ): Float {
+      val vx = end.x - start.x
+      val vy = end.y - start.y
+      return ((x - start.x) * vx + (y - start.y) * vy) / (vx * vx + vy * vy)
+    }
+
+    val (start0, end0) = surfaceSweepGradientEndpoints(width, height, progress = 0f)
+    for ((x, y) in corners) {
+      (gradientProjection(start0, end0, x, y) >= 0.9999f).shouldBeTrue()
+    }
+
+    val (startMid, endMid) = surfaceSweepGradientEndpoints(width, height, progress = 0.5f)
+    val midProj = gradientProjection(startMid, endMid, width * 0.5f, height * 0.5f)
+    (kotlin.math.abs(midProj - 0.5f) < 0.0001f).shouldBeTrue()
+
+    val (start1, end1) = surfaceSweepGradientEndpoints(width, height, progress = 1f)
+    for ((x, y) in corners) {
+      (gradientProjection(start1, end1, x, y) <= 0.0001f).shouldBeTrue()
+    }
+
+    val stops = surfaceSweepColorStops(androidx.compose.ui.graphics.Color.White, peakAlpha = 0.2f)
+    stops.first().first shouldBe 0f
+    stops.first().second.alpha shouldBe 0f
+    stops.last().first shouldBe 1f
+    stops.last().second.alpha shouldBe 0f
+    stops[4].first shouldBe 0.5f
+    (kotlin.math.abs(stops[4].second.alpha - 0.2f) < 0.0001f).shouldBeTrue()
+    // Symmetric bell curve around center.
+    (kotlin.math.abs(stops[2].second.alpha - stops[6].second.alpha) < 0.0001f).shouldBeTrue()
+    (stops[4].second.alpha > stops[3].second.alpha).shouldBeTrue()
+    (stops[3].second.alpha > stops[2].second.alpha).shouldBeTrue()
+    (stops[2].second.alpha > stops[1].second.alpha).shouldBeTrue()
+  }
+
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {
     var idx = 0
     return YahtzeeRules.roll(state) { faces[idx++] }
