@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -31,16 +32,18 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val IconSize = 21.dp
+private val DefaultIconSize = 24.dp
 
 /** Renders the locked compact 1st-column icon/label for any [YahtzeeCategory]. */
 @Composable
 fun ScorecardCategoryIcon(
   category: YahtzeeCategory,
   modifier: Modifier = Modifier,
+  iconSize: Dp = DefaultIconSize,
 ) {
   val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
   val inkColor = MaterialTheme.colorScheme.onSurface
+  val textScale = iconSize.value / 21f
 
   Box(
     contentAlignment = Alignment.Center,
@@ -57,21 +60,37 @@ fun ScorecardCategoryIcon(
           face = requireNotNull(category.faceValue),
           frameColor = strokeColor,
           pipColor = inkColor,
+          iconSize = iconSize,
         )
       YahtzeeCategory.THREE_OF_A_KIND ->
-        FramedTextIcon(text = "3×", frameColor = strokeColor, textColor = inkColor)
+        FramedTextIcon(
+          text = "3×",
+          frameColor = strokeColor,
+          textColor = inkColor,
+          iconSize = iconSize,
+          fontSizeSp = 9f * textScale,
+        )
       YahtzeeCategory.FOUR_OF_A_KIND ->
-        FramedTextIcon(text = "4×", frameColor = strokeColor, textColor = inkColor)
-      YahtzeeCategory.FULL_HOUSE -> FullHouseIcon(color = inkColor)
-      YahtzeeCategory.SMALL_STRAIGHT -> StraightArrowLabel(digit = "4", color = inkColor)
-      YahtzeeCategory.LARGE_STRAIGHT -> StraightArrowLabel(digit = "5", color = inkColor)
-      YahtzeeCategory.YAHTZEE -> YahtzeeStarIcon(color = inkColor)
+        FramedTextIcon(
+          text = "4×",
+          frameColor = strokeColor,
+          textColor = inkColor,
+          iconSize = iconSize,
+          fontSizeSp = 9f * textScale,
+        )
+      YahtzeeCategory.FULL_HOUSE -> FullHouseIcon(color = inkColor, iconSize = iconSize)
+      YahtzeeCategory.SMALL_STRAIGHT ->
+        StraightArrowLabel(digit = "4", color = inkColor, iconSize = iconSize)
+      YahtzeeCategory.LARGE_STRAIGHT ->
+        StraightArrowLabel(digit = "5", color = inkColor, iconSize = iconSize)
+      YahtzeeCategory.YAHTZEE -> YahtzeeStarIcon(color = inkColor, iconSize = iconSize)
       YahtzeeCategory.CHANCE ->
         FramedTextIcon(
           text = "?",
           frameColor = strokeColor,
           textColor = inkColor,
-          fontSizeSp = 12f,
+          iconSize = iconSize,
+          fontSizeSp = 12f * textScale,
         )
     }
   }
@@ -79,14 +98,18 @@ fun ScorecardCategoryIcon(
 
 /** Plain bold `+35` label for the Upper Bonus row. */
 @Composable
-fun ScorecardBonusLabel(modifier: Modifier = Modifier) {
+fun ScorecardBonusLabel(
+  modifier: Modifier = Modifier,
+  iconSize: Dp = DefaultIconSize,
+) {
+  val fontSize = (10.5f * (iconSize.value / 21f)).sp
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier.semantics { contentDescription = "Bonus (+35)" },
   ) {
     Text(
       text = "+35",
-      fontSize = 10.5.sp,
+      fontSize = fontSize,
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -96,14 +119,18 @@ fun ScorecardBonusLabel(modifier: Modifier = Modifier) {
 
 /** Plain bold `TOT` label for the Grand Total row. */
 @Composable
-fun ScorecardTotalLabel(modifier: Modifier = Modifier) {
+fun ScorecardTotalLabel(
+  modifier: Modifier = Modifier,
+  iconSize: Dp = DefaultIconSize,
+) {
+  val fontSize = (10.5f * (iconSize.value / 21f)).sp
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier.semantics { contentDescription = "Grand Total" },
   ) {
     Text(
       text = "TOT",
-      fontSize = 10.5.sp,
+      fontSize = fontSize,
       fontWeight = FontWeight.Bold,
       letterSpacing = (-0.2).sp,
       color = MaterialTheme.colorScheme.onSurface,
@@ -116,8 +143,9 @@ private fun OutlinedDieIcon(
   face: Int,
   frameColor: Color,
   pipColor: Color,
+  iconSize: Dp,
 ) {
-  Canvas(modifier = Modifier.size(IconSize)) {
+  Canvas(modifier = Modifier.size(iconSize)) {
     val strokePx = 1.4.dp.toPx()
     val inset = strokePx / 2f + 1.dp.toPx()
     val rectSize = Size(size.width - inset * 2f, size.height - inset * 2f)
@@ -165,9 +193,10 @@ private fun FramedTextIcon(
   text: String,
   frameColor: Color,
   textColor: Color,
+  iconSize: Dp,
   fontSizeSp: Float = 9f,
 ) {
-  Box(contentAlignment = Alignment.Center, modifier = Modifier.size(IconSize)) {
+  Box(contentAlignment = Alignment.Center, modifier = Modifier.size(iconSize)) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val strokePx = 1.4.dp.toPx()
       val inset = strokePx / 2f + 1.dp.toPx()
@@ -191,8 +220,8 @@ private fun FramedTextIcon(
 }
 
 @Composable
-private fun FullHouseIcon(color: Color) {
-  Canvas(modifier = Modifier.size(IconSize)) {
+private fun FullHouseIcon(color: Color, iconSize: Dp) {
+  Canvas(modifier = Modifier.size(iconSize)) {
     val w = size.width
     val h = size.height
     val housePath =
@@ -222,19 +251,21 @@ private fun FullHouseIcon(color: Color) {
 private fun StraightArrowLabel(
   digit: String,
   color: Color,
+  iconSize: Dp,
 ) {
+  val scale = iconSize.value / 21f
   Row(verticalAlignment = Alignment.CenterVertically) {
     Text(
       text = digit,
-      fontSize = 11.sp,
-      lineHeight = 12.sp,
+      fontSize = (11f * scale).sp,
+      lineHeight = (12f * scale).sp,
       fontWeight = FontWeight.Bold,
       color = color,
     )
-    Spacer(modifier = Modifier.width(1.5.dp))
-    Canvas(modifier = Modifier.size(width = 9.dp, height = 10.dp)) {
+    Spacer(modifier = Modifier.width((1.5f * scale).dp))
+    Canvas(modifier = Modifier.size(width = (9f * scale).dp, height = (10f * scale).dp)) {
       val cy = size.height * 0.5f
-      val strokePx = 1.4.dp.toPx()
+      val strokePx = (1.4f * scale).dp.toPx()
       drawLine(
         color = color,
         start = Offset(0f, cy),
@@ -244,9 +275,9 @@ private fun StraightArrowLabel(
       )
       val headPath =
         Path().apply {
-          moveTo(size.width - 3.6.dp.toPx(), cy - 2.6.dp.toPx())
+          moveTo(size.width - (3.6f * scale).dp.toPx(), cy - (2.6f * scale).dp.toPx())
           lineTo(size.width - 0.8.dp.toPx(), cy)
-          lineTo(size.width - 3.6.dp.toPx(), cy + 2.6.dp.toPx())
+          lineTo(size.width - (3.6f * scale).dp.toPx(), cy + (2.6f * scale).dp.toPx())
         }
       drawPath(
         path = headPath,
@@ -258,8 +289,8 @@ private fun StraightArrowLabel(
 }
 
 @Composable
-private fun YahtzeeStarIcon(color: Color) {
-  Canvas(modifier = Modifier.size(IconSize)) {
+private fun YahtzeeStarIcon(color: Color, iconSize: Dp) {
+  Canvas(modifier = Modifier.size(iconSize)) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
     val outerR = size.minDimension * 0.42f
