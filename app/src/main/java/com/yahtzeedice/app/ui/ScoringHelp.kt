@@ -37,15 +37,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.yahtzeedice.app.engine.YahtzeeCategory
 
 sealed interface ScoringHelpTarget {
@@ -305,6 +311,7 @@ fun ScoringHelpScreen(
 @Composable
 fun ScoringHelpBottomSheet(
   target: ScoringHelpTarget,
+  fullScreenEnabled: Boolean,
   onDismiss: () -> Unit,
 ) {
   val spec = HELP_SPEC_BY_TARGET[target] ?: return
@@ -314,6 +321,18 @@ fun ScoringHelpBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
   ) {
+    // Keep status bar hidden on the sheet window when Hide Status Bar mode is active.
+    if (fullScreenEnabled) {
+      val sheetView = LocalView.current
+      SideEffect {
+        val window = (sheetView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, sheetView)
+        controller.systemBarsBehavior =
+          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+        controller.show(WindowInsetsCompat.Type.navigationBars())
+      }
+    }
     Column(
       modifier =
         Modifier.fillMaxWidth()

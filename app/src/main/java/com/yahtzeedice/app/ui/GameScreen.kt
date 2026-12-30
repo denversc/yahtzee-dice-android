@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -431,6 +430,7 @@ fun GameScreen(
   helpSheetTarget?.let { target ->
     ScoringHelpBottomSheet(
       target = target,
+      fullScreenEnabled = fullScreenEnabled,
       onDismiss = { helpSheetTarget = null },
     )
   }
@@ -1782,7 +1782,7 @@ private fun ScoreCell(
         val pillWidthModifier =
           when {
             customPillWidth != null -> Modifier.width(customPillWidth)
-            isCompact -> Modifier.fillMaxWidth(0.86f).widthIn(max = 42.dp)
+            isCompact -> Modifier.width(42.dp)
             else -> Modifier.width(56.dp)
           }
         val pillHeight = customPillHeight ?: if (isCompact) 25.dp else 28.dp
