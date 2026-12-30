@@ -24,12 +24,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.ui.GameScreen
-import com.yahtzeedice.app.ui.ScoringHelpScreen
-import com.yahtzeedice.app.ui.SettingsScreen
 import com.yahtzeedice.app.ui.SetupScreen
 import com.yahtzeedice.app.ui.YahtzeeViewModel
 import com.yahtzeedice.app.ui.applyHideStatusBar
+import com.yahtzeedice.app.ui.help.ScoringHelpScreen
 import com.yahtzeedice.app.ui.horizontalParallaxTransition
+import com.yahtzeedice.app.ui.settings.SettingsScreen
 import com.yahtzeedice.app.ui.theme.YahtzeeTheme
 import com.yahtzeedice.app.ui.theme.isDarkTheme
 

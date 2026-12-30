@@ -14,18 +14,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -34,6 +37,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val DefaultIconSize = 24.dp
+
+object ScorecardIconGeometry {
+  val StrokeWidth: Dp = 1.4.dp
+  const val FrameInsetTotalDp: Float = 3.4f
+  const val BaseIconSizeDp: Float = 21f
+}
 
 /** Renders the locked compact 1st-column icon/label for any [YahtzeeCategory]. */
 @Composable
@@ -44,12 +53,10 @@ fun ScorecardCategoryIcon(
 ) {
   val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
   val inkColor = MaterialTheme.colorScheme.onSurface
-  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-  val textScale = (iconSize.value / 21f) / fontScale
 
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.semantics { contentDescription = category.displayName },
+    modifier = modifier.clearAndSetSemantics { contentDescription = category.displayName },
   ) {
     when (category) {
       YahtzeeCategory.ONES,
@@ -70,7 +77,7 @@ fun ScorecardCategoryIcon(
           frameColor = strokeColor,
           textColor = inkColor,
           iconSize = iconSize,
-          fontSizeSp = 9f * textScale,
+          fontSize = scaledIconSp(9f, iconSize),
         )
       YahtzeeCategory.FOUR_OF_A_KIND ->
         FramedTextIcon(
@@ -78,7 +85,7 @@ fun ScorecardCategoryIcon(
           frameColor = strokeColor,
           textColor = inkColor,
           iconSize = iconSize,
-          fontSizeSp = 9f * textScale,
+          fontSize = scaledIconSp(9f, iconSize),
         )
       YahtzeeCategory.FULL_HOUSE -> FullHouseIcon(color = inkColor, iconSize = iconSize)
       YahtzeeCategory.SMALL_STRAIGHT ->
@@ -92,7 +99,7 @@ fun ScorecardCategoryIcon(
           frameColor = strokeColor,
           textColor = inkColor,
           iconSize = iconSize,
-          fontSizeSp = 12f * textScale,
+          fontSize = scaledIconSp(12f, iconSize),
         )
     }
   }
@@ -104,15 +111,14 @@ fun ScorecardBonusLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
-  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-  val fontSize = (10.5f * (iconSize.value / 21f) / fontScale).sp
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.semantics { contentDescription = "Bonus (+35)" },
+    modifier = modifier.clearAndSetSemantics { contentDescription = "Bonus (+35)" },
   ) {
     Text(
       text = "+35",
-      fontSize = fontSize,
+      fontSize = scaledIconSp(10.5f, iconSize),
+      lineHeight = scaledIconSp(12f, iconSize),
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       maxLines = 1,
@@ -128,21 +134,89 @@ fun ScorecardTotalLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
-  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-  val fontSize = (10.5f * (iconSize.value / 21f) / fontScale).sp
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.semantics { contentDescription = "Grand Total" },
+    modifier = modifier.clearAndSetSemantics { contentDescription = "Grand Total" },
   ) {
     Text(
       text = "TOT",
-      fontSize = fontSize,
+      fontSize = scaledIconSp(10.5f, iconSize),
+      lineHeight = scaledIconSp(12f, iconSize),
       fontWeight = FontWeight.Bold,
-      letterSpacing = (-0.2).sp,
+      letterSpacing = scaledIconSp(-0.2f, iconSize),
       maxLines = 1,
       softWrap = false,
       color = MaterialTheme.colorScheme.onSurface,
     )
+  }
+}
+
+@Composable
+private fun scaledIconSp(baseSp: Float, iconSize: Dp): TextUnit {
+  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  return (baseSp * (iconSize.value / ScorecardIconGeometry.BaseIconSizeDp) / fontScale).sp
+}
+
+private fun DrawScope.drawIconFrame(frameColor: Color): Rect {
+  val strokePx = ScorecardIconGeometry.StrokeWidth.toPx()
+  val inset = (ScorecardIconGeometry.FrameInsetTotalDp / 2f).dp.toPx()
+  val rectSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+  val topLeft = Offset(inset, inset)
+  drawRoundRect(
+    color = frameColor,
+    topLeft = topLeft,
+    size = rectSize,
+    cornerRadius = CornerRadius(size.minDimension * 0.18f),
+    style = Stroke(width = strokePx),
+  )
+  return Rect(offset = topLeft, size = rectSize)
+}
+
+internal fun DrawScope.drawDiePips(
+  face: Int,
+  lo: Float,
+  mid: Float,
+  hi: Float,
+  top6: Float,
+  bot6: Float,
+  radius: Float,
+  color: Color,
+) {
+  fun pip(x: Float, y: Float) {
+    drawCircle(color = color, radius = radius, center = Offset(x, y))
+  }
+  when (face) {
+    1 -> pip(mid, mid)
+    2 -> {
+      pip(lo, lo)
+      pip(hi, hi)
+    }
+    3 -> {
+      pip(lo, lo)
+      pip(mid, mid)
+      pip(hi, hi)
+    }
+    4 -> {
+      pip(lo, lo)
+      pip(hi, lo)
+      pip(lo, hi)
+      pip(hi, hi)
+    }
+    5 -> {
+      pip(lo, lo)
+      pip(hi, lo)
+      pip(mid, mid)
+      pip(lo, hi)
+      pip(hi, hi)
+    }
+    6 -> {
+      pip(lo, top6)
+      pip(hi, top6)
+      pip(lo, mid)
+      pip(hi, mid)
+      pip(lo, bot6)
+      pip(hi, bot6)
+    }
   }
 }
 
@@ -154,45 +228,23 @@ private fun OutlinedDieIcon(
   iconSize: Dp,
 ) {
   Canvas(modifier = Modifier.size(iconSize)) {
-    val strokePx = 1.4.dp.toPx()
-    val inset = strokePx / 2f + 1.dp.toPx()
-    val rectSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-    val corner = CornerRadius(size.minDimension * 0.18f)
-    drawRoundRect(
-      color = frameColor,
-      topLeft = Offset(inset, inset),
-      size = rectSize,
-      cornerRadius = corner,
-      style = Stroke(width = strokePx),
+    val frame = drawIconFrame(frameColor)
+    val lo = frame.left + frame.width * 0.27f
+    val mid = frame.left + frame.width * 0.50f
+    val hi = frame.left + frame.width * 0.73f
+    val top6 = frame.top + frame.height * 0.23f
+    val bot6 = frame.top + frame.height * 0.77f
+    val pipR = frame.minDimension * (if (face == 6) 0.095f else 0.105f)
+    drawDiePips(
+      face = face,
+      lo = lo,
+      mid = mid,
+      hi = hi,
+      top6 = top6,
+      bot6 = bot6,
+      radius = pipR,
+      color = pipColor,
     )
-
-    val lo = inset + rectSize.width * 0.27f
-    val mid = inset + rectSize.width * 0.50f
-    val hi = inset + rectSize.width * 0.73f
-    val top6 = inset + rectSize.height * 0.23f
-    val bot6 = inset + rectSize.height * 0.77f
-    val pipR = rectSize.minDimension * (if (face == 6) 0.095f else 0.105f)
-
-    val pts =
-      when (face) {
-        1 -> listOf(Offset(mid, mid))
-        2 -> listOf(Offset(lo, lo), Offset(hi, hi))
-        3 -> listOf(Offset(lo, lo), Offset(mid, mid), Offset(hi, hi))
-        4 -> listOf(Offset(lo, lo), Offset(hi, lo), Offset(lo, hi), Offset(hi, hi))
-        5 ->
-          listOf(Offset(lo, lo), Offset(hi, lo), Offset(mid, mid), Offset(lo, hi), Offset(hi, hi))
-        6 ->
-          listOf(
-            Offset(lo, top6),
-            Offset(hi, top6),
-            Offset(lo, mid),
-            Offset(hi, mid),
-            Offset(lo, bot6),
-            Offset(hi, bot6),
-          )
-        else -> emptyList()
-      }
-    pts.forEach { pt -> drawCircle(color = pipColor, radius = pipR, center = pt) }
   }
 }
 
@@ -202,25 +254,14 @@ private fun FramedTextIcon(
   frameColor: Color,
   textColor: Color,
   iconSize: Dp,
-  fontSizeSp: Float = 9f,
+  fontSize: TextUnit,
 ) {
   Box(contentAlignment = Alignment.Center, modifier = Modifier.size(iconSize)) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val strokePx = 1.4.dp.toPx()
-      val inset = strokePx / 2f + 1.dp.toPx()
-      val rectSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-      drawRoundRect(
-        color = frameColor,
-        topLeft = Offset(inset, inset),
-        size = rectSize,
-        cornerRadius = CornerRadius(size.minDimension * 0.18f),
-        style = Stroke(width = strokePx),
-      )
-    }
+    Canvas(modifier = Modifier.fillMaxSize()) { drawIconFrame(frameColor) }
     Text(
       text = text,
-      fontSize = fontSizeSp.sp,
-      lineHeight = fontSizeSp.sp,
+      fontSize = fontSize,
+      lineHeight = fontSize,
       fontWeight = FontWeight.Bold,
       maxLines = 1,
       softWrap = false,
@@ -263,13 +304,12 @@ private fun StraightArrowLabel(
   color: Color,
   iconSize: Dp,
 ) {
-  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-  val scale = iconSize.value / 21f
+  val scale = iconSize.value / ScorecardIconGeometry.BaseIconSizeDp
   Row(verticalAlignment = Alignment.CenterVertically) {
     Text(
       text = digit,
-      fontSize = (11f * scale / fontScale).sp,
-      lineHeight = (12f * scale / fontScale).sp,
+      fontSize = scaledIconSp(11f, iconSize),
+      lineHeight = scaledIconSp(12f, iconSize),
       fontWeight = FontWeight.Bold,
       maxLines = 1,
       softWrap = false,
@@ -278,18 +318,18 @@ private fun StraightArrowLabel(
     Spacer(modifier = Modifier.width((1.5f * scale).dp))
     Canvas(modifier = Modifier.size(width = (9f * scale).dp, height = (10f * scale).dp)) {
       val cy = size.height * 0.5f
-      val strokePx = (1.4f * scale).dp.toPx()
+      val strokePx = (ScorecardIconGeometry.StrokeWidth * scale).toPx()
       drawLine(
         color = color,
         start = Offset(0f, cy),
-        end = Offset(size.width - 1.dp.toPx(), cy),
+        end = Offset(size.width - (1.dp * scale).toPx(), cy),
         strokeWidth = strokePx,
         cap = StrokeCap.Round,
       )
       val headPath =
         Path().apply {
           moveTo(size.width - (3.6f * scale).dp.toPx(), cy - (2.6f * scale).dp.toPx())
-          lineTo(size.width - 0.8.dp.toPx(), cy)
+          lineTo(size.width - (0.8.dp * scale).toPx(), cy)
           lineTo(size.width - (3.6f * scale).dp.toPx(), cy + (2.6f * scale).dp.toPx())
         }
       drawPath(
