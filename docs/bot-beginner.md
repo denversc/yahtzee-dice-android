@@ -138,6 +138,24 @@ When no multiple or consecutive straight pattern applies:
   12. `Sixes`
   13. `Chance`
 
+## Stakes-Aware Suspense Pacing (`Tiered`, `KeepSnappy`, `BeforeOnly`)
+
+To give animated bot turns natural tabletop tension without changing Beginner's decisions,
+`BeginnerBotStrategy` attaches a `BotDecisionPacing` tier to each `BotDecision`:
+
+| Pacing Tier | Extra Delay | Triggers                                                                                                                                                                                                                                         |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ROUTINE`   | `+0 ms`     | All ordinary holds and non-jackpot positive scores                                                                                                                                                                                               |
+| `MODERATE`  | `+250 ms`   | Two Pair chasing open `Full House` (Roll 1→2); scoring `Full House` (`25`); forced `0` scratch on ordinary categories                                                                                                                            |
+| `HIGH`      | `+400 ms`   | 4-of-a-kind chasing open `Yahtzee` or 4-in-a-row chasing open `Large Straight` (Roll 1→2); Two Pair chasing open `Full House` on the final roll (Roll 2→3); scoring `Large Straight` (`40`); forced `0` scratch on `Yahtzee` or `Large Straight` |
+| `PEAK`      | `+600 ms`   | 4-of-a-kind chasing open `Yahtzee` or 4-in-a-row chasing open `Large Straight` on the final roll (Roll 2→3); scoring `Yahtzee` (`50`)                                                                                                            |
+
+- **Placement (`BeforeOnly`)**: On `HoldAndRoll`, the extra beat runs right before rolling (even
+  when **Sticky** leaves holds unchanged). On `Score`, it runs right before committing the score
+  (leaving the normal `450 ms` turn-start gap before a consecutive bot turn).
+- **Roll Animations disabled (`KeepSnappy`)**: When `rollAnimationEnabled == false`, extra suspense
+  delays are skipped so animation-off turns remain as fast as possible.
+
 ## Tier Routing
 
 In `BotStrategies.forIntelligence`:
