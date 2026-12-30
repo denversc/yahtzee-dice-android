@@ -28,6 +28,7 @@ class GameStateCodecTest {
           themeMode = mode,
           fullScreenEnabled = false,
           rollAnimationEnabled = false,
+          botCommentaryEnabled = false,
           vibration =
             ActionFeedbackSettings(
               rollDice = false,

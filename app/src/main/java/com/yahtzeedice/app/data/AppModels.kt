@@ -27,6 +27,7 @@ data class AppSettings(
   @SerialName("theme_mode") val themeMode: ThemeMode = ThemeMode.SYSTEM,
   @SerialName("full_screen_enabled") val fullScreenEnabled: Boolean = true,
   @SerialName("roll_animation_enabled") val rollAnimationEnabled: Boolean = true,
+  @SerialName("bot_commentary_enabled") val botCommentaryEnabled: Boolean = true,
   @SerialName("vibration") val vibration: ActionFeedbackSettings = ActionFeedbackSettings(),
   @SerialName("vibrate_after_bot_turn") val vibrateAfterBotTurn: Boolean = true,
   @SerialName("sound") val sound: ActionFeedbackSettings = ActionFeedbackSettings(),
