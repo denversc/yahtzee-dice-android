@@ -71,16 +71,20 @@ object YahtzeeRules {
     return bestRun >= requiredLength
   }
 
-  fun startNewGame(playerNames: List<String>): YahtzeeGameState {
-    val clamped = playerNames.take(MAX_PLAYERS)
+  fun startNewGame(players: List<SetupPlayer>): YahtzeeGameState {
+    val clamped = players.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
-    val players = clamped.mapIndexed { index, raw ->
-      val trimmed = raw.trim()
-      PlayerScorecard(name = trimmed.ifEmpty { "Player ${index + 1}" })
+    val scorecards = clamped.mapIndexed { index, raw ->
+      val trimmed = raw.name.trim()
+      val fallback = if (raw.isBot) "Bot ${index + 1}" else "Player ${index + 1}"
+      PlayerScorecard(
+        name = trimmed.ifEmpty { fallback },
+        type = raw.type,
+      )
     }
     return YahtzeeGameState(
       phase = GamePhase.PLAYING,
-      players = players,
+      players = scorecards,
       currentPlayerIndex = 0,
       dice = INITIAL_DICE,
       held = INITIAL_HELD,
@@ -90,8 +94,12 @@ object YahtzeeRules {
     )
   }
 
+  @JvmName("startNewGameWithNames")
+  fun startNewGame(playerNames: List<String>): YahtzeeGameState =
+    startNewGame(playerNames.map { SetupPlayer(name = it, type = PlayerType.Human) })
+
   fun playAgain(state: YahtzeeGameState): YahtzeeGameState =
-    startNewGame(state.players.map { it.name })
+    startNewGame(state.players.map { SetupPlayer(name = it.name, type = it.type) })
 
   fun roll(
     state: YahtzeeGameState,
@@ -134,13 +142,17 @@ object YahtzeeRules {
       state.players.toMutableList().apply { this[state.currentPlayerIndex] = updatedPlayer }
 
     val snapshot =
-      TurnSnapshot(
-        players = state.players,
-        currentPlayerIndex = state.currentPlayerIndex,
-        dice = state.dice,
-        held = state.held,
-        rollCount = state.rollCount,
-      )
+      if (state.hasBots) {
+        null
+      } else {
+        TurnSnapshot(
+          players = state.players,
+          currentPlayerIndex = state.currentPlayerIndex,
+          dice = state.dice,
+          held = state.held,
+          rollCount = state.rollCount,
+        )
+      }
 
     val allDone = updatedPlayers.all { it.isComplete }
     return state.copy(

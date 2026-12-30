@@ -30,4 +30,6 @@ include(":app")
 
 include(":engine")
 
+include(":bot")
+
 include(":dice-physics")
