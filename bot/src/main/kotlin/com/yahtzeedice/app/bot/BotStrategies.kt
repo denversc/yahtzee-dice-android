@@ -7,12 +7,13 @@ object BotStrategies {
   /**
    * Returns the [BotStrategy] for [intelligence].
    *
-   * Higher tiers currently route to [MonkeyBotStrategy] until dedicated strategies are implemented.
+   * `INTERMEDIATE` and `EXPERT` currently route to [MonkeyBotStrategy] until their dedicated
+   * strategies are implemented.
    */
   fun forIntelligence(intelligence: BotIntelligence): BotStrategy =
     when (intelligence) {
       BotIntelligence.MONKEY -> MonkeyBotStrategy
-      BotIntelligence.BEGINNER -> MonkeyBotStrategy
+      BotIntelligence.BEGINNER -> BeginnerBotStrategy
       BotIntelligence.INTERMEDIATE -> MonkeyBotStrategy
       BotIntelligence.EXPERT -> MonkeyBotStrategy
     }
