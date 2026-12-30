@@ -1177,4 +1177,166 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.rollCount shouldBe 3
     viewModel.uiState.value.game.held shouldBe listOf(false, true, true, true, true)
   }
+
+  @Test
+  fun beginnerSuspenseDelaysAnimatedNearYahtzeeStickyRollAndJackpotScore() = runTest {
+    val timing = BotTurnTiming()
+    // Roll 1: [6, 6, 6, 6, 2] -> holds 4 sixes + HIGH suspense (+400 ms) before Roll 2.
+    // Roll 2 (rerolling index 4): rolls 1 -> [6, 6, 6, 6, 1] -> Sticky 0 toggles + PEAK (+600 ms)
+    //   before Roll 3.
+    // Roll 3 (rerolling index 4): rolls 6 -> [6, 6, 6, 6, 6] -> PEAK (+600 ms) before scoring 50.
+    val rolls = ArrayDeque(listOf(6, 6, 6, 6, 2, 1, 6))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = true),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        nextDie = { rolls.removeFirst() },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 2)
+
+    // Roll 1 settles -> 350 ms + 4 hold toggles (3 gaps * 100 ms) + 250 ms post-hold wait.
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(
+      timing.postSettleDelayMs +
+        timing.betweenHoldTogglesDelayMs * 3 +
+        timing.afterHoldsBeforeRollDelayMs,
+    )
+    runCurrent()
+    viewModel.uiState.value.game.held shouldBe listOf(true, true, true, true, false)
+    viewModel.uiState.value.game.rollCount shouldBe 1
+
+    // Must wait full HIGH suspense delay (+400 ms) before Roll 2 fires.
+    advanceTimeBy(timing.highSuspenseDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 2
+    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 1)
+
+    // Roll 2 settles -> 0 hold toggles, but must wait postSettle + PEAK (+600 ms) before Roll 3.
+    viewModel.onRollAnimationSettled(2)
+    advanceTimeBy(timing.postSettleDelayMs + timing.peakSuspenseDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 2
+
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 3
+    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 6)
+
+    // Roll 3 settles -> must wait postSettle + PEAK (+600 ms) before committing Yahtzee (50).
+    viewModel.onRollAnimationSettled(3)
+    advanceTimeBy(timing.postSettleDelayMs + timing.peakSuspenseDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
+  }
+
+  @Test
+  fun beginnerSuspenseDelaysAnimatedForcedZeroScratchBeforeScoring() = runTest {
+    val timing = BotTurnTiming()
+    val allExceptYahtzee =
+      (YahtzeeCategory.entries.toSet() - YahtzeeCategory.YAHTZEE).associateWith { 5 }
+    val state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = allExceptYahtzee,
+              type = PlayerType.Bot(BotIntelligence.BEGINNER),
+            ),
+            PlayerScorecard(name = "Alice", type = PlayerType.Human),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(1, 2, 3, 5, 6),
+        rollCount = 3,
+        rollSequence = 3,
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = state,
+          settings = AppSettings(rollAnimationEnabled = true),
+        ),
+      )
+    val viewModel = YahtzeeViewModel(persistence = persistence, botTurnTiming = timing)
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    runCurrent()
+    viewModel.onRollAnimationSettled(3)
+
+    // Forced zero scratch on YAHTZEE has HIGH pacing (+400 ms on top of 350 ms postSettleDelayMs).
+    advanceTimeBy(timing.postSettleDelayMs + timing.highSuspenseDelayMs - 1)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+
+    advanceTimeBy(1)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 0
+  }
+
+  @Test
+  fun beginnerSuspenseIsSkippedWhenRollAnimationsAreDisabled() = runTest {
+    val timing = BotTurnTiming()
+    // Roll 1 lands Yahtzee (PEAK pacing), but rollAnimationEnabled = false -> KeepSnappy skips
+    // the +600 ms suspense delay completely.
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        nextDie = { 5 },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs + timing.postSnappedRollDelayMs)
+    runCurrent()
+
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
+  }
 }

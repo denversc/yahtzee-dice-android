@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yahtzeedice.app.bot.BotDecision
+import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.BotStrategies
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
@@ -40,7 +41,18 @@ data class BotTurnTiming(
   val postSnappedRollDelayMs: Long = 500L,
   val betweenHoldTogglesDelayMs: Long = 100L,
   val afterHoldsBeforeRollDelayMs: Long = 250L,
-)
+  val moderateSuspenseDelayMs: Long = 250L,
+  val highSuspenseDelayMs: Long = 400L,
+  val peakSuspenseDelayMs: Long = 600L,
+) {
+  fun suspenseDelayMs(pacing: BotDecisionPacing): Long =
+    when (pacing) {
+      BotDecisionPacing.ROUTINE -> 0L
+      BotDecisionPacing.MODERATE -> moderateSuspenseDelayMs
+      BotDecisionPacing.HIGH -> highSuspenseDelayMs
+      BotDecisionPacing.PEAK -> peakSuspenseDelayMs
+    }
+}
 
 data class YahtzeeUiState(
   val isLoaded: Boolean = false,
@@ -449,6 +461,10 @@ class YahtzeeViewModel(
         val strategy = BotStrategies.forIntelligence(intelligence)
         when (val decision = strategy.decide(stateForDecision, botRandom)) {
           is BotDecision.Score -> {
+            val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
+            if (suspenseDelayMs > 0L) {
+              delay(suspenseDelayMs)
+            }
             performScoreCategory(decision.category, allowBot = true) ?: return
           }
           is BotDecision.HoldAndRoll -> {
@@ -470,6 +486,10 @@ class YahtzeeViewModel(
               }
               delay(botTurnTiming.afterHoldsBeforeRollDelayMs)
             }
+            val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
+            if (suspenseDelayMs > 0L) {
+              delay(suspenseDelayMs)
+            }
             performRoll(allowBot = true) ?: return
           }
         }
@@ -481,6 +501,11 @@ class YahtzeeViewModel(
         }
       }
     }
+  }
+
+  private fun currentSuspenseDelayMs(pacing: BotDecisionPacing): Long {
+    val animEnabled = synchronized(stateLock) { _uiState.value.settings.rollAnimationEnabled }
+    return if (animEnabled) botTurnTiming.suspenseDelayMs(pacing) else 0L
   }
 
   private suspend fun waitForRollVisualReadability(rollSequence: Int) {
