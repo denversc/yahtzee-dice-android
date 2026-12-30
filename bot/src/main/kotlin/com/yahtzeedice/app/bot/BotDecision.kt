@@ -3,8 +3,22 @@ package com.yahtzeedice.app.bot
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
 
+/**
+ * Dramatic pacing weight attached to a [BotDecision] so the UI turn runner can add brief suspense
+ * beats on high-stakes rerolls, jackpot scores, or forced zero scratches while keeping routine
+ * turns brisk.
+ */
+enum class BotDecisionPacing {
+  ROUTINE,
+  MODERATE,
+  HIGH,
+  PEAK,
+}
+
 /** Action chosen by a [BotStrategy] after a roll has landed. */
 sealed interface BotDecision {
+  val pacing: BotDecisionPacing
+
   /**
    * Set the held flags to [targetHeld] (`true` = held, `false` = rerolled) and roll again.
    *
@@ -13,6 +27,7 @@ sealed interface BotDecision {
    */
   data class HoldAndRoll(
     val targetHeld: List<Boolean>,
+    override val pacing: BotDecisionPacing = BotDecisionPacing.ROUTINE,
   ) : BotDecision {
     init {
       require(targetHeld.size == YahtzeeRules.DICE_COUNT) {
@@ -25,5 +40,6 @@ sealed interface BotDecision {
   /** Commit the current dice to [category] on the active player's scorecard. */
   data class Score(
     val category: YahtzeeCategory,
+    override val pacing: BotDecisionPacing = BotDecisionPacing.ROUTINE,
   ) : BotDecision
 }

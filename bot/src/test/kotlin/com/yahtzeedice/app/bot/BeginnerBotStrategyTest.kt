@@ -56,27 +56,32 @@ class BeginnerBotStrategyTest {
 
   @Test
   fun earlyStopsOnMadeHandsAndRollsFifthDieOnSmallStraightWhenLargeStraightOpen() {
-    // Open Yahtzee stops immediately on Roll 1.
+    // Open Yahtzee stops immediately on Roll 1 with PEAK pacing.
     BeginnerBotStrategy.decide(playingState(dice = listOf(4, 4, 4, 4, 4), rollCount = 1)) shouldBe
-      BotDecision.Score(YahtzeeCategory.YAHTZEE)
+      BotDecision.Score(YahtzeeCategory.YAHTZEE, pacing = BotDecisionPacing.PEAK)
 
-    // Open Large Straight stops immediately on Roll 1.
+    // Open Large Straight stops immediately on Roll 1 with HIGH pacing.
     BeginnerBotStrategy.decide(playingState(dice = listOf(2, 3, 4, 5, 6), rollCount = 1)) shouldBe
-      BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT)
+      BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT, pacing = BotDecisionPacing.HIGH)
 
-    // Open Full House stops immediately (even when 6+6+6+5+5 = 28 in Three of a Kind).
+    // Open Full House stops immediately (even when 6+6+6+5+5 = 28 in Three of a Kind) with MODERATE
+    // pacing.
     BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 5, 5), rollCount = 1)) shouldBe
-      BotDecision.Score(YahtzeeCategory.FULL_HOUSE)
+      BotDecision.Score(YahtzeeCategory.FULL_HOUSE, pacing = BotDecisionPacing.MODERATE)
 
-    // Open Small Straight with Large Straight CLOSED stops immediately on Roll 1.
+    // Open Small Straight with Large Straight CLOSED stops immediately on Roll 1 (ROUTINE).
     val largeClosed = YahtzeeCategory.entries.toSet() - YahtzeeCategory.LARGE_STRAIGHT
     BeginnerBotStrategy.decide(
       playingState(dice = listOf(2, 3, 4, 5, 5), rollCount = 1, open = largeClosed),
     ) shouldBe BotDecision.Score(YahtzeeCategory.SMALL_STRAIGHT)
 
-    // Open Small Straight with Large Straight OPEN holds 4 straight dice and rolls the 5th die.
+    // Open Small Straight with Large Straight OPEN holds 4 straight dice and rolls the 5th die
+    // (HIGH on Roll 1 -> Roll 2).
     BeginnerBotStrategy.decide(playingState(dice = listOf(2, 3, 4, 5, 5), rollCount = 1)) shouldBe
-      BotDecision.HoldAndRoll(listOf(true, true, true, true, false))
+      BotDecision.HoldAndRoll(
+        listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.HIGH,
+      )
   }
 
   @Test
@@ -146,9 +151,12 @@ class BeginnerBotStrategyTest {
 
   @Test
   fun holdPriorityFollowsPairsFirstStandardPatternsAndScorecardAwareness() {
-    // 1. 4-of-a-kind holds all 4 matching dice when upper/kind/Yahtzee open.
+    // 1. 4-of-a-kind holds all 4 matching dice when upper/kind/Yahtzee open (HIGH chasing Yahtzee).
     BeginnerBotStrategy.decide(playingState(dice = listOf(3, 6, 3, 3, 3), rollCount = 1)) shouldBe
-      BotDecision.HoldAndRoll(listOf(true, false, true, true, true))
+      BotDecision.HoldAndRoll(
+        listOf(true, false, true, true, true),
+        pacing = BotDecisionPacing.HIGH,
+      )
 
     // 1b. 4-of-a-kind when ONLY FULL_HOUSE is open holds 3 of the 4 so 2 dice can roll a pair.
     BeginnerBotStrategy.decide(
@@ -172,9 +180,12 @@ class BeginnerBotStrategyTest {
     BeginnerBotStrategy.decide(playingState(dice = listOf(3, 3, 3, 4, 5), rollCount = 1)) shouldBe
       BotDecision.HoldAndRoll(listOf(true, true, true, false, false))
 
-    // 4. Two Pair holds both pairs when FULL_HOUSE is open.
+    // 4. Two Pair holds both pairs when FULL_HOUSE is open (MODERATE chasing Full House on Roll 1).
     BeginnerBotStrategy.decide(playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1)) shouldBe
-      BotDecision.HoldAndRoll(listOf(true, true, true, false, true))
+      BotDecision.HoldAndRoll(
+        listOf(true, true, true, false, true),
+        pacing = BotDecisionPacing.MODERATE,
+      )
 
     // 4b. Two Pair when FULL_HOUSE is closed holds single best pair (open upper first, then
     // higher).
@@ -296,7 +307,13 @@ class BeginnerBotStrategyTest {
         BeginnerBotStrategy.decide(
           playingState(dice = listOf(1, 2, 3, 5, 6), rollCount = 3, open = remaining),
         )
-      decision shouldBe BotDecision.Score(expected)
+      val expectedPacing =
+        if (expected == YahtzeeCategory.YAHTZEE || expected == YahtzeeCategory.LARGE_STRAIGHT) {
+          BotDecisionPacing.HIGH
+        } else {
+          BotDecisionPacing.MODERATE
+        }
+      decision shouldBe BotDecision.Score(expected, pacing = expectedPacing)
       remaining.remove(expected)
     }
 
@@ -310,9 +327,15 @@ class BeginnerBotStrategyTest {
       )
     val openTop = topZeroOrder.toMutableSet()
     for (expected in topZeroOrder) {
+      val expectedPacing =
+        if (expected == YahtzeeCategory.YAHTZEE) {
+          BotDecisionPacing.HIGH
+        } else {
+          BotDecisionPacing.MODERATE
+        }
       BeginnerBotStrategy.decide(
         playingState(dice = listOf(4, 4, 5, 6, 6), rollCount = 3, open = openTop),
-      ) shouldBe BotDecision.Score(expected)
+      ) shouldBe BotDecision.Score(expected, pacing = expectedPacing)
       openTop.remove(expected)
     }
   }
@@ -326,7 +349,11 @@ class BeginnerBotStrategyTest {
         rollCount = 2,
         held = listOf(false, true, true, true, true),
       ),
-    ) shouldBe BotDecision.HoldAndRoll(listOf(false, true, true, true, true))
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        listOf(false, true, true, true, true),
+        pacing = BotDecisionPacing.PEAK,
+      )
 
     // 3-in-a-row straight: duplicates of 2 and 4 landed to the left -> keep already-held 2, 3, 4.
     val straightsOnly = setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT)
@@ -346,7 +373,11 @@ class BeginnerBotStrategyTest {
         rollCount = 2,
         held = listOf(false, true, false, false, true),
       ),
-    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, true, false))
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.PEAK,
+      )
 
     // 4-of-a-kind when only Full House is open:
     // - 3 already held -> keep exact 3 (0 toggles).
@@ -414,7 +445,74 @@ class BeginnerBotStrategyTest {
     // Unheld duplicates on Roll 1 still pick left-to-right deterministically.
     BeginnerBotStrategy.decide(
       playingState(dice = listOf(3, 4, 3, 5, 6), rollCount = 1),
-    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, false, true, true))
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        listOf(true, true, false, true, true),
+        pacing = BotDecisionPacing.HIGH,
+      )
+  }
+
+  @Test
+  fun suspensePacingClassifiesNearBigHandsJackpotsZeroScratchesAndRoutineMoves() {
+    // Near-Yahtzee reroll: HIGH on Roll 1 -> 2, PEAK on Roll 2 -> 3, ROUTINE if Yahtzee is closed.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 1))
+      .pacing shouldBe BotDecisionPacing.HIGH
+    BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 2))
+      .pacing shouldBe BotDecisionPacing.PEAK
+    val noYahtzee = YahtzeeCategory.entries.toSet() - YahtzeeCategory.YAHTZEE
+    BeginnerBotStrategy.decide(
+        playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 2, open = noYahtzee),
+      )
+      .pacing shouldBe BotDecisionPacing.ROUTINE
+
+    // Near-Large-Straight reroll: HIGH on Roll 1 -> 2, PEAK on Roll 2 -> 3.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 3, 4, 4), rollCount = 1))
+      .pacing shouldBe BotDecisionPacing.HIGH
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 3, 4, 4), rollCount = 2))
+      .pacing shouldBe BotDecisionPacing.PEAK
+
+    // Near-Full-House reroll (Two Pair): MODERATE on Roll 1 -> 2, HIGH on Roll 2 -> 3.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(2, 2, 5, 5, 1), rollCount = 1))
+      .pacing shouldBe BotDecisionPacing.MODERATE
+    BeginnerBotStrategy.decide(playingState(dice = listOf(2, 2, 5, 5, 1), rollCount = 2))
+      .pacing shouldBe BotDecisionPacing.HIGH
+
+    // Jackpot scores on Roll 3 (not only Roll 1/2 early stops).
+    BeginnerBotStrategy.decide(playingState(dice = listOf(5, 5, 5, 5, 5), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.YAHTZEE, pacing = BotDecisionPacing.PEAK)
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 3, 4, 5), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT, pacing = BotDecisionPacing.HIGH)
+    BeginnerBotStrategy.decide(playingState(dice = listOf(3, 3, 3, 2, 2), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.FULL_HOUSE, pacing = BotDecisionPacing.MODERATE)
+
+    // Forced zero scratches: HIGH for Yahtzee/Large Straight, MODERATE for ordinary categories.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 2, 3, 5, 6),
+        rollCount = 3,
+        open = setOf(YahtzeeCategory.YAHTZEE),
+      ),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.YAHTZEE, pacing = BotDecisionPacing.HIGH)
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 2, 3, 5, 6),
+        rollCount = 3,
+        open = setOf(YahtzeeCategory.LARGE_STRAIGHT),
+      ),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT, pacing = BotDecisionPacing.HIGH)
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(2, 2, 3, 5, 6),
+        rollCount = 3,
+        open = setOf(YahtzeeCategory.ONES),
+      ),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.ONES, pacing = BotDecisionPacing.MODERATE)
+
+    // Routine non-jackpot positive score and routine pair hold stay ROUTINE.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 3, 4, 6), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.SMALL_STRAIGHT, pacing = BotDecisionPacing.ROUTINE)
+    BeginnerBotStrategy.decide(playingState(dice = listOf(4, 4, 1, 2, 6), rollCount = 2))
+      .pacing shouldBe BotDecisionPacing.ROUTINE
   }
 
   @Test
@@ -465,7 +563,11 @@ class BeginnerBotStrategyTest {
   fun decideIsDeterministicAcrossSeedsAndSupportsOneArgOverload() {
     val state = playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1)
     val expected = BeginnerBotStrategy.decide(state)
-    expected shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, false, true))
+    expected shouldBe
+      BotDecision.HoldAndRoll(
+        listOf(true, true, true, false, true),
+        pacing = BotDecisionPacing.MODERATE,
+      )
 
     for (seed in 1..25) {
       BeginnerBotStrategy.decide(state, Random(seed)) shouldBe expected
