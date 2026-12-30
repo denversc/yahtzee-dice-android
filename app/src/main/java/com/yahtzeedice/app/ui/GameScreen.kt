@@ -97,6 +97,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1233,17 +1234,22 @@ private fun ScorecardSection(
     iconColWidth: Dp,
     iconSize: Dp,
     rowHeight: Dp,
+    estimatedColWidthDp: Float,
     isSinglePlayer: Boolean,
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
+    val safeFontScale = fontScale.coerceAtLeast(1f)
     val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
-    val exactCapSp = (dieBoxHeightDp / 0.71f / fontScale)
-    val maxScoreSp = ((rowHeight.value * 0.56f) / fontScale)
+    val exactCapSp = (dieBoxHeightDp / 0.71f / safeFontScale)
+    val maxScoreSp = ((rowHeight.value * 0.56f) / safeFontScale)
     val soloScoreFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
     val soloBonusProgressFontSize = (soloScoreFontSize.value * 0.62f).coerceAtLeast(13f).sp
     val soloPillHeight = (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
     val soloPillWidth = (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+    val effectiveMinRowHeight =
+      if (isSinglePlayer) MinRowHeight else maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
+    val compactProgressMaxSp = ((estimatedColWidthDp - 6f) / 3.1f / safeFontScale).coerceAtLeast(8f)
 
     Surface(
       shape = ScoreCardShape,
@@ -1260,7 +1266,7 @@ private fun ScorecardSection(
       ) {
         YahtzeeCategory.upperCategories.forEach { category ->
           val rowModifier =
-            if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
+            if (useScroll) Modifier.fillMaxWidth().height(effectiveMinRowHeight)
             else Modifier.fillMaxWidth().weight(1f)
           ScorecardCategoryRow(
             category = category,
@@ -1297,7 +1303,7 @@ private fun ScorecardSection(
 
         // Bonus (+35) footer row (long-press opens Upper Bonus help sheet).
         val bonusRowModifier =
-          if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
+          if (useScroll) Modifier.fillMaxWidth().height(effectiveMinRowHeight)
           else Modifier.fillMaxWidth().weight(1f)
         val latestOnBonusLongPress by rememberUpdatedState {
           onRowLongPress(ScoringHelpTarget.UpperBonus)
@@ -1325,31 +1331,21 @@ private fun ScorecardSection(
             val isResolved = card.upperBonus > 0 || card.upperComplete
             val scale =
               if (card.upperBonus > 0 && index == celebratingPlayerIndex) bonusPopScale else 1f
-            val safeFontScale = fontScale.coerceAtLeast(1f)
-            val bonusStyle =
+            val bonusFontSize =
               when {
-                isSinglePlayer && isResolved ->
-                  MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = soloScoreFontSize,
-                    fontFeatureSettings = "tnum",
-                  )
-                isSinglePlayer && !isResolved ->
-                  MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = soloBonusProgressFontSize,
-                    fontFeatureSettings = "tnum",
-                  )
-                playerCount >= 3 && !isResolved ->
-                  MaterialTheme.typography.labelSmall.copy(
-                    fontSize = (11f / safeFontScale).sp,
-                    letterSpacing = (-0.3).sp,
-                    fontFeatureSettings = "tnum",
-                  )
-                else ->
-                  MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = ((if (playerCount >= 3) 13f else 14f) / safeFontScale).sp,
-                    fontFeatureSettings = "tnum",
-                  )
+                isSinglePlayer && isResolved -> soloScoreFontSize
+                isSinglePlayer && !isResolved -> soloBonusProgressFontSize
+                playerCount >= 3 && !isResolved -> min(11f, compactProgressMaxSp).sp
+                else -> if (playerCount >= 3) 13.sp else 14.sp
               }
+            val bonusStyle =
+              MaterialTheme.typography.bodyMedium.copy(
+                fontSize = bonusFontSize,
+                lineHeight = bonusFontSize,
+                letterSpacing = if (playerCount >= 3 && !isResolved) (-0.3).sp else 0.sp,
+                fontFeatureSettings = "tnum",
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+              )
             Box(
               contentAlignment = Alignment.Center,
               modifier =
@@ -1398,12 +1394,15 @@ private fun ScorecardSection(
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
+    val safeFontScale = fontScale.coerceAtLeast(1f)
     val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
-    val exactCapSp = (dieBoxHeightDp / 0.71f / fontScale)
-    val maxScoreSp = ((rowHeight.value * 0.56f) / fontScale)
+    val exactCapSp = (dieBoxHeightDp / 0.71f / safeFontScale)
+    val maxScoreSp = ((rowHeight.value * 0.56f) / safeFontScale)
     val soloScoreFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
     val soloPillHeight = (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
     val soloPillWidth = (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+    val effectiveMinRowHeight =
+      if (isSinglePlayer) MinRowHeight else maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
 
     Surface(
       shape = ScoreCardShape,
@@ -1417,7 +1416,7 @@ private fun ScorecardSection(
       ) {
         YahtzeeCategory.lowerCategories.forEachIndexed { idx, category ->
           val rowModifier =
-            if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
+            if (useScroll) Modifier.fillMaxWidth().height(effectiveMinRowHeight)
             else Modifier.fillMaxWidth().weight(1f)
           ScorecardCategoryRow(
             category = category,
@@ -1459,10 +1458,13 @@ private fun ScorecardSection(
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
+    val safeFontScale = fontScale.coerceAtLeast(1f)
     val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
-    val exactCapSp = (dieBoxHeightDp / 0.71f / fontScale)
-    val maxScoreSp = ((rowHeight.value * 0.56f) / fontScale)
+    val exactCapSp = (dieBoxHeightDp / 0.71f / safeFontScale)
+    val maxScoreSp = ((rowHeight.value * 0.56f) / safeFontScale)
     val soloTotalFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
+    val effectiveMinRowHeight =
+      if (isSinglePlayer) MinRowHeight else maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
 
     Surface(
       shape = ScoreCardShape,
@@ -1475,7 +1477,8 @@ private fun ScorecardSection(
         },
     ) {
       val totalRowModifier =
-        if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight) else Modifier.fillMaxSize()
+        if (useScroll) Modifier.fillMaxWidth().height(effectiveMinRowHeight)
+        else Modifier.fillMaxSize()
       Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = totalRowModifier,
@@ -1494,21 +1497,16 @@ private fun ScorecardSection(
                 .fillMaxHeight()
                 .background(if (isHighlighted) activeColumnTint else Color.Transparent),
           ) {
-            val safeFontScale = fontScale.coerceAtLeast(1f)
+            val totalFontSize = if (isSinglePlayer) soloTotalFontSize else 14.sp
             Text(
               text = "${card.grandTotal}",
               style =
-                if (isSinglePlayer) {
-                  MaterialTheme.typography.titleSmall.copy(
-                    fontSize = soloTotalFontSize,
-                    fontFeatureSettings = "tnum",
-                  )
-                } else {
-                  MaterialTheme.typography.titleSmall.copy(
-                    fontSize = (14f / safeFontScale).sp,
-                    fontFeatureSettings = "tnum",
-                  )
-                },
+                MaterialTheme.typography.titleSmall.copy(
+                  fontSize = totalFontSize,
+                  lineHeight = totalFontSize,
+                  fontFeatureSettings = "tnum",
+                  platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
               fontWeight = FontWeight.Bold,
               color =
                 if (playerCount > 1 && isHighlighted) MaterialTheme.colorScheme.primary
@@ -1559,6 +1557,8 @@ private fun ScorecardSection(
             iconColWidth = iconColWidth,
             iconSize = iconSize,
             rowHeight = rowHeight,
+            estimatedColWidthDp =
+              (this@BoxWithConstraints.maxWidth.value - iconColWidth.value) * 0.5f,
             isSinglePlayer = true,
             useScroll = useScroll,
             cardModifier = sideCardModifier,
@@ -1582,18 +1582,22 @@ private fun ScorecardSection(
         )
       }
     } else {
-      val headerChrome = 34.dp
+      val safeFontScale = fontScale.coerceAtLeast(1f)
+      val effectiveMinRowHeight = maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
+      val headerChrome = maxOf(34.dp, (12f * safeFontScale + 16f).dp)
       val cardGapsAndBorders = 16.dp + 6.dp + 6.dp
       val fixedChrome = headerChrome + cardGapsAndBorders
-      val minTotalHeight = fixedChrome + MinRowHeight * 15
+      val minTotalHeight = fixedChrome + effectiveMinRowHeight * 15
       val useScroll = maxHeight < minTotalHeight
       val rowHeight =
-        if (useScroll) MinRowHeight
-        else ((maxHeight - fixedChrome) / 15f).coerceAtLeast(MinRowHeight)
+        if (useScroll) effectiveMinRowHeight
+        else ((maxHeight - fixedChrome) / 15f).coerceAtLeast(effectiveMinRowHeight)
       val iconColWidth = (rowHeight * 1.15f).coerceIn(MinIconColumnWidth, MaxIconColumnWidth)
       val iconSize = (rowHeight * 0.58f).coerceIn(21.dp, 26.dp)
-
-      val safeFontScale = fontScale.coerceAtLeast(1f)
+      val estimatedColWidthDp = ((maxWidth.value - iconColWidth.value - 2f) / playerCount)
+      val compactHeaderMaxSp =
+        ((estimatedColWidthDp - 8f) / 1.55f / safeFontScale).coerceAtLeast(9f)
+      val headerFontSize = if (playerCount >= 3) min(12f, compactHeaderMaxSp).sp else 12.sp
       val scrollContainerModifier =
         if (useScroll) Modifier.fillMaxWidth().verticalScroll(verticalScroll)
         else Modifier.fillMaxSize()
@@ -1645,7 +1649,9 @@ private fun ScorecardSection(
                     text = headerLabel,
                     style =
                       MaterialTheme.typography.labelMedium.copy(
-                        fontSize = (12f / safeFontScale).sp,
+                        fontSize = headerFontSize,
+                        lineHeight = headerFontSize,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
                       ),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -1664,6 +1670,7 @@ private fun ScorecardSection(
             iconColWidth = iconColWidth,
             iconSize = iconSize,
             rowHeight = rowHeight,
+            estimatedColWidthDp = estimatedColWidthDp,
             isSinglePlayer = false,
             useScroll = useScroll,
             cardModifier = upperCardModifier,
@@ -1841,8 +1848,15 @@ private fun ScoreCell(
   modifier: Modifier = Modifier,
 ) {
   val safeFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-  val valueFontSize = customValueFontSize ?: ((if (isCompact) 13f else 14f) / safeFontScale).sp
+  val valueFontSize = customValueFontSize ?: if (isCompact) 13.sp else 14.sp
   val pillValue = preview ?: if (isLastScored) recorded else null
+  val cellTextStyle =
+    MaterialTheme.typography.bodyMedium.copy(
+      fontSize = valueFontSize,
+      lineHeight = valueFontSize,
+      fontFeatureSettings = "tnum",
+      platformStyle = PlatformTextStyle(includeFontPadding = false),
+    )
   Box(
     contentAlignment = Alignment.Center,
     modifier =
@@ -1850,14 +1864,17 @@ private fun ScoreCell(
   ) {
     when {
       pillValue != null -> {
-        // Uniform fixed-width filled tonal pill; kept around just-recorded value until next roll.
+        // Uniform fixed-width filled tonal pill; grows cleanly with system fontScale.
+        val basePillWidth = if (isCompact) 42.dp else 56.dp
+        val scaledPillWidth = (valueFontSize.value * safeFontScale * 1.45f + 12f).dp
         val pillWidthModifier =
           when {
             customPillWidth != null -> Modifier.width(customPillWidth)
-            isCompact -> Modifier.width(42.dp)
-            else -> Modifier.width(56.dp)
+            else -> Modifier.width(maxOf(basePillWidth, scaledPillWidth))
           }
-        val pillHeight = customPillHeight ?: if (isCompact) 25.dp else 28.dp
+        val basePillHeight = if (isCompact) 25.dp else 28.dp
+        val scaledPillHeight = (valueFontSize.value * safeFontScale + 8f).dp
+        val pillHeight = customPillHeight ?: maxOf(basePillHeight, scaledPillHeight)
         Surface(
           shape = RoundedCornerShape(99.dp),
           color = MaterialTheme.colorScheme.primaryContainer,
@@ -1871,11 +1888,7 @@ private fun ScoreCell(
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Text(
               text = "$pillValue",
-              style =
-                MaterialTheme.typography.bodyMedium.copy(
-                  fontSize = valueFontSize,
-                  fontFeatureSettings = "tnum",
-                ),
+              style = cellTextStyle,
               fontWeight = if (pillValue == 0) FontWeight.Normal else FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
               textAlign = TextAlign.Center,
@@ -1888,11 +1901,7 @@ private fun ScoreCell(
       recorded != null -> {
         Text(
           text = "$recorded",
-          style =
-            MaterialTheme.typography.bodyMedium.copy(
-              fontSize = valueFontSize,
-              fontFeatureSettings = "tnum",
-            ),
+          style = cellTextStyle,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
           textAlign = TextAlign.Center,

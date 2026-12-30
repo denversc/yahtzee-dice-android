@@ -61,7 +61,7 @@ android {
     minSdk = 37
     targetSdk = 37
     versionCode = 1_000_001
-    versionName = "1.0.1-dev12"
+    versionName = "1.0.1-dev13"
     buildConfigField("String", "BUILD_TIME_UTC", "\"$formattedBuildTimeUtc\"")
   }
 
