@@ -1241,15 +1241,38 @@ private fun ScorecardSection(
   ) {
     val safeFontScale = fontScale.coerceAtLeast(1f)
     val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
-    val exactCapSp = (dieBoxHeightDp / 0.71f / safeFontScale)
-    val maxScoreSp = ((rowHeight.value * 0.56f) / safeFontScale)
-    val soloScoreFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
-    val soloBonusProgressFontSize = (soloScoreFontSize.value * 0.62f).coerceAtLeast(13f).sp
-    val soloPillHeight = (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
-    val soloPillWidth = (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+    val matchIconDp = dieBoxHeightDp / 0.71f
+    val maxRowFontDp = rowHeight.value * (if (isSinglePlayer) 0.56f else 0.64f)
+    val baseDp = (if (isSinglePlayer || playerCount == 2) 14f else 13f) * safeFontScale
+    val targetFontDp =
+      if (isSinglePlayer) {
+        min(matchIconDp, maxRowFontDp).coerceAtLeast(14f)
+      } else {
+        min(maxOf(matchIconDp, baseDp), maxRowFontDp).coerceAtLeast(14f)
+      }
+    val cellFontSize = (targetFontDp / safeFontScale).sp
+    val soloBonusProgressFontSize = (cellFontSize.value * 0.62f).coerceAtLeast(13f).sp
+    val fitProgressDp = ((estimatedColWidthDp - 8f) / 3.05f).coerceAtLeast(11f)
+    val bonusProgressFontSize =
+      if (isSinglePlayer) {
+        soloBonusProgressFontSize
+      } else {
+        (min(targetFontDp, fitProgressDp) / safeFontScale).sp
+      }
+    val pillHeight =
+      if (isSinglePlayer) {
+        (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
+      } else {
+        (rowHeight - 8.dp).coerceAtLeast((targetFontDp + 8f).dp).coerceAtMost(rowHeight - 4.dp)
+      }
+    val pillWidth =
+      if (isSinglePlayer) {
+        (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+      } else {
+        (estimatedColWidthDp * 0.80f).coerceIn(42f, 90f).dp
+      }
     val effectiveMinRowHeight =
       if (isSinglePlayer) MinRowHeight else maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
-    val compactProgressMaxSp = ((estimatedColWidthDp - 6f) / 3.1f / safeFontScale).coerceAtLeast(8f)
 
     Surface(
       shape = ScoreCardShape,
@@ -1283,9 +1306,9 @@ private fun ScorecardSection(
             isCompact = playerCount >= 3,
             iconColWidth = iconColWidth,
             iconSize = iconSize,
-            customValueFontSize = if (isSinglePlayer) soloScoreFontSize else null,
-            customPillWidth = if (isSinglePlayer) soloPillWidth else null,
-            customPillHeight = if (isSinglePlayer) soloPillHeight else null,
+            customValueFontSize = cellFontSize,
+            customPillWidth = pillWidth,
+            customPillHeight = pillHeight,
             onScoreClick = { onScoreCategory(category) },
             onLongPress = { onRowLongPress(ScoringHelpTarget.Category(category)) },
             onColumnPositioned = { colIndex, leftInRoot, rightInRoot ->
@@ -1331,13 +1354,7 @@ private fun ScorecardSection(
             val isResolved = card.upperBonus > 0 || card.upperComplete
             val scale =
               if (card.upperBonus > 0 && index == celebratingPlayerIndex) bonusPopScale else 1f
-            val bonusFontSize =
-              when {
-                isSinglePlayer && isResolved -> soloScoreFontSize
-                isSinglePlayer && !isResolved -> soloBonusProgressFontSize
-                playerCount >= 3 && !isResolved -> min(11f, compactProgressMaxSp).sp
-                else -> if (playerCount >= 3) 13.sp else 14.sp
-              }
+            val bonusFontSize = if (isResolved) cellFontSize else bonusProgressFontSize
             val bonusStyle =
               MaterialTheme.typography.bodyMedium.copy(
                 fontSize = bonusFontSize,
@@ -1390,17 +1407,35 @@ private fun ScorecardSection(
     iconColWidth: Dp,
     iconSize: Dp,
     rowHeight: Dp,
+    estimatedColWidthDp: Float,
     isSinglePlayer: Boolean,
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
     val safeFontScale = fontScale.coerceAtLeast(1f)
     val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
-    val exactCapSp = (dieBoxHeightDp / 0.71f / safeFontScale)
-    val maxScoreSp = ((rowHeight.value * 0.56f) / safeFontScale)
-    val soloScoreFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
-    val soloPillHeight = (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
-    val soloPillWidth = (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+    val matchIconDp = dieBoxHeightDp / 0.71f
+    val maxRowFontDp = rowHeight.value * (if (isSinglePlayer) 0.56f else 0.64f)
+    val baseDp = (if (isSinglePlayer || playerCount == 2) 14f else 13f) * safeFontScale
+    val targetFontDp =
+      if (isSinglePlayer) {
+        min(matchIconDp, maxRowFontDp).coerceAtLeast(14f)
+      } else {
+        min(maxOf(matchIconDp, baseDp), maxRowFontDp).coerceAtLeast(14f)
+      }
+    val cellFontSize = (targetFontDp / safeFontScale).sp
+    val pillHeight =
+      if (isSinglePlayer) {
+        (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
+      } else {
+        (rowHeight - 8.dp).coerceAtLeast((targetFontDp + 8f).dp).coerceAtMost(rowHeight - 4.dp)
+      }
+    val pillWidth =
+      if (isSinglePlayer) {
+        (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+      } else {
+        (estimatedColWidthDp * 0.80f).coerceIn(42f, 90f).dp
+      }
     val effectiveMinRowHeight =
       if (isSinglePlayer) MinRowHeight else maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
 
@@ -1433,9 +1468,9 @@ private fun ScorecardSection(
             isCompact = playerCount >= 3,
             iconColWidth = iconColWidth,
             iconSize = iconSize,
-            customValueFontSize = if (isSinglePlayer) soloScoreFontSize else null,
-            customPillWidth = if (isSinglePlayer) soloPillWidth else null,
-            customPillHeight = if (isSinglePlayer) soloPillHeight else null,
+            customValueFontSize = cellFontSize,
+            customPillWidth = pillWidth,
+            customPillHeight = pillHeight,
             onScoreClick = { onScoreCategory(category) },
             onLongPress = { onRowLongPress(ScoringHelpTarget.Category(category)) },
             onColumnPositioned = null,
@@ -1460,9 +1495,16 @@ private fun ScorecardSection(
   ) {
     val safeFontScale = fontScale.coerceAtLeast(1f)
     val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
-    val exactCapSp = (dieBoxHeightDp / 0.71f / safeFontScale)
-    val maxScoreSp = ((rowHeight.value * 0.56f) / safeFontScale)
-    val soloTotalFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
+    val matchIconDp = dieBoxHeightDp / 0.71f
+    val maxRowFontDp = rowHeight.value * (if (isSinglePlayer) 0.56f else 0.64f)
+    val baseDp = (if (isSinglePlayer || playerCount == 2) 14f else 13f) * safeFontScale
+    val targetFontDp =
+      if (isSinglePlayer) {
+        min(matchIconDp, maxRowFontDp).coerceAtLeast(14f)
+      } else {
+        min(maxOf(matchIconDp, baseDp), maxRowFontDp).coerceAtLeast(14f)
+      }
+    val totalFontSize = (targetFontDp / safeFontScale).sp
     val effectiveMinRowHeight =
       if (isSinglePlayer) MinRowHeight else maxOf(MinRowHeight, (14f * safeFontScale + 18f).dp)
 
@@ -1497,7 +1539,6 @@ private fun ScorecardSection(
                 .fillMaxHeight()
                 .background(if (isHighlighted) activeColumnTint else Color.Transparent),
           ) {
-            val totalFontSize = if (isSinglePlayer) soloTotalFontSize else 14.sp
             Text(
               text = "${card.grandTotal}",
               style =
@@ -1567,6 +1608,8 @@ private fun ScorecardSection(
             iconColWidth = iconColWidth,
             iconSize = iconSize,
             rowHeight = rowHeight,
+            estimatedColWidthDp =
+              (this@BoxWithConstraints.maxWidth.value - iconColWidth.value) * 0.5f,
             isSinglePlayer = true,
             useScroll = useScroll,
             cardModifier = sideCardModifier,
@@ -1679,6 +1722,7 @@ private fun ScorecardSection(
             iconColWidth = iconColWidth,
             iconSize = iconSize,
             rowHeight = rowHeight,
+            estimatedColWidthDp = estimatedColWidthDp,
             isSinglePlayer = false,
             useScroll = useScroll,
             cardModifier = lowerCardModifier,
