@@ -16,8 +16,8 @@ human) and **Expert** (near-optimal solver) tiers.
 - **Scorecard awareness (`Aware`)**: Before holding dice toward any pattern, Beginner checks whether
   at least one category that rewards that pattern is still open on its scorecard, so it never wastes
   rolls chasing already-filled categories.
-- **Determinism**: Given the same `(scorecard, dice, rollCount)`, `BeginnerBotStrategy.decide` is
-  completely deterministic and ignores the `Random` parameter.
+- **Determinism**: Given the same `(scorecard, dice, held, rollCount)`, `BeginnerBotStrategy.decide`
+  is completely deterministic and ignores the `Random` parameter.
 
 ## Decision Flow
 
@@ -67,16 +67,33 @@ reserved for **Intermediate** and above.
 Patterns are evaluated strictly in this order, skipping any pattern whose rewarding categories are
 all closed:
 
-| Priority | Pattern                                                                | Required Open Categories                                          | Held Dice                                                                                                                 |
-| -------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| 0        | **5-of-a-kind** _(when `Yahtzee` & matching upper closed, face `< 6`)_ | `Full House`, `Four of a Kind`, or `Three of a Kind`              | First 3 dice (`Full House` or `3×`) or first 4 dice (`4×`) so at least 1 die rerolls; otherwise falls through to Fallback |
-| 1        | **4-of-a-kind**                                                        | Matching upper, `3×`, `4×`, or `Yahtzee` _(or `Full House` only)_ | All 4 matching dice _(or 3 of the 4 when only `Full House` is open, leaving 2 dice to roll a pair)_                       |
-| 2        | **4-in-a-row straight**                                                | `Large Straight` or `Small Straight`                              | Exactly 1 die per face in the run (`3-4-5-6`, `2-3-4-5`, or `1-2-3-4`), leaving any duplicate unheld                      |
-| 3        | **3-of-a-kind**                                                        | Matching upper, `3×`, `4×`, `Full House`, or `Yahtzee`            | All 3 matching dice                                                                                                       |
-| 4        | **Two Pair**                                                           | `Full House`                                                      | All 4 dice of both pairs (rerolling the 1 odd die)                                                                        |
-| 5        | **Single Pair**                                                        | Matching upper, `3×`, `4×`, `Full House`, or `Yahtzee`            | Both dice of the best pair: prefers a face with an open upper category first, then higher face value (`6` down to `1`)    |
-| 6        | **3-in-a-row straight**                                                | `Small Straight` or `Large Straight`                              | Exactly 1 die per face in the run; prefers open-ended middle runs (`3-4-5`, `2-3-4`) over edge runs (`4-5-6`, `1-2-3`)    |
-| 7        | **Fallback (`HighestOpen`)**                                           | Any open upper box, else `Chance`, else none                      | See below                                                                                                                 |
+| Priority | Pattern                                                                | Required Open Categories                                          | Held Dice                                                                                                                                                                                     |
+| -------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0        | **5-of-a-kind** _(when `Yahtzee` & matching upper closed, face `< 6`)_ | `Full House`, `Four of a Kind`, or `Three of a Kind`              | First 3 dice (`Full House` or `3×`) or first 4 dice (`4×`) so at least 1 die rerolls; otherwise falls through to Fallback                                                                     |
+| 1        | **4-of-a-kind**                                                        | Matching upper, `3×`, `4×`, or `Yahtzee` _(or `Full House` only)_ | All 4 matching dice _(or 3 of the 4 when only `Full House` is open, leaving 2 dice to roll a pair)_                                                                                           |
+| 2        | **4-in-a-row straight**                                                | `Large Straight` or `Small Straight`                              | Exactly 1 die per face in the run (`3-4-5-6`, `2-3-4-5`, or `1-2-3-4`), leaving any duplicate unheld                                                                                          |
+| 3        | **3-of-a-kind**                                                        | Matching upper, `3×`, `4×`, `Full House`, or `Yahtzee`            | All 3 matching dice                                                                                                                                                                           |
+| 4        | **Two Pair**                                                           | `Full House`                                                      | All 4 dice of both pairs (rerolling the 1 odd die)                                                                                                                                            |
+| 5        | **Single Pair**                                                        | Matching upper, `3×`, `4×`, `Full House`, or `Yahtzee`            | Both dice of the best pair: prefers a face with an open upper category first, then the pair with more already-held dice when only `Yahtzee` applies, then higher face value (`6` down to `1`) |
+| 6        | **3-in-a-row straight**                                                | `Small Straight` or `Large Straight`                              | Exactly 1 die per face in the run; prefers open-ended middle runs (`3-4-5`, `2-3-4`) over edge runs (`4-5-6`, `1-2-3`)                                                                        |
+| 7        | **Fallback (`HighestOpen`)**                                           | Any open upper box, else `Chance`, else none                      | See below                                                                                                                                                                                     |
+
+### Sticky Holds (`Sticky`, `IncludePairs`, `LeftToRight`, `UnholdFirst`)
+
+To avoid unnecessary visual hold/unhold shuffling between rolls without changing expected score:
+
+- **Duplicate-face subsets**: When selecting a subset of matching dice (runs, 3-of-4 matching dice
+  for `Full House`, or 3/4 of a 5-of-a-kind), Beginner prefers indices that are already held in
+  `state.held` (left-to-right), then fills any remaining slots left-to-right among unheld matching
+  indices (`LeftToRight`).
+- **Equivalent Yahtzee-only pairs (`IncludePairs`)**: When two pairs are strictly equivalent
+  (neither has an open upper box and `Full House`, `Three of a Kind`, and `Four of a Kind` are all
+  closed, leaving only `Yahtzee`), Beginner prefers the pair with more already-held dice before
+  falling back to higher face value.
+- **Hold-transition ordering (`UnholdFirst`)**: When a bot's `HoldAndRoll` both unholds and holds
+  dice (such as pivoting from a pair to a straight), `YahtzeeViewModel` animates all unholds
+  left-to-right first, then all holds left-to-right, so all 5 dice never briefly appear held at
+  once.
 
 ### Fallback Hold (`HighestOpen`)
 
