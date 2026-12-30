@@ -448,6 +448,16 @@ class GameScreenLogicTest {
     (borderTraceRibbonEnvelope(-0.10f) > borderTraceRibbonEnvelope(0.10f)).shouldBeTrue()
   }
 
+  @Test
+  fun borderTraceStartOffsetMsResumesAndWrapsCleanly() {
+    borderTraceStartOffsetMs(0f, durationMs = 5_000) shouldBe 0
+    borderTraceStartOffsetMs(0.5f, durationMs = 5_000) shouldBe 2_500
+    borderTraceStartOffsetMs(1f, durationMs = 5_000) shouldBe 0
+    borderTraceStartOffsetMs(1.25f, durationMs = 5_000) shouldBe 1_250
+    borderTraceStartOffsetMs(-0.25f, durationMs = 5_000) shouldBe 3_750
+    borderTraceStartOffsetMs(0.9999f, durationMs = 5_000) shouldBe 4_999
+  }
+
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {
     var idx = 0
     return YahtzeeRules.roll(state) { faces[idx++] }

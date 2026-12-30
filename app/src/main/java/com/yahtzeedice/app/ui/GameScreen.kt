@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +110,7 @@ fun GameScreen(
     rememberSaveable(stateSaver = ScoringHelpTargetSaver) {
       mutableStateOf<ScoringHelpTarget?>(null)
     }
+  var savedBorderTraceProgress by rememberSaveable { mutableFloatStateOf(0f) }
   val latestOnHelpSheetVisibleChanged by rememberUpdatedState(onHelpSheetVisibleChanged)
   LaunchedEffect(helpSheetTarget != null) {
     latestOnHelpSheetVisibleChanged(helpSheetTarget != null)
@@ -300,6 +302,8 @@ fun GameScreen(
                 botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
               ),
             borderTraceEnabled = settings.botTurnAnimationEnabled,
+            initialBorderTraceProgress = savedBorderTraceProgress,
+            onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
             modifier = bottomSlotModifier,
           )
         } else {

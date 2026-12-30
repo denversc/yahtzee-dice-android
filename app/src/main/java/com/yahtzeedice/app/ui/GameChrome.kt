@@ -3,6 +3,8 @@ package com.yahtzeedice.app.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.StartOffsetType
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -48,9 +50,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -538,19 +542,33 @@ internal fun RollButton(
   }
 }
 
-private const val BORDER_TRACE_ORBIT_DURATION_MS = 10_000
+private const val BORDER_TRACE_ORBIT_DURATION_MS = 5_000
+
+/** Computes the fast-forward start offset in ms to resume the border trace at [initialProgress]. */
+internal fun borderTraceStartOffsetMs(
+  initialProgress: Float,
+  durationMs: Int = BORDER_TRACE_ORBIT_DURATION_MS,
+): Int {
+  if (durationMs <= 0) return 0
+  val normalized = ((initialProgress % 1f) + 1f) % 1f
+  return (normalized * durationMs).toInt().coerceIn(0, durationMs - 1)
+}
 
 @Composable
 internal fun BotStatusCard(
   label: String,
   borderTraceEnabled: Boolean,
   modifier: Modifier = Modifier,
+  initialBorderTraceProgress: Float = 0f,
+  onSaveBorderTraceProgress: (Float) -> Unit = {},
 ) {
   val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
   val primaryColor = MaterialTheme.colorScheme.primary
   val isDark = LocalIsDarkTheme.current
+  val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
   val traceProgressState =
     if (borderTraceEnabled) {
+      val startOffsetMs = remember { borderTraceStartOffsetMs(initialBorderTraceProgress) }
       val infiniteTransition = rememberInfiniteTransition(label = "bot_border_trace")
       infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -560,12 +578,19 @@ internal fun BotStatusCard(
             animation =
               tween(durationMillis = BORDER_TRACE_ORBIT_DURATION_MS, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
+            initialStartOffset = StartOffset(startOffsetMs, StartOffsetType.FastForward),
           ),
         label = "bot_border_trace_progress",
       )
     } else {
       null
     }
+
+  if (traceProgressState != null) {
+    DisposableEffect(traceProgressState) {
+      onDispose { latestOnSaveProgress(traceProgressState.value) }
+    }
+  }
 
   val borderTraceModifier =
     if (traceProgressState != null) {

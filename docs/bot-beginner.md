@@ -177,11 +177,12 @@ To make Beginner's plans immediately legible and fun to watch without changing i
 - **Settings (`Toggleable` + `BotsSubpage`)**: Controlled by **Settings → Bots → Bot Commentary**
   (`AppSettings.botCommentaryEnabled`, default `true`). When disabled (or on Monkey turns / before
   Roll 1), `BotStatusCard` shows `"<Bot> is playing..."`.
-- **Bot Turn Animation (`BorderTrace`, `Shader + Ribbon`, `Steady`)**: While any bot turn is active,
-  a single-pass AGSL `RuntimeShader` (`BotBorderTraceShader`) glides a wide, continuous ribbon of
-  light (~`42%` perimeter span, `10 s` per constant-speed orbit) directly along the `1.dp` rounded
-  perimeter of `BotStatusCard` with a smooth Gaussian halo. Toggleable independently via **Settings
-  → Bots → Bot Turn Animation** (`AppSettings.botTurnAnimationEnabled`, default `true`).
+- **Bot Turn Animation (`BorderTrace`, `Shader + Ribbon`, `Steady`, `Resume`)**: While any bot turn
+  is active, a single-pass AGSL `RuntimeShader` (`BotBorderTraceShader`) glides a wide, continuous
+  ribbon of light (~`42%` perimeter span, `5 s` per constant-speed orbit) directly along the `1.dp`
+  rounded perimeter of `BotStatusCard` with a smooth Gaussian halo, resuming from its last perimeter
+  position across human turns. Toggleable independently via **Settings → Bots → Bot Turn Animation**
+  (`AppSettings.botTurnAnimationEnabled`, default `true`).
 
 ## Tier Routing
 
