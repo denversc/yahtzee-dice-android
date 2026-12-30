@@ -149,6 +149,7 @@ private fun YahtzeeApp(
                   lastScoredCells = uiState.lastScoredCells,
                   scoreEventSequence = uiState.scoreEventSequence,
                   botHandoffFeedbackSequence = uiState.botHandoffFeedbackSequence,
+                  botStatusText = uiState.botStatusText,
                   onRoll = viewModel::roll,
                   onToggleHold = viewModel::toggleHold,
                   onScoreCategory = viewModel::scoreCategory,

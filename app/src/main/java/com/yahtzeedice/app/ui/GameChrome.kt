@@ -1,5 +1,11 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -461,7 +467,6 @@ private fun UndoMenuItem(
 internal fun RollButton(
   label: String,
   enabled: Boolean,
-  isBotTurn: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -512,13 +517,6 @@ internal fun RollButton(
           modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
-      } else if (isBotTurn) {
-        Icon(
-          imageVector = Icons.Rounded.SmartToy,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
       }
       Text(
         text = label,
@@ -527,6 +525,59 @@ internal fun RollButton(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+  }
+}
+
+@Composable
+internal fun BotStatusCard(
+  label: String,
+  modifier: Modifier = Modifier,
+) {
+  val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
+
+  // Matches RollButton's exact box height so dice tray and scorecard rows never shift on bot turns.
+  Surface(
+    shape = shape,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = modifier.heightIn(min = DiceTrayLayoutDefaults.RollButtonMinHeight),
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(
+            horizontal = 16.dp,
+            vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding,
+          ),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.SmartToy,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(20.dp),
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      AnimatedContent(
+        targetState = label,
+        transitionSpec = {
+          fadeIn(animationSpec = tween(durationMillis = 160)) togetherWith
+            fadeOut(animationSpec = tween(durationMillis = 100))
+        },
+        contentAlignment = Alignment.Center,
+        label = "bot_status_text",
+      ) { statusText ->
+        Text(
+          text = statusText,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
   }
 }

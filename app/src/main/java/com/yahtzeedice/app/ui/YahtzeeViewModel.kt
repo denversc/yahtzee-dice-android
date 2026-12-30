@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotDecisionPacing
+import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotStrategies
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
@@ -63,12 +64,14 @@ data class YahtzeeUiState(
   val lastScoredCells: List<LastScoredCell> = emptyList(),
   val scoreEventSequence: Int = 0,
   val botHandoffFeedbackSequence: Int = 0,
+  val botStatusText: String? = null,
 )
 
 class YahtzeeViewModel(
   private val persistence: GamePersistence,
   private val botTurnTiming: BotTurnTiming = BotTurnTiming(),
   private val botRandom: Random = Random.Default,
+  private val botIntentFormatter: BotIntentFormatter = CuratedBotIntentFormatter,
   private val nextDie: () -> Int = { Random.nextInt(1, 7) },
 ) : ViewModel() {
   private data class SessionRecord(
@@ -150,7 +153,12 @@ class YahtzeeViewModel(
         if (nextSettings == current.settings) {
           false
         } else {
-          _uiState.value = current.copy(settings = nextSettings)
+          _uiState.value =
+            current.copy(
+              settings = nextSettings,
+              botStatusText =
+                if (nextSettings.botCommentaryEnabled) current.botStatusText else null,
+            )
           latestSettings = nextSettings
           true
         }
@@ -223,6 +231,7 @@ class YahtzeeViewModel(
           setupPlayers = sanitizedPlayers,
           canCancelSetup = false,
           lastScoredCells = emptyList(),
+          botStatusText = null,
         )
       latestSession =
         SessionRecord(
@@ -248,6 +257,7 @@ class YahtzeeViewModel(
           game = current.game.copy(phase = GamePhase.SETUP),
           canCancelSetup =
             current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
+          botStatusText = null,
         )
       syncBotRunnerLocked()
     }
@@ -280,6 +290,7 @@ class YahtzeeViewModel(
             setupPlayers = players,
             canCancelSetup = false,
             lastScoredCells = emptyList(),
+            botStatusText = null,
           )
         latestSession =
           SessionRecord(
@@ -392,12 +403,21 @@ class YahtzeeViewModel(
             next.players
               .map { SetupPlayer(name = it.name, type = it.type) }
               .ifEmpty { current.setupPlayers }
+          val shouldClearBotStatus =
+            incrementScoreEvent ||
+              next.phase != GamePhase.PLAYING ||
+              !next.isCurrentPlayerBot ||
+              next.currentPlayerIndex != current.game.currentPlayerIndex ||
+              next.rollCount == 0 ||
+              (current.game.rollCount == 0 && next.rollCount == 1)
+          val nextBotStatusText = if (shouldClearBotStatus) null else current.botStatusText
           _uiState.value =
             current.copy(
               game = next,
               lastScoredCells = nextCells,
               scoreEventSequence = nextScoreEventSeq,
               botHandoffFeedbackSequence = nextBotHandoffSeq,
+              botStatusText = nextBotStatusText,
             )
           latestSession =
             SessionRecord(
@@ -462,12 +482,16 @@ class YahtzeeViewModel(
         when (val decision = strategy.decide(stateForDecision, botRandom)) {
           is BotDecision.Score -> {
             val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
+            if (decision.intent != null) {
+              publishBotIntent(decision.intent)
+            }
             if (suspenseDelayMs > 0L) {
               delay(suspenseDelayMs)
             }
             performScoreCategory(decision.category, allowBot = true) ?: return
           }
           is BotDecision.HoldAndRoll -> {
+            publishBotIntent(decision.intent)
             val unholdIndices =
               (0 until YahtzeeRules.DICE_COUNT).filter {
                 stateForDecision.held[it] && !decision.targetHeld[it]
@@ -499,6 +523,26 @@ class YahtzeeViewModel(
         if (botRunnerJob === currentJob) {
           botRunnerJob = null
         }
+      }
+    }
+  }
+
+  private fun publishBotIntent(intent: BotIntent?) {
+    synchronized(stateLock) {
+      val current = _uiState.value
+      if (!shouldRunBotsLocked(current)) return
+      val nextText =
+        if (intent != null && current.settings.botCommentaryEnabled) {
+          botIntentFormatter.format(
+            intent = intent,
+            previousText = current.botStatusText,
+            random = botRandom,
+          )
+        } else {
+          null
+        }
+      if (nextText != current.botStatusText) {
+        _uiState.value = current.copy(botStatusText = nextText)
       }
     }
   }

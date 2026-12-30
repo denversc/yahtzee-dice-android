@@ -93,6 +93,7 @@ fun GameScreen(
   onPlayAgain: () -> Unit,
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
+  botStatusText: String? = null,
   onRollAnimationSettled: (Int) -> Unit = {},
   onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
 ) {
@@ -286,24 +287,35 @@ fun GameScreen(
               .padding(bottom = DiceTrayLayoutDefaults.TrayBottomGap),
         )
 
-        RollButton(
-          label = rollButtonLabel(game),
-          enabled = game.canRoll && !game.isCurrentPlayerBot,
-          isBotTurn = game.isCurrentPlayerBot,
-          onClick = {
-            if (game.isCurrentPlayerBot) return@RollButton
-            feedback.trigger(
-              playSound = soundSettings.rollDice,
-              vibrate = vibrationSettings.rollDice,
-              hapticType = HapticFeedbackType.LongPress,
-            )
-            onRoll()
-          },
-          modifier =
-            Modifier.fillMaxWidth()
-              .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
-              .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding),
-        )
+        val bottomSlotModifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
+            .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding)
+
+        if (game.isCurrentPlayerBot) {
+          BotStatusCard(
+            label =
+              rollButtonLabel(
+                game = game,
+                botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
+              ),
+            modifier = bottomSlotModifier,
+          )
+        } else {
+          RollButton(
+            label = rollButtonLabel(game),
+            enabled = game.canRoll,
+            onClick = {
+              feedback.trigger(
+                playSound = soundSettings.rollDice,
+                vibrate = vibrationSettings.rollDice,
+                hapticType = HapticFeedbackType.LongPress,
+              )
+              onRoll()
+            },
+            modifier = bottomSlotModifier,
+          )
+        }
       }
     }
 

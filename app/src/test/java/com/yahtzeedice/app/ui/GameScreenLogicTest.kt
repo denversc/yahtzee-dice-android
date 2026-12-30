@@ -407,6 +407,8 @@ class GameScreenLogicTest {
     val onBotTurn = mixedMulti.copy(currentPlayerIndex = 1, rollCount = 0)
     diceTrayHeaderText(onBotTurn) shouldBe "Bot 1's turn"
     rollButtonLabel(onBotTurn) shouldBe "Bot 1 is playing..."
+    rollButtonLabel(onBotTurn, botStatusText = "Chasing Full House") shouldBe "Chasing Full House"
+    rollButtonLabel(onBotTurn, botStatusText = "   ") shouldBe "Bot 1 is playing..."
     gameTopBarTitle(onBotTurn) shouldBe "Bot 1"
     gameTopBarTitle(onBotTurn.copy(phase = GamePhase.GAME_OVER)) shouldBe "Final Scores"
 

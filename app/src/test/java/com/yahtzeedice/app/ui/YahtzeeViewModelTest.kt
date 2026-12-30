@@ -1339,4 +1339,138 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
     viewModel.uiState.value.game.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
   }
+
+  @Test
+  fun beginnerTelegraphKeepsPhraseDuringRerollAvoidsRepeatAndClearsAfterScore() = runTest {
+    val timing = BotTurnTiming()
+    // Roll 1: [6, 6, 6, 6, 2] -> ChaseYahtzee phrase #1, persists during Roll 2 tumble!
+    // Roll 2: [6, 6, 6, 6, 1] -> ChaseYahtzee phrase #2 (distinct from #1!), persists during Roll
+    // 3!
+    // Roll 3: [6, 6, 6, 6, 6] -> ScoreYahtzee phrase during PEAK pause, then cleared on handoff!
+    val rolls = ArrayDeque(listOf(6, 6, 6, 6, 2, 1, 6))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = true, botCommentaryEnabled = true),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = Random(42),
+        nextDie = { rolls.removeFirst() },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    // Before Roll 1 settles, no Telegraph phrase yet.
+    viewModel.uiState.value.botStatusText shouldBe null
+
+    // Roll 1 settles -> ChaseYahtzee phrase published before holds begin.
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+    val roll1Phrase = requireNotNull(viewModel.uiState.value.botStatusText)
+    (roll1Phrase in CuratedBotIntentFormatter.CHASE_YAHTZEE) shouldBe true
+
+    // Roll 2 fires and is tumbling -> KeepDuringRoll preserves roll1Phrase!
+    advanceTimeBy(
+      timing.betweenHoldTogglesDelayMs * 3 +
+        timing.afterHoldsBeforeRollDelayMs +
+        timing.highSuspenseDelayMs,
+    )
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 2
+    viewModel.uiState.value.botStatusText shouldBe roll1Phrase
+
+    // Roll 2 settles -> ChaseYahtzee again, must pick a DIFFERENT non-repeating phrase!
+    viewModel.onRollAnimationSettled(2)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+    val roll2Phrase = requireNotNull(viewModel.uiState.value.botStatusText)
+    (roll2Phrase in CuratedBotIntentFormatter.CHASE_YAHTZEE) shouldBe true
+    (roll2Phrase != roll1Phrase) shouldBe true
+
+    // Roll 3 fires and is tumbling -> KeepDuringRoll preserves roll2Phrase!
+    advanceTimeBy(timing.peakSuspenseDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 3
+    viewModel.uiState.value.botStatusText shouldBe roll2Phrase
+
+    // Roll 3 settles -> ScoreYahtzee phrase shown during PEAK pause before committing!
+    viewModel.onRollAnimationSettled(3)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+    val jackpotPhrase = requireNotNull(viewModel.uiState.value.botStatusText)
+    (jackpotPhrase in CuratedBotIntentFormatter.SCORE_YAHTZEE) shouldBe true
+
+    // After PEAK pause, score commits and botStatusText clears.
+    advanceTimeBy(timing.peakSuspenseDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.botStatusText shouldBe null
+  }
+
+  @Test
+  fun telegraphRespectsBotCommentarySettingAndClearsWhenDisabled() = runTest {
+    val timing = BotTurnTiming()
+    val rolls = ArrayDeque(listOf(6, 6, 6, 6, 2, 1, 3))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = true, botCommentaryEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        nextDie = { rolls.removeFirst() },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+    // Commentary disabled -> stays null throughout Beginner's decision.
+    viewModel.uiState.value.botStatusText shouldBe null
+
+    // Enabling commentary mid-turn populates on next decision; disabling clears immediately.
+    viewModel.updateSettings { it.copy(botCommentaryEnabled = true) }
+    advanceTimeBy(
+      timing.betweenHoldTogglesDelayMs * 3 +
+        timing.afterHoldsBeforeRollDelayMs +
+        timing.highSuspenseDelayMs,
+    )
+    runCurrent()
+    viewModel.onRollAnimationSettled(2)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+    (viewModel.uiState.value.botStatusText != null) shouldBe true
+
+    viewModel.updateSettings { it.copy(botCommentaryEnabled = false) }
+    viewModel.uiState.value.botStatusText shouldBe null
+  }
 }
