@@ -260,8 +260,8 @@ class DieRollTrajectory(
   }
 
   companion object {
-    const val BASE_DURATION_SEC = 0.65f
-    const val STAGGER_WINDOW_SEC = 0.50f
+    const val BASE_DURATION_SEC = 0.40f
+    const val STAGGER_WINDOW_SEC = 0.35f
     private const val ROCK_FRACTION = 0.14f
     private const val ANGULAR_SAMPLES = 80
 
@@ -345,14 +345,14 @@ class DieRollTrajectory(
       )
     }
 
-    /** Builds a synchronized Snappy roll plan staggered across a ~0.50 s settle window. */
+    /** Builds a synchronized Crisp roll plan (~0.40–0.78 s) staggered across a ~0.35 s window. */
     fun createTrayPlan(
       diceValues: List<Int>,
       held: List<Boolean>,
       rollSequence: Int,
     ): List<DieRollTrajectory?> {
       val rng = Random(rollSequence * 7919 + diceValues.hashCode() * 31)
-      val baseOffsets = floatArrayOf(0.0f, 0.12f, 0.25f, 0.37f, 0.49f)
+      val baseOffsets = floatArrayOf(0.0f, 0.085f, 0.175f, 0.26f, 0.34f)
       // Fisher-Yates shuffle so dice do not settle strictly left-to-right.
       for (i in baseOffsets.lastIndex downTo 1) {
         val j = rng.nextInt(i + 1)
@@ -365,11 +365,11 @@ class DieRollTrajectory(
           null
         } else {
           val offset =
-            (baseOffsets[index % baseOffsets.size] + (rng.nextFloat() - 0.5f) * 0.02f).coerceIn(
+            (baseOffsets[index % baseOffsets.size] + (rng.nextFloat() - 0.5f) * 0.015f).coerceIn(
               0f,
               STAGGER_WINDOW_SEC,
             )
-          val delay = index * 0.014f + rng.nextFloat() * 0.012f
+          val delay = index * 0.006f + rng.nextFloat() * 0.006f
           val duration = BASE_DURATION_SEC + offset
           create(
             targetFace = diceValues[index],

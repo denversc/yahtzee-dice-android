@@ -35,6 +35,10 @@ import kotlin.math.PI
 /** Compact primary-colored HELD badge overlapping the bottom edge of a held die slot. */
 @Composable
 fun HeldBadge(modifier: Modifier = Modifier) {
+  // Keep badge label scaled to the die slot width so it never clips at large system font sizes.
+  val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val badgeFontSize = (8.5f / fontScale).sp
+  val badgeLineHeight = (10f / fontScale).sp
   Surface(
     shape = RoundedCornerShape(99.dp),
     color = MaterialTheme.colorScheme.primary,
@@ -44,10 +48,12 @@ fun HeldBadge(modifier: Modifier = Modifier) {
       Text(
         text = "HELD",
         color = MaterialTheme.colorScheme.onPrimary,
-        fontSize = 8.5.sp,
-        lineHeight = 10.sp,
+        fontSize = badgeFontSize,
+        lineHeight = badgeLineHeight,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.6.sp,
+        letterSpacing = (0.6f / fontScale).sp,
+        maxLines = 1,
+        softWrap = false,
       )
     }
   }

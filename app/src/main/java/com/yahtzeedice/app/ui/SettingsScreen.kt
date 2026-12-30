@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Gavel
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,6 +91,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.data.GameStateStore.SoundSettings
+import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
 import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -109,13 +113,22 @@ private enum class SettingsSubpage(
     titleRes = R.string.settings_section_appearance,
     icon = Icons.Rounded.Palette,
   ),
+  VIBRATION(
+    titleRes = R.string.settings_section_vibration,
+    icon = Icons.Rounded.Vibration,
+  ),
+  SOUND(
+    titleRes = R.string.settings_section_sound,
+    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+  ),
   ABOUT(
     titleRes = R.string.settings_section_about,
     icon = Icons.Rounded.Info,
   ),
 }
 
-private val PRIMARY_HUB_SUBPAGES = listOf(SettingsSubpage.APPEARANCE)
+private val PRIMARY_HUB_SUBPAGES =
+  listOf(SettingsSubpage.APPEARANCE, SettingsSubpage.VIBRATION, SettingsSubpage.SOUND)
 private val META_HUB_SUBPAGES = listOf(SettingsSubpage.ABOUT)
 
 private data class ThemeOption(
@@ -148,8 +161,14 @@ private val THEME_OPTIONS =
 fun SettingsScreen(
   themeMode: ThemeMode,
   fullScreenEnabled: Boolean,
+  rollAnimationEnabled: Boolean,
+  vibrationSettings: VibrationSettings,
+  soundSettings: SoundSettings,
   onThemeModeSelected: (ThemeMode) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
+  onRollAnimationChanged: (Boolean) -> Unit,
+  onVibrationSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
+  onSoundSettingsChanged: ((SoundSettings) -> SoundSettings) -> Unit,
   onNavigateBack: () -> Unit,
 ) {
   var activeSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
@@ -217,9 +236,23 @@ fun SettingsScreen(
           AppearanceSettingsPage(
             themeMode = themeMode,
             fullScreenEnabled = fullScreenEnabled,
+            rollAnimationEnabled = rollAnimationEnabled,
             innerPadding = innerPadding,
             onThemeModeSelected = onThemeModeSelected,
             onFullScreenChanged = onFullScreenChanged,
+            onRollAnimationChanged = onRollAnimationChanged,
+          )
+        SettingsSubpage.VIBRATION ->
+          VibrationSettingsPage(
+            settings = vibrationSettings,
+            innerPadding = innerPadding,
+            onSettingsChanged = onVibrationSettingsChanged,
+          )
+        SettingsSubpage.SOUND ->
+          SoundSettingsPage(
+            settings = soundSettings,
+            innerPadding = innerPadding,
+            onSettingsChanged = onSoundSettingsChanged,
           )
         SettingsSubpage.ABOUT ->
           AboutSettingsPage(
@@ -323,9 +356,11 @@ private fun SettingsHubCard(
 private fun AppearanceSettingsPage(
   themeMode: ThemeMode,
   fullScreenEnabled: Boolean,
+  rollAnimationEnabled: Boolean,
   innerPadding: PaddingValues,
   onThemeModeSelected: (ThemeMode) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
+  onRollAnimationChanged: (Boolean) -> Unit,
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -362,29 +397,128 @@ private fun AppearanceSettingsPage(
 
     HorizontalDivider()
 
-    Row(
-      modifier =
-        Modifier.fillMaxWidth()
-          .heightIn(min = 56.dp)
-          .clip(MaterialTheme.shapes.small)
-          .clickable(role = Role.Switch) { onFullScreenChanged(!fullScreenEnabled) }
-          .padding(vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = stringResource(R.string.settings_full_screen_label),
-          style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-          text = stringResource(R.string.settings_full_screen_subtitle),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      Switch(checked = fullScreenEnabled, onCheckedChange = null)
+    ToggleSwitchRow(
+      title = stringResource(R.string.settings_full_screen_label),
+      subtitle = stringResource(R.string.settings_full_screen_subtitle),
+      checked = fullScreenEnabled,
+      onToggle = { onFullScreenChanged(!fullScreenEnabled) },
+    )
+
+    HorizontalDivider()
+
+    ToggleSwitchRow(
+      title = stringResource(R.string.settings_roll_animation_label),
+      subtitle = stringResource(R.string.settings_roll_animation_subtitle),
+      checked = rollAnimationEnabled,
+      onToggle = { onRollAnimationChanged(!rollAnimationEnabled) },
+    )
+  }
+}
+
+@Composable
+private fun VibrationSettingsPage(
+  settings: VibrationSettings,
+  innerPadding: PaddingValues,
+  onSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
+) {
+  SettingsSubpageColumn(innerPadding = innerPadding) {
+    Column {
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_vibrate_roll_label),
+        subtitle = stringResource(R.string.settings_vibrate_roll_subtitle),
+        checked = settings.rollDice,
+        onToggle = { onSettingsChanged { it.copy(rollDice = !it.rollDice) } },
+      )
+      HorizontalDivider()
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_vibrate_hold_label),
+        subtitle = stringResource(R.string.settings_vibrate_hold_subtitle),
+        checked = settings.holdDie,
+        onToggle = { onSettingsChanged { it.copy(holdDie = !it.holdDie) } },
+      )
+      HorizontalDivider()
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_vibrate_score_label),
+        subtitle = stringResource(R.string.settings_vibrate_score_subtitle),
+        checked = settings.scoreCategory,
+        onToggle = { onSettingsChanged { it.copy(scoreCategory = !it.scoreCategory) } },
+      )
+      HorizontalDivider()
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_vibrate_undo_label),
+        subtitle = stringResource(R.string.settings_vibrate_undo_subtitle),
+        checked = settings.undoScore,
+        onToggle = { onSettingsChanged { it.copy(undoScore = !it.undoScore) } },
+      )
     }
+  }
+}
+
+@Composable
+private fun SoundSettingsPage(
+  settings: SoundSettings,
+  innerPadding: PaddingValues,
+  onSettingsChanged: ((SoundSettings) -> SoundSettings) -> Unit,
+) {
+  SettingsSubpageColumn(innerPadding = innerPadding) {
+    Column {
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_sound_roll_label),
+        subtitle = stringResource(R.string.settings_sound_roll_subtitle),
+        checked = settings.rollDice,
+        onToggle = { onSettingsChanged { it.copy(rollDice = !it.rollDice) } },
+      )
+      HorizontalDivider()
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_sound_hold_label),
+        subtitle = stringResource(R.string.settings_sound_hold_subtitle),
+        checked = settings.holdDie,
+        onToggle = { onSettingsChanged { it.copy(holdDie = !it.holdDie) } },
+      )
+      HorizontalDivider()
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_sound_score_label),
+        subtitle = stringResource(R.string.settings_sound_score_subtitle),
+        checked = settings.scoreCategory,
+        onToggle = { onSettingsChanged { it.copy(scoreCategory = !it.scoreCategory) } },
+      )
+      HorizontalDivider()
+      ToggleSwitchRow(
+        title = stringResource(R.string.settings_sound_undo_label),
+        subtitle = stringResource(R.string.settings_sound_undo_subtitle),
+        checked = settings.undoScore,
+        onToggle = { onSettingsChanged { it.copy(undoScore = !it.undoScore) } },
+      )
+    }
+  }
+}
+
+@Composable
+private fun ToggleSwitchRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onToggle: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .heightIn(min = 56.dp)
+        .clip(MaterialTheme.shapes.small)
+        .clickable(role = Role.Switch, onClick = onToggle)
+        .padding(vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(text = title, style = MaterialTheme.typography.bodyLarge)
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Switch(checked = checked, onCheckedChange = null)
   }
 }
 

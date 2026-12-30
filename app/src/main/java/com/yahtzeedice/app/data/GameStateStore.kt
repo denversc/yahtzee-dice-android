@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.yahtzeedice.app.engine.GamePhase
@@ -26,6 +27,17 @@ class GameStateStore(private val context: Context) {
   private val lastPlayerNamesKey = stringPreferencesKey("last_player_names_json")
   private val themeModeKey = stringPreferencesKey("theme_mode")
   private val fullScreenEnabledKey = booleanPreferencesKey("full_screen_enabled")
+  private val rollAnimationEnabledKey = booleanPreferencesKey("roll_animation_enabled")
+  private val vibrateRollKey = booleanPreferencesKey("vibrate_roll_dice")
+  private val vibrateHoldKey = booleanPreferencesKey("vibrate_hold_die")
+  private val vibrateScoreKey = booleanPreferencesKey("vibrate_score_category")
+  private val vibrateUndoKey = booleanPreferencesKey("vibrate_undo_score")
+  private val soundRollKey = booleanPreferencesKey("sound_roll_dice")
+  private val soundHoldKey = booleanPreferencesKey("sound_hold_die")
+  private val soundScoreKey = booleanPreferencesKey("sound_score_category")
+  private val soundUndoKey = booleanPreferencesKey("sound_undo_score")
+  private val lastScoredPlayerIndexKey = intPreferencesKey("last_scored_player_index")
+  private val lastScoredCategoryKey = stringPreferencesKey("last_scored_category")
 
   suspend fun load(): PersistedData {
     val prefs = context.yahtzeeDataStore.data.first()
@@ -41,6 +53,21 @@ class GameStateStore(private val context: Context) {
       prefs[themeModeKey]?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
         ?: ThemeMode.SYSTEM
     val fullScreenEnabled = prefs[fullScreenEnabledKey] ?: true
+    val rollAnimationEnabled = prefs[rollAnimationEnabledKey] ?: true
+    val vibrationSettings =
+      VibrationSettings(
+        rollDice = prefs[vibrateRollKey] ?: true,
+        holdDie = prefs[vibrateHoldKey] ?: true,
+        scoreCategory = prefs[vibrateScoreKey] ?: true,
+        undoScore = prefs[vibrateUndoKey] ?: true,
+      )
+    val soundSettings =
+      SoundSettings(
+        rollDice = prefs[soundRollKey] ?: true,
+        holdDie = prefs[soundHoldKey] ?: true,
+        scoreCategory = prefs[soundScoreKey] ?: true,
+        undoScore = prefs[soundUndoKey] ?: true,
+      )
     val stateJson =
       prefs[stateKey]
         ?: return PersistedData(
@@ -48,13 +75,38 @@ class GameStateStore(private val context: Context) {
           lastPlayerNames = lastNames,
           themeMode = themeMode,
           fullScreenEnabled = fullScreenEnabled,
+          rollAnimationEnabled = rollAnimationEnabled,
+          vibrationSettings = vibrationSettings,
+          soundSettings = soundSettings,
+          lastScored = null,
         )
     val state = runCatching { decodeState(stateJson) }.getOrDefault(YahtzeeGameState())
+    val rawLastPlayer = prefs[lastScoredPlayerIndexKey]
+    val rawLastCategory =
+      prefs[lastScoredCategoryKey]?.let { name ->
+        YahtzeeCategory.entries.firstOrNull { it.name == name }
+      }
+    val lastScored =
+      if (
+        state.phase == GamePhase.PLAYING &&
+          rawLastPlayer != null &&
+          rawLastCategory != null &&
+          rawLastPlayer in state.players.indices &&
+          state.players[rawLastPlayer].scores[rawLastCategory] != null
+      ) {
+        LastScoredCell(playerIndex = rawLastPlayer, category = rawLastCategory)
+      } else {
+        null
+      }
     return PersistedData(
       state = state,
       lastPlayerNames = lastNames,
       themeMode = themeMode,
       fullScreenEnabled = fullScreenEnabled,
+      rollAnimationEnabled = rollAnimationEnabled,
+      vibrationSettings = vibrationSettings,
+      soundSettings = soundSettings,
+      lastScored = lastScored,
     )
   }
 
@@ -76,11 +128,68 @@ class GameStateStore(private val context: Context) {
     context.yahtzeeDataStore.edit { prefs -> prefs[fullScreenEnabledKey] = enabled }
   }
 
+  suspend fun saveRollAnimationEnabled(enabled: Boolean) {
+    context.yahtzeeDataStore.edit { prefs -> prefs[rollAnimationEnabledKey] = enabled }
+  }
+
+  suspend fun saveVibrationSettings(settings: VibrationSettings) {
+    context.yahtzeeDataStore.edit { prefs ->
+      prefs[vibrateRollKey] = settings.rollDice
+      prefs[vibrateHoldKey] = settings.holdDie
+      prefs[vibrateScoreKey] = settings.scoreCategory
+      prefs[vibrateUndoKey] = settings.undoScore
+    }
+  }
+
+  suspend fun saveSoundSettings(settings: SoundSettings) {
+    context.yahtzeeDataStore.edit { prefs ->
+      prefs[soundRollKey] = settings.rollDice
+      prefs[soundHoldKey] = settings.holdDie
+      prefs[soundScoreKey] = settings.scoreCategory
+      prefs[soundUndoKey] = settings.undoScore
+    }
+  }
+
+  suspend fun saveLastScored(lastScored: LastScoredCell?) {
+    context.yahtzeeDataStore.edit { prefs ->
+      if (lastScored == null) {
+        prefs.remove(lastScoredPlayerIndexKey)
+        prefs.remove(lastScoredCategoryKey)
+      } else {
+        prefs[lastScoredPlayerIndexKey] = lastScored.playerIndex
+        prefs[lastScoredCategoryKey] = lastScored.category.name
+      }
+    }
+  }
+
+  data class VibrationSettings(
+    val rollDice: Boolean = true,
+    val holdDie: Boolean = true,
+    val scoreCategory: Boolean = true,
+    val undoScore: Boolean = true,
+  )
+
+  data class SoundSettings(
+    val rollDice: Boolean = true,
+    val holdDie: Boolean = true,
+    val scoreCategory: Boolean = true,
+    val undoScore: Boolean = true,
+  )
+
+  data class LastScoredCell(
+    val playerIndex: Int,
+    val category: YahtzeeCategory,
+  )
+
   data class PersistedData(
     val state: YahtzeeGameState,
     val lastPlayerNames: List<String>,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fullScreenEnabled: Boolean = true,
+    val rollAnimationEnabled: Boolean = true,
+    val vibrationSettings: VibrationSettings = VibrationSettings(),
+    val soundSettings: SoundSettings = SoundSettings(),
+    val lastScored: LastScoredCell? = null,
   )
 
   private fun encodeStringList(items: List<String>): String =

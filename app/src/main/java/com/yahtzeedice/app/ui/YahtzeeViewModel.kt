@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yahtzeedice.app.data.GameStateStore
+import com.yahtzeedice.app.data.GameStateStore.LastScoredCell
+import com.yahtzeedice.app.data.GameStateStore.SoundSettings
+import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
@@ -20,9 +23,12 @@ data class YahtzeeUiState(
   val game: YahtzeeGameState = YahtzeeGameState(),
   val setupPlayerNames: List<String> = listOf("Player 1"),
   val canCancelSetup: Boolean = false,
-  val showNewGameConfirm: Boolean = false,
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val fullScreenEnabled: Boolean = true,
+  val rollAnimationEnabled: Boolean = true,
+  val vibrationSettings: VibrationSettings = VibrationSettings(),
+  val soundSettings: SoundSettings = SoundSettings(),
+  val lastScored: LastScoredCell? = null,
 )
 
 class YahtzeeViewModel(application: Application) : AndroidViewModel(application) {
@@ -48,6 +54,10 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
           canCancelSetup = false,
           themeMode = persisted.themeMode,
           fullScreenEnabled = persisted.fullScreenEnabled,
+          rollAnimationEnabled = persisted.rollAnimationEnabled,
+          vibrationSettings = persisted.vibrationSettings,
+          soundSettings = persisted.soundSettings,
+          lastScored = persisted.lastScored,
         )
     }
   }
@@ -60,6 +70,31 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
   fun setFullScreenEnabled(enabled: Boolean) {
     _uiState.update { it.copy(fullScreenEnabled = enabled) }
     viewModelScope.launch { store.saveFullScreenEnabled(enabled) }
+  }
+
+  fun setRollAnimationEnabled(enabled: Boolean) {
+    _uiState.update { it.copy(rollAnimationEnabled = enabled) }
+    viewModelScope.launch { store.saveRollAnimationEnabled(enabled) }
+  }
+
+  fun updateVibrationSettings(transform: (VibrationSettings) -> VibrationSettings) {
+    var updated: VibrationSettings? = null
+    _uiState.update { current ->
+      val next = transform(current.vibrationSettings)
+      updated = next
+      current.copy(vibrationSettings = next)
+    }
+    updated?.let { settings -> viewModelScope.launch { store.saveVibrationSettings(settings) } }
+  }
+
+  fun updateSoundSettings(transform: (SoundSettings) -> SoundSettings) {
+    var updated: SoundSettings? = null
+    _uiState.update { current ->
+      val next = transform(current.soundSettings)
+      updated = next
+      current.copy(soundSettings = next)
+    }
+    updated?.let { settings -> viewModelScope.launch { store.saveSoundSettings(settings) } }
   }
 
   fun updateSetupPlayerName(index: Int, name: String) {
@@ -96,24 +131,18 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
         game = newGame,
         setupPlayerNames = sanitizedNames,
         canCancelSetup = false,
-        showNewGameConfirm = false,
+        lastScored = null,
       )
     }
     viewModelScope.launch {
       store.saveLastPlayerNames(sanitizedNames)
       store.saveState(newGame)
+      store.saveLastScored(null)
     }
   }
 
-  fun openNewGameSetup(requireConfirmIfActive: Boolean = true) {
+  fun openNewGameSetup() {
     val current = _uiState.value
-    val hasProgress =
-      current.game.phase == GamePhase.PLAYING &&
-        current.game.players.any { it.scores.isNotEmpty() || current.game.rollCount > 0 }
-    if (requireConfirmIfActive && hasProgress) {
-      _uiState.update { it.copy(showNewGameConfirm = true) }
-      return
-    }
     val names =
       current.game.players
         .map { it.name }
@@ -124,17 +153,8 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
         game = it.game.copy(phase = GamePhase.SETUP),
         canCancelSetup =
           current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
-        showNewGameConfirm = false,
       )
     }
-  }
-
-  fun dismissNewGameConfirm() {
-    _uiState.update { it.copy(showNewGameConfirm = false) }
-  }
-
-  fun confirmOpenNewGameSetup() {
-    openNewGameSetup(requireConfirmIfActive = false)
   }
 
   fun cancelSetup() {
@@ -153,12 +173,12 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
     val current = _uiState.value.game
     if (current.players.isEmpty()) return
     val newGame = YahtzeeRules.playAgain(current)
-    _uiState.update { it.copy(game = newGame, canCancelSetup = false) }
-    persistGame(newGame)
+    _uiState.update { it.copy(game = newGame, canCancelSetup = false, lastScored = null) }
+    persistGame(newGame, null)
   }
 
   fun roll() {
-    updateGame { YahtzeeRules.roll(it) }
+    updateGame(nextLastScored = { _, _ -> null }) { YahtzeeRules.roll(it) }
   }
 
   fun toggleHold(index: Int) {
@@ -166,28 +186,62 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun scoreCategory(category: YahtzeeCategory) {
-    updateGame { YahtzeeRules.scoreCategory(it, category) }
+    updateGame(
+      nextLastScored = { prev, next ->
+        if (next.phase == GamePhase.GAME_OVER) {
+          null
+        } else {
+          LastScoredCell(playerIndex = prev.currentPlayerIndex, category = category)
+        }
+      },
+    ) {
+      YahtzeeRules.scoreCategory(it, category)
+    }
   }
 
   fun undoLastScore() {
-    updateGame { YahtzeeRules.undoLastScore(it) }
+    updateGame(nextLastScored = { _, _ -> null }) { YahtzeeRules.undoLastScore(it) }
   }
 
-  private fun updateGame(transform: (YahtzeeGameState) -> YahtzeeGameState) {
+  private fun updateGame(
+    nextLastScored: ((YahtzeeGameState, YahtzeeGameState) -> LastScoredCell?)? = null,
+    transform: (YahtzeeGameState) -> YahtzeeGameState,
+  ) {
     var updated: YahtzeeGameState? = null
+    var updatedLastScored: LastScoredCell? = null
+    var persistLastScored = false
     _uiState.update { current ->
       val next = transform(current.game)
       if (next === current.game) {
         current
       } else {
         updated = next
-        current.copy(game = next)
+        val nextLast =
+          if (nextLastScored != null) {
+            nextLastScored(current.game, next)
+          } else {
+            current.lastScored
+          }
+        if (nextLast != current.lastScored) {
+          updatedLastScored = nextLast
+          persistLastScored = true
+        }
+        current.copy(game = next, lastScored = nextLast)
       }
     }
-    updated?.let(::persistGame)
+    updated?.let { game ->
+      if (persistLastScored) {
+        persistGame(game, updatedLastScored)
+      } else {
+        viewModelScope.launch { store.saveState(game) }
+      }
+    }
   }
 
-  private fun persistGame(game: YahtzeeGameState) {
-    viewModelScope.launch { store.saveState(game) }
+  private fun persistGame(game: YahtzeeGameState, lastScored: LastScoredCell?) {
+    viewModelScope.launch {
+      store.saveState(game)
+      store.saveLastScored(lastScored)
+    }
   }
 }
