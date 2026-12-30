@@ -39,12 +39,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,7 +55,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -88,6 +88,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -117,6 +118,7 @@ import com.yahtzeedice.app.ui.dice.Quat
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.launch
 
@@ -163,8 +165,8 @@ private val BonusConfettiParticles: List<ConfettiParticle> =
 @Composable
 fun GameScreen(
   game: YahtzeeGameState,
-  showNewGameConfirm: Boolean,
   fullScreenEnabled: Boolean,
+  rollAnimationEnabled: Boolean,
   vibrationSettings: VibrationSettings,
   soundSettings: SoundSettings,
   lastScored: LastScoredCell?,
@@ -173,13 +175,51 @@ fun GameScreen(
   onScoreCategory: (YahtzeeCategory) -> Unit,
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
-  onDismissNewGameConfirm: () -> Unit,
-  onConfirmNewGame: () -> Unit,
   onPlayAgain: () -> Unit,
+  onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
   val view = LocalView.current
+  var helpSheetTarget by remember { mutableStateOf<ScoringHelpTarget?>(null) }
+
+  // Manage preview pill reveal timing across Roll 1 (AfterSettle) and Rolls 2-3 (KeepUntilSettled).
+  var isRolling by remember { mutableStateOf(false) }
+  var displayedEligibleScores by remember { mutableStateOf(game.eligibleScores) }
+  var lastSeenRollSeq by remember { mutableIntStateOf(game.rollSequence) }
+
+  LaunchedEffect(game.rollSequence, game.rollCount, game.dice, game.players, rollAnimationEnabled) {
+    if (game.phase != GamePhase.PLAYING || game.rollCount == 0) {
+      lastSeenRollSeq = game.rollSequence
+      isRolling = false
+      displayedEligibleScores = game.eligibleScores
+      return@LaunchedEffect
+    }
+    val isNewRoll = game.rollSequence != lastSeenRollSeq
+    lastSeenRollSeq = game.rollSequence
+    if (!isNewRoll || !rollAnimationEnabled) {
+      isRolling = false
+      displayedEligibleScores = game.eligibleScores
+    } else {
+      isRolling = true
+      if (game.rollCount == 1) {
+        displayedEligibleScores = emptyMap()
+      }
+      // On Rolls 2 & 3, keep previous displayedEligibleScores until onRollAnimationSettled fires.
+    }
+  }
+
+  // Spring lock-in pop on the just-recorded pill (live tap only; never on app restart).
+  var scorePopSeq by remember { mutableIntStateOf(0) }
+  val scorePopScale = remember { Animatable(1f) }
+  LaunchedEffect(scorePopSeq) {
+    if (scorePopSeq <= 0) return@LaunchedEffect
+    scorePopScale.snapTo(1.14f)
+    scorePopScale.animateTo(
+      targetValue = 1f,
+      animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow),
+    )
+  }
 
   fun playClickIf(enabled: Boolean) {
     if (enabled) view.playSoundEffect(SoundEffectConstants.CLICK)
@@ -262,12 +302,16 @@ fun GameScreen(
           onUndo()
         },
         onNewGameClick = onNewGameClick,
+        onHelpClick = onHelpClick,
         onSettingsClick = onSettingsClick,
       )
 
       ScorecardSection(
         game = game,
+        eligibleScores = displayedEligibleScores,
+        scoringEnabled = !isRolling,
         lastScored = lastScored,
+        lastScoredPopScale = scorePopScale.value,
         celebratingPlayerIndex = celebratingPlayerIndex,
         bonusPopScale = bonusPopScale.value,
         onBonusCellPositioned = { playerIndex, centerInRoot ->
@@ -281,20 +325,34 @@ fun GameScreen(
           if (vibrationSettings.scoreCategory) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           }
+          scorePopSeq++
           onScoreCategory(category)
+        },
+        onRowLongPress = { target ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          helpSheetTarget = target
         },
         modifier =
           Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
       )
 
       if (game.phase == GamePhase.GAME_OVER) {
-        GameOverBanner(
-          onPlayAgain = onPlayAgain,
-          modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
-        )
+        // Reserve the exact height of DiceTrayCard + RollButton so scorecard rows never resize.
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+          BottomActionSlotSpacer()
+          GameOverBanner(
+            onPlayAgain = onPlayAgain,
+            modifier = Modifier.padding(horizontal = 12.dp),
+          )
+        }
       } else {
         DiceTrayCard(
           game = game,
+          rollAnimationEnabled = rollAnimationEnabled,
+          onRollAnimationSettled = {
+            isRolling = false
+            displayedEligibleScores = game.eligibleScores
+          },
           onToggleHold = { index ->
             playClickIf(soundSettings.holdDie)
             if (vibrationSettings.holdDie) {
@@ -370,22 +428,42 @@ fun GameScreen(
     }
   }
 
-  if (showNewGameConfirm) {
-    AlertDialog(
-      onDismissRequest = onDismissNewGameConfirm,
-      title = { Text("Start a new game?") },
-      text = { Text("Your current game scores will be replaced.") },
-      confirmButton = {
-        Button(onClick = onConfirmNewGame) {
-          Text("New Game")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = onDismissNewGameConfirm) {
-          Text("Cancel")
-        }
-      },
+  helpSheetTarget?.let { target ->
+    ScoringHelpBottomSheet(
+      target = target,
+      onDismiss = { helpSheetTarget = null },
     )
+  }
+}
+
+@Composable
+private fun BottomActionSlotSpacer(modifier: Modifier = Modifier) {
+  Column(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    // Matches DiceTrayCard vertical geometry without spinning up the AGSL shader.
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier =
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
+    ) {
+      Text(
+        text = "Roll 1 of 3",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.alpha(0f),
+      )
+      Spacer(modifier = Modifier.height(14.dp))
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        repeat(YahtzeeRules.DICE_COUNT) {
+          Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
+        }
+      }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(52.dp))
+    Spacer(modifier = Modifier.height(12.dp))
   }
 }
 
@@ -482,9 +560,16 @@ private fun GameTopBar(
   game: YahtzeeGameState,
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
+  onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
 ) {
   val activeName = game.currentPlayer?.name ?: "Yahtzee"
+  val titleText =
+    if (game.phase == GamePhase.GAME_OVER && game.players.size > 1) {
+      "Final Scores"
+    } else {
+      activeName
+    }
   var menuExpanded by remember { mutableStateOf(false) }
 
   Row(
@@ -495,7 +580,7 @@ private fun GameTopBar(
     Column(modifier = Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = if (game.phase == GamePhase.GAME_OVER) "Final Scores" else activeName,
+          text = titleText,
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
@@ -532,6 +617,19 @@ private fun GameTopBar(
           onClick = {
             menuExpanded = false
             onNewGameClick()
+          },
+        )
+        DropdownMenuItem(
+          text = { Text("How to Score") },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+              contentDescription = null,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onHelpClick()
           },
         )
         DropdownMenuItem(
@@ -619,6 +717,8 @@ private fun UndoMenuItem(
 @Composable
 private fun DiceTrayCard(
   game: YahtzeeGameState,
+  rollAnimationEnabled: Boolean,
+  onRollAnimationSettled: () -> Unit,
   onToggleHold: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -655,6 +755,7 @@ private fun DiceTrayCard(
   val latestHeld by rememberUpdatedState(game.held)
   val latestDice by rememberUpdatedState(game.dice)
   val latestOnToggleHold by rememberUpdatedState(onToggleHold)
+  val latestOnRollAnimationSettled by rememberUpdatedState(onRollAnimationSettled)
 
   val heldProgress =
     List(YahtzeeRules.DICE_COUNT) { idx ->
@@ -666,7 +767,7 @@ private fun DiceTrayCard(
         .value
     }
 
-  LaunchedEffect(game.rollSequence, game.rollCount, game.dice) {
+  LaunchedEffect(game.rollSequence, game.rollCount, game.dice, rollAnimationEnabled) {
     val isRolled = game.rollCount > 0
     if (!isRolled) {
       lastAnimatedSeq = game.rollSequence
@@ -674,14 +775,17 @@ private fun DiceTrayCard(
         diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
       }
       frameTick++
+      latestOnRollAnimationSettled()
       return@LaunchedEffect
     }
 
-    if (game.rollSequence == lastAnimatedSeq) {
+    if (game.rollSequence == lastAnimatedSeq || !rollAnimationEnabled) {
+      lastAnimatedSeq = game.rollSequence
       for (i in 0 until YahtzeeRules.DICE_COUNT) {
         diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
       }
       frameTick++
+      latestOnRollAnimationSettled()
       return@LaunchedEffect
     }
 
@@ -698,6 +802,7 @@ private fun DiceTrayCard(
         diePoses[i] = DiePose(rotation = Quat.targetForFace(game.dice.getOrElse(i) { 1 }))
       }
       frameTick++
+      latestOnRollAnimationSettled()
       return@LaunchedEffect
     }
 
@@ -722,6 +827,7 @@ private fun DiceTrayCard(
       diePoses[i] = DiePose(rotation = Quat.targetForFace(latestDice.getOrElse(i) { 1 }))
     }
     frameTick++
+    latestOnRollAnimationSettled()
   }
 
   // Snap any die immediately flat when toggled to HELD mid-roll.
@@ -1026,15 +1132,19 @@ private fun GameOverBanner(
 @Composable
 private fun ScorecardSection(
   game: YahtzeeGameState,
+  eligibleScores: Map<YahtzeeCategory, Int>,
+  scoringEnabled: Boolean,
   lastScored: LastScoredCell?,
+  lastScoredPopScale: Float,
   celebratingPlayerIndex: Int,
   bonusPopScale: Float,
   onBonusCellPositioned: (Int, Offset) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
+  onRowLongPress: (ScoringHelpTarget) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val isDark = LocalIsDarkTheme.current
-  val eligibleScores = game.eligibleScores
+  val fontScale = LocalDensity.current.fontScale
   val verticalScroll = rememberScrollState()
   val playerCount = game.players.size.coerceAtLeast(1)
   val activePlayerIndex = if (game.phase == GamePhase.PLAYING) game.currentPlayerIndex else -1
@@ -1056,23 +1166,46 @@ private fun ScorecardSection(
     } else {
       Color.Transparent
     }
+  val lastScoredRowTint =
+    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.16f)
+  val columnOutlineColor = MaterialTheme.colorScheme.primary
   val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
   val cardBg = MaterialTheme.colorScheme.surface
   val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
   val bonusRowBg = MaterialTheme.colorScheme.surfaceContainerLow
 
+  // Track coordinates for drawing continuous 2.dp primary frames around highlighted columns.
+  var sectionRootOffset by remember { mutableStateOf(Offset.Zero) }
+  var upperCardTopPx by remember { mutableFloatStateOf(0f) }
+  var totalCardBottomPx by remember { mutableFloatStateOf(0f) }
+  val columnLeftPx = remember { mutableStateListOf<Float>() }
+  val columnRightPx = remember { mutableStateListOf<Float>() }
+
   @Composable
   fun UpperCard(
     iconColWidth: Dp,
     iconSize: Dp,
+    rowHeight: Dp,
+    isSinglePlayer: Boolean,
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
+    val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
+    val exactCapSp = (dieBoxHeightDp / 0.71f / fontScale)
+    val maxScoreSp = ((rowHeight.value * 0.56f) / fontScale)
+    val soloScoreFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
+    val soloBonusProgressFontSize = (soloScoreFontSize.value * 0.62f).coerceAtLeast(13f).sp
+    val soloPillHeight = (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
+    val soloPillWidth = (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+
     Surface(
       shape = ScoreCardShape,
       color = cardBg,
       border = cardBorder,
-      modifier = cardModifier,
+      modifier =
+        cardModifier.onGloballyPositioned { coords ->
+          upperCardTopPx = coords.positionInRoot().y - sectionRootOffset.y
+        },
     ) {
       Column(
         modifier =
@@ -1088,25 +1221,46 @@ private fun ScorecardSection(
             activePlayerIndex = activePlayerIndex,
             highlightedPlayerIndices = highlightedPlayerIndices,
             lastScored = lastScored,
+            lastScoredPopScale = lastScoredPopScale,
+            lastScoredRowTint = lastScoredRowTint,
             eligibleScore = eligibleScores[category],
+            scoringEnabled = scoringEnabled,
             activeColumnTint = activeColumnTint,
             dividerColor = dividerColor,
             isCompact = playerCount >= 3,
             iconColWidth = iconColWidth,
             iconSize = iconSize,
+            customValueFontSize = if (isSinglePlayer) soloScoreFontSize else null,
+            customPillWidth = if (isSinglePlayer) soloPillWidth else null,
+            customPillHeight = if (isSinglePlayer) soloPillHeight else null,
             onScoreClick = { onScoreCategory(category) },
+            onLongPress = { onRowLongPress(ScoringHelpTarget.Category(category)) },
+            onColumnPositioned = { colIndex, leftInRoot, rightInRoot ->
+              while (columnLeftPx.size <= colIndex) {
+                columnLeftPx.add(0f)
+                columnRightPx.add(0f)
+              }
+              columnLeftPx[colIndex] = leftInRoot - sectionRootOffset.x
+              columnRightPx[colIndex] = rightInRoot - sectionRootOffset.x
+            },
             modifier = rowModifier,
           )
           HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
         }
 
-        // Bonus (+35) footer row.
+        // Bonus (+35) footer row (long-press opens Upper Bonus help sheet).
         val bonusRowModifier =
           if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight)
           else Modifier.fillMaxWidth().weight(1f)
+        val latestOnBonusLongPress by rememberUpdatedState {
+          onRowLongPress(ScoringHelpTarget.UpperBonus)
+        }
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          modifier = bonusRowModifier.background(bonusRowBg),
+          modifier =
+            bonusRowModifier.background(bonusRowBg).pointerInput(Unit) {
+              detectTapGestures(onLongPress = { latestOnBonusLongPress() })
+            },
         ) {
           ScorecardBonusLabel(
             iconSize = iconSize,
@@ -1124,6 +1278,26 @@ private fun ScorecardSection(
             val isResolved = card.upperBonus > 0 || card.upperComplete
             val scale =
               if (card.upperBonus > 0 && index == celebratingPlayerIndex) bonusPopScale else 1f
+            val bonusStyle =
+              when {
+                isSinglePlayer && isResolved ->
+                  MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = soloScoreFontSize,
+                    fontFeatureSettings = "tnum",
+                  )
+                isSinglePlayer && !isResolved ->
+                  MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = soloBonusProgressFontSize,
+                    fontFeatureSettings = "tnum",
+                  )
+                playerCount >= 3 && !isResolved ->
+                  MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                else ->
+                  MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = if (playerCount >= 3) 13.sp else 14.sp,
+                    fontFeatureSettings = "tnum",
+                  )
+              }
             Box(
               contentAlignment = Alignment.Center,
               modifier =
@@ -1143,15 +1317,7 @@ private fun ScorecardSection(
             ) {
               Text(
                 text = text,
-                style =
-                  (if (playerCount >= 3 && !isResolved) {
-                      MaterialTheme.typography.labelSmall
-                    } else {
-                      MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = if (playerCount >= 3) 13.sp else 14.sp,
-                      )
-                    })
-                    .copy(fontFeatureSettings = "tnum"),
+                style = bonusStyle,
                 fontWeight = if (isResolved) FontWeight.SemiBold else FontWeight.Medium,
                 color =
                   if (isResolved) MaterialTheme.colorScheme.onSurface
@@ -1174,9 +1340,18 @@ private fun ScorecardSection(
   fun LowerCard(
     iconColWidth: Dp,
     iconSize: Dp,
+    rowHeight: Dp,
+    isSinglePlayer: Boolean,
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
+    val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
+    val exactCapSp = (dieBoxHeightDp / 0.71f / fontScale)
+    val maxScoreSp = ((rowHeight.value * 0.56f) / fontScale)
+    val soloScoreFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
+    val soloPillHeight = (rowHeight * 0.72f).coerceIn(28.dp, 54.dp)
+    val soloPillWidth = (rowHeight * 1.25f).coerceIn(56.dp, 96.dp)
+
     Surface(
       shape = ScoreCardShape,
       color = cardBg,
@@ -1197,13 +1372,21 @@ private fun ScorecardSection(
             activePlayerIndex = activePlayerIndex,
             highlightedPlayerIndices = highlightedPlayerIndices,
             lastScored = lastScored,
+            lastScoredPopScale = lastScoredPopScale,
+            lastScoredRowTint = lastScoredRowTint,
             eligibleScore = eligibleScores[category],
+            scoringEnabled = scoringEnabled,
             activeColumnTint = activeColumnTint,
             dividerColor = dividerColor,
             isCompact = playerCount >= 3,
             iconColWidth = iconColWidth,
             iconSize = iconSize,
+            customValueFontSize = if (isSinglePlayer) soloScoreFontSize else null,
+            customPillWidth = if (isSinglePlayer) soloPillWidth else null,
+            customPillHeight = if (isSinglePlayer) soloPillHeight else null,
             onScoreClick = { onScoreCategory(category) },
+            onLongPress = { onRowLongPress(ScoringHelpTarget.Category(category)) },
+            onColumnPositioned = null,
             modifier = rowModifier,
           )
           if (idx < YahtzeeCategory.lowerCategories.lastIndex) {
@@ -1218,14 +1401,25 @@ private fun ScorecardSection(
   fun TotalCard(
     iconColWidth: Dp,
     iconSize: Dp,
+    rowHeight: Dp,
+    isSinglePlayer: Boolean,
     useScroll: Boolean,
     cardModifier: Modifier,
   ) {
+    val dieBoxHeightDp = (iconSize.value - 3.4f).coerceAtLeast(14f)
+    val exactCapSp = (dieBoxHeightDp / 0.71f / fontScale)
+    val maxScoreSp = ((rowHeight.value * 0.56f) / fontScale)
+    val soloTotalFontSize = min(exactCapSp, maxScoreSp).coerceAtLeast(14f).sp
+
     Surface(
       shape = ScoreCardShape,
       color = cardBg,
       border = cardBorder,
-      modifier = cardModifier,
+      modifier =
+        cardModifier.onGloballyPositioned { coords ->
+          val pos = coords.positionInRoot()
+          totalCardBottomPx = pos.y - sectionRootOffset.y + coords.size.height
+        },
     ) {
       val totalRowModifier =
         if (useScroll) Modifier.fillMaxWidth().height(MinRowHeight) else Modifier.fillMaxSize()
@@ -1249,7 +1443,15 @@ private fun ScorecardSection(
           ) {
             Text(
               text = "${card.grandTotal}",
-              style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+              style =
+                if (isSinglePlayer) {
+                  MaterialTheme.typography.titleSmall.copy(
+                    fontSize = soloTotalFontSize,
+                    fontFeatureSettings = "tnum",
+                  )
+                } else {
+                  MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
+                },
               fontWeight = FontWeight.Bold,
               color =
                 if (playerCount > 1 && isHighlighted) MaterialTheme.colorScheme.primary
@@ -1262,7 +1464,10 @@ private fun ScorecardSection(
     }
   }
 
-  BoxWithConstraints(modifier = modifier) {
+  BoxWithConstraints(
+    modifier =
+      modifier.onGloballyPositioned { coords -> sectionRootOffset = coords.positionInRoot() },
+  ) {
     if (playerCount == 1) {
       // 1-player side-by-side layout: Upper (left) + Lower (right), full-width TOT below both.
       val fixedChrome = 8.dp + 4.dp + 3.dp
@@ -1296,12 +1501,16 @@ private fun ScorecardSection(
           UpperCard(
             iconColWidth = iconColWidth,
             iconSize = iconSize,
+            rowHeight = rowHeight,
+            isSinglePlayer = true,
             useScroll = useScroll,
             cardModifier = sideCardModifier,
           )
           LowerCard(
             iconColWidth = iconColWidth,
             iconSize = iconSize,
+            rowHeight = rowHeight,
+            isSinglePlayer = true,
             useScroll = useScroll,
             cardModifier = sideCardModifier,
           )
@@ -1309,6 +1518,8 @@ private fun ScorecardSection(
         TotalCard(
           iconColWidth = iconColWidth,
           iconSize = iconSize,
+          rowHeight = rowHeight,
+          isSinglePlayer = true,
           useScroll = useScroll,
           cardModifier = totalCardModifier,
         )
@@ -1329,72 +1540,105 @@ private fun ScorecardSection(
         if (useScroll) Modifier.fillMaxWidth().verticalScroll(verticalScroll)
         else Modifier.fillMaxSize()
 
-      Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = columnModifier,
-      ) {
-        val upperCardModifier =
-          if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
-        val lowerCardModifier =
-          if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
-        val totalCardModifier =
-          if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f)
-
-        // Player header strip (shows P1..P6 for 3+ players, full names for 2 players).
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+      Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = columnModifier,
         ) {
-          Spacer(modifier = Modifier.width(iconColWidth))
-          game.players.forEachIndexed { index, card ->
-            val isHighlighted = index in highlightedPlayerIndices
-            val headerLabel = if (playerCount >= 3) "P${index + 1}" else card.name
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
-            ) {
+          val upperCardModifier =
+            if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
+          val lowerCardModifier =
+            if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(7f)
+          val totalCardModifier =
+            if (useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f)
+
+          // Player header strip (shows P1..P6 for 3+ players, full names for 2 players).
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+          ) {
+            Spacer(modifier = Modifier.width(iconColWidth))
+            game.players.forEachIndexed { index, card ->
+              val isHighlighted = index in highlightedPlayerIndices
+              val headerLabel = if (playerCount >= 3) "P${index + 1}" else card.name
               Box(
                 contentAlignment = Alignment.Center,
-                modifier =
-                  Modifier.clip(RoundedCornerShape(99.dp))
-                    .background(
-                      if (isHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    )
-                    .padding(horizontal = if (playerCount >= 3) 8.dp else 12.dp, vertical = 3.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
               ) {
-                Text(
-                  text = headerLabel,
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  color =
-                    if (isHighlighted) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(99.dp))
+                      .background(
+                        if (isHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
+                      )
+                      .padding(horizontal = if (playerCount >= 3) 8.dp else 12.dp, vertical = 3.dp),
+                ) {
+                  Text(
+                    text = headerLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color =
+                      if (isHighlighted) MaterialTheme.colorScheme.onPrimary
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
               }
             }
           }
+
+          UpperCard(
+            iconColWidth = iconColWidth,
+            iconSize = iconSize,
+            rowHeight = rowHeight,
+            isSinglePlayer = false,
+            useScroll = useScroll,
+            cardModifier = upperCardModifier,
+          )
+          LowerCard(
+            iconColWidth = iconColWidth,
+            iconSize = iconSize,
+            rowHeight = rowHeight,
+            isSinglePlayer = false,
+            useScroll = useScroll,
+            cardModifier = lowerCardModifier,
+          )
+          TotalCard(
+            iconColWidth = iconColWidth,
+            iconSize = iconSize,
+            rowHeight = rowHeight,
+            isSinglePlayer = false,
+            useScroll = useScroll,
+            cardModifier = totalCardModifier,
+          )
         }
 
-        UpperCard(
-          iconColWidth = iconColWidth,
-          iconSize = iconSize,
-          useScroll = useScroll,
-          cardModifier = upperCardModifier,
-        )
-        LowerCard(
-          iconColWidth = iconColWidth,
-          iconSize = iconSize,
-          useScroll = useScroll,
-          cardModifier = lowerCardModifier,
-        )
-        TotalCard(
-          iconColWidth = iconColWidth,
-          iconSize = iconSize,
-          useScroll = useScroll,
-          cardModifier = totalCardModifier,
-        )
+        // Continuous 2.dp primary frame around highlighted player column(s) from Upper through TOT.
+        if (highlightedPlayerIndices.isNotEmpty() && totalCardBottomPx > upperCardTopPx) {
+          Canvas(modifier = Modifier.matchParentSize()) {
+            val strokePx = 2.dp.toPx()
+            val halfStroke = strokePx * 0.5f
+            val cornerPx = 12.dp.toPx()
+            highlightedPlayerIndices.forEach { colIndex ->
+              val left = columnLeftPx.getOrNull(colIndex) ?: return@forEach
+              val right = columnRightPx.getOrNull(colIndex) ?: return@forEach
+              if (right <= left) return@forEach
+              drawRoundRect(
+                color = columnOutlineColor,
+                topLeft = Offset(left + halfStroke, upperCardTopPx + halfStroke),
+                size =
+                  Size(
+                    width = (right - left - strokePx).coerceAtLeast(1f),
+                    height = (totalCardBottomPx - upperCardTopPx - strokePx).coerceAtLeast(1f),
+                  ),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                style = Stroke(width = strokePx),
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -1407,27 +1651,39 @@ private fun ScorecardCategoryRow(
   activePlayerIndex: Int,
   highlightedPlayerIndices: Set<Int>,
   lastScored: LastScoredCell?,
+  lastScoredPopScale: Float,
+  lastScoredRowTint: Color,
   eligibleScore: Int?,
+  scoringEnabled: Boolean,
   activeColumnTint: Color,
   dividerColor: Color,
   isCompact: Boolean,
   iconColWidth: Dp,
   iconSize: Dp,
+  customValueFontSize: androidx.compose.ui.unit.TextUnit?,
+  customPillWidth: Dp?,
+  customPillHeight: Dp?,
   onScoreClick: () -> Unit,
+  onLongPress: () -> Unit,
+  onColumnPositioned: ((Int, Float, Float) -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
   val isScorable =
-    activePlayerIndex in players.indices &&
+    scoringEnabled &&
+      activePlayerIndex in players.indices &&
       players[activePlayerIndex].scores[category] == null &&
       eligibleScore != null
+  val isLastScoredRow = lastScored != null && lastScored.category == category
   val interactionSource = remember { MutableInteractionSource() }
   val latestOnScoreClick by rememberUpdatedState(onScoreClick)
+  val latestOnLongPress by rememberUpdatedState(onLongPress)
 
-  // Full-row tap target with Material ripple; sound is gated by soundSettings.scoreCategory.
+  // Full-row tap target (Material ripple + gated sound) AND long-press for instant row help.
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier =
       modifier
+        .background(if (isLastScoredRow) lastScoredRowTint else Color.Transparent)
         .indication(interactionSource, if (isScorable) ripple() else null)
         .semantics {
           if (isScorable) {
@@ -1439,19 +1695,20 @@ private fun ScorecardCategoryRow(
           }
         }
         .pointerInput(isScorable, category) {
-          if (isScorable) {
-            detectTapGestures(
-              onPress = { offset ->
+          detectTapGestures(
+            onPress = { offset ->
+              if (isScorable) {
                 val press = PressInteraction.Press(offset)
                 interactionSource.emit(press)
                 val released = tryAwaitRelease()
                 interactionSource.emit(
                   if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press),
                 )
-              },
-              onTap = { latestOnScoreClick() },
-            )
-          }
+              }
+            },
+            onTap = { if (isScorable) latestOnScoreClick() },
+            onLongPress = { latestOnLongPress() },
+          )
         },
   ) {
     ScorecardCategoryIcon(
@@ -1470,14 +1727,29 @@ private fun ScorecardCategoryRow(
           lastScored.playerIndex == index &&
           lastScored.category == category &&
           recorded != null
+      val cellModifier =
+        Modifier.weight(1f).fillMaxHeight().let { base ->
+          if (onColumnPositioned != null) {
+            base.onGloballyPositioned { coords ->
+              val pos = coords.positionInRoot()
+              onColumnPositioned(index, pos.x, pos.x + coords.size.width)
+            }
+          } else {
+            base
+          }
+        }
       ScoreCell(
         recorded = recorded,
         preview = preview,
         isLastScored = isLastScored,
+        pillScale = if (isLastScored) lastScoredPopScale else 1f,
         isHighlightedColumn = isHighlighted,
         activeColumnTint = activeColumnTint,
         isCompact = isCompact,
-        modifier = Modifier.weight(1f).fillMaxHeight(),
+        customValueFontSize = customValueFontSize,
+        customPillWidth = customPillWidth,
+        customPillHeight = customPillHeight,
+        modifier = cellModifier,
       )
     }
   }
@@ -1488,12 +1760,16 @@ private fun ScoreCell(
   recorded: Int?,
   preview: Int?,
   isLastScored: Boolean,
+  pillScale: Float,
   isHighlightedColumn: Boolean,
   activeColumnTint: Color,
   isCompact: Boolean,
+  customValueFontSize: androidx.compose.ui.unit.TextUnit?,
+  customPillWidth: Dp?,
+  customPillHeight: Dp?,
   modifier: Modifier = Modifier,
 ) {
-  val valueFontSize = if (isCompact) 13.sp else 14.sp
+  val valueFontSize = customValueFontSize ?: if (isCompact) 13.sp else 14.sp
   val pillValue = preview ?: if (isLastScored) recorded else null
   Box(
     contentAlignment = Alignment.Center,
@@ -1504,16 +1780,21 @@ private fun ScoreCell(
       pillValue != null -> {
         // Uniform fixed-width filled tonal pill; kept around just-recorded value until next roll.
         val pillWidthModifier =
-          if (isCompact) {
-            Modifier.fillMaxWidth(0.86f).widthIn(max = 42.dp)
-          } else {
-            Modifier.width(56.dp)
+          when {
+            customPillWidth != null -> Modifier.width(customPillWidth)
+            isCompact -> Modifier.fillMaxWidth(0.86f).widthIn(max = 42.dp)
+            else -> Modifier.width(56.dp)
           }
+        val pillHeight = customPillHeight ?: if (isCompact) 25.dp else 28.dp
         Surface(
           shape = RoundedCornerShape(99.dp),
           color = MaterialTheme.colorScheme.primaryContainer,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-          modifier = pillWidthModifier.height(if (isCompact) 25.dp else 28.dp),
+          modifier =
+            pillWidthModifier.height(pillHeight).graphicsLayer {
+              scaleX = pillScale
+              scaleY = pillScale
+            },
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Text(
