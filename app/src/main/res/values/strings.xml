@@ -14,6 +14,8 @@
   <string name="settings_theme_auto">Auto</string>
   <string name="settings_full_screen_label">Hide Status Bar</string>
   <string name="settings_full_screen_subtitle">Keep the navigation bar visible</string>
+  <string name="settings_roll_animation_label">Roll Animation</string>
+  <string name="settings_roll_animation_subtitle">Animate tumbling 3D dice when rolling</string>
   <string name="settings_vibrate_roll_label">Roll Dice</string>
   <string name="settings_vibrate_roll_subtitle">Vibrate when tapping Roll</string>
   <string name="settings_vibrate_hold_label">Hold / Unhold Die</string>

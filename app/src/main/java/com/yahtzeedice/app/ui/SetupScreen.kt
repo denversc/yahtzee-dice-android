@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,8 @@ fun SetupScreen(
   onStartGame: () -> Unit,
   onCancel: () -> Unit,
 ) {
+  BackHandler(enabled = canCancel, onBack = onCancel)
+
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier =

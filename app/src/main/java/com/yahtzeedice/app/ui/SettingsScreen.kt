@@ -161,10 +161,12 @@ private val THEME_OPTIONS =
 fun SettingsScreen(
   themeMode: ThemeMode,
   fullScreenEnabled: Boolean,
+  rollAnimationEnabled: Boolean,
   vibrationSettings: VibrationSettings,
   soundSettings: SoundSettings,
   onThemeModeSelected: (ThemeMode) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
+  onRollAnimationChanged: (Boolean) -> Unit,
   onVibrationSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
   onSoundSettingsChanged: ((SoundSettings) -> SoundSettings) -> Unit,
   onNavigateBack: () -> Unit,
@@ -234,9 +236,11 @@ fun SettingsScreen(
           AppearanceSettingsPage(
             themeMode = themeMode,
             fullScreenEnabled = fullScreenEnabled,
+            rollAnimationEnabled = rollAnimationEnabled,
             innerPadding = innerPadding,
             onThemeModeSelected = onThemeModeSelected,
             onFullScreenChanged = onFullScreenChanged,
+            onRollAnimationChanged = onRollAnimationChanged,
           )
         SettingsSubpage.VIBRATION ->
           VibrationSettingsPage(
@@ -352,9 +356,11 @@ private fun SettingsHubCard(
 private fun AppearanceSettingsPage(
   themeMode: ThemeMode,
   fullScreenEnabled: Boolean,
+  rollAnimationEnabled: Boolean,
   innerPadding: PaddingValues,
   onThemeModeSelected: (ThemeMode) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
+  onRollAnimationChanged: (Boolean) -> Unit,
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -391,29 +397,21 @@ private fun AppearanceSettingsPage(
 
     HorizontalDivider()
 
-    Row(
-      modifier =
-        Modifier.fillMaxWidth()
-          .heightIn(min = 56.dp)
-          .clip(MaterialTheme.shapes.small)
-          .clickable(role = Role.Switch) { onFullScreenChanged(!fullScreenEnabled) }
-          .padding(vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = stringResource(R.string.settings_full_screen_label),
-          style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-          text = stringResource(R.string.settings_full_screen_subtitle),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      Switch(checked = fullScreenEnabled, onCheckedChange = null)
-    }
+    ToggleSwitchRow(
+      title = stringResource(R.string.settings_full_screen_label),
+      subtitle = stringResource(R.string.settings_full_screen_subtitle),
+      checked = fullScreenEnabled,
+      onToggle = { onFullScreenChanged(!fullScreenEnabled) },
+    )
+
+    HorizontalDivider()
+
+    ToggleSwitchRow(
+      title = stringResource(R.string.settings_roll_animation_label),
+      subtitle = stringResource(R.string.settings_roll_animation_subtitle),
+      checked = rollAnimationEnabled,
+      onToggle = { onRollAnimationChanged(!rollAnimationEnabled) },
+    )
   }
 }
 

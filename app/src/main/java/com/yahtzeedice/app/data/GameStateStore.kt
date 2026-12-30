@@ -27,6 +27,7 @@ class GameStateStore(private val context: Context) {
   private val lastPlayerNamesKey = stringPreferencesKey("last_player_names_json")
   private val themeModeKey = stringPreferencesKey("theme_mode")
   private val fullScreenEnabledKey = booleanPreferencesKey("full_screen_enabled")
+  private val rollAnimationEnabledKey = booleanPreferencesKey("roll_animation_enabled")
   private val vibrateRollKey = booleanPreferencesKey("vibrate_roll_dice")
   private val vibrateHoldKey = booleanPreferencesKey("vibrate_hold_die")
   private val vibrateScoreKey = booleanPreferencesKey("vibrate_score_category")
@@ -52,6 +53,7 @@ class GameStateStore(private val context: Context) {
       prefs[themeModeKey]?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
         ?: ThemeMode.SYSTEM
     val fullScreenEnabled = prefs[fullScreenEnabledKey] ?: true
+    val rollAnimationEnabled = prefs[rollAnimationEnabledKey] ?: true
     val vibrationSettings =
       VibrationSettings(
         rollDice = prefs[vibrateRollKey] ?: true,
@@ -73,6 +75,7 @@ class GameStateStore(private val context: Context) {
           lastPlayerNames = lastNames,
           themeMode = themeMode,
           fullScreenEnabled = fullScreenEnabled,
+          rollAnimationEnabled = rollAnimationEnabled,
           vibrationSettings = vibrationSettings,
           soundSettings = soundSettings,
           lastScored = null,
@@ -100,6 +103,7 @@ class GameStateStore(private val context: Context) {
       lastPlayerNames = lastNames,
       themeMode = themeMode,
       fullScreenEnabled = fullScreenEnabled,
+      rollAnimationEnabled = rollAnimationEnabled,
       vibrationSettings = vibrationSettings,
       soundSettings = soundSettings,
       lastScored = lastScored,
@@ -122,6 +126,10 @@ class GameStateStore(private val context: Context) {
 
   suspend fun saveFullScreenEnabled(enabled: Boolean) {
     context.yahtzeeDataStore.edit { prefs -> prefs[fullScreenEnabledKey] = enabled }
+  }
+
+  suspend fun saveRollAnimationEnabled(enabled: Boolean) {
+    context.yahtzeeDataStore.edit { prefs -> prefs[rollAnimationEnabledKey] = enabled }
   }
 
   suspend fun saveVibrationSettings(settings: VibrationSettings) {
@@ -178,6 +186,7 @@ class GameStateStore(private val context: Context) {
     val lastPlayerNames: List<String>,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fullScreenEnabled: Boolean = true,
+    val rollAnimationEnabled: Boolean = true,
     val vibrationSettings: VibrationSettings = VibrationSettings(),
     val soundSettings: SoundSettings = SoundSettings(),
     val lastScored: LastScoredCell? = null,

@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.ui.GameScreen
+import com.yahtzeedice.app.ui.ScoringHelpScreen
 import com.yahtzeedice.app.ui.SettingsScreen
 import com.yahtzeedice.app.ui.SetupScreen
 import com.yahtzeedice.app.ui.YahtzeeViewModel
@@ -81,6 +82,12 @@ class MainActivity : ComponentActivity() {
   }
 }
 
+private enum class AppOverlay {
+  NONE,
+  SETTINGS,
+  HELP,
+}
+
 @Composable
 private fun YahtzeeApp(
   onFullScreenChanged: (Boolean) -> Unit,
@@ -88,12 +95,12 @@ private fun YahtzeeApp(
   viewModel: YahtzeeViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  var showSettings by remember { mutableStateOf(false) }
+  var activeOverlay by remember { mutableStateOf(AppOverlay.NONE) }
   val darkTheme = uiState.themeMode.isDarkTheme()
   val useImmersive =
     uiState.isLoaded &&
       uiState.fullScreenEnabled &&
-      !showSettings &&
+      activeOverlay == AppOverlay.NONE &&
       uiState.game.phase != GamePhase.SETUP
 
   LaunchedEffect(useImmersive) { onFullScreenChanged(useImmersive) }
@@ -109,65 +116,68 @@ private fun YahtzeeApp(
       }
 
       AnimatedContent(
-        targetState = showSettings,
+        targetState = activeOverlay,
         transitionSpec = {
-          val enteringSettings = targetState
+          val enteringOverlay = targetState != AppOverlay.NONE
           val enter =
             slideInHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
-              if (enteringSettings) fullWidth else -fullWidth / 3
+              if (enteringOverlay) fullWidth else -fullWidth / 3
             } + fadeIn(animationSpec = tween(SETTINGS_TRANSITION_MS))
           val exit =
             slideOutHorizontally(animationSpec = tween(SETTINGS_TRANSITION_MS)) { fullWidth ->
-              if (enteringSettings) -fullWidth / 3 else fullWidth
+              if (enteringOverlay) -fullWidth / 3 else fullWidth
             } + fadeOut(animationSpec = tween(SETTINGS_TRANSITION_MS))
           enter togetherWith exit
         },
         label = "root_screen",
-      ) { settingsVisible ->
-        if (settingsVisible) {
-          SettingsScreen(
-            themeMode = uiState.themeMode,
-            fullScreenEnabled = uiState.fullScreenEnabled,
-            vibrationSettings = uiState.vibrationSettings,
-            soundSettings = uiState.soundSettings,
-            onThemeModeSelected = viewModel::setThemeMode,
-            onFullScreenChanged = viewModel::setFullScreenEnabled,
-            onVibrationSettingsChanged = viewModel::updateVibrationSettings,
-            onSoundSettingsChanged = viewModel::updateSoundSettings,
-            onNavigateBack = { showSettings = false },
-          )
-        } else {
-          when (uiState.game.phase) {
-            GamePhase.SETUP ->
-              SetupScreen(
-                playerNames = uiState.setupPlayerNames,
-                canCancel = uiState.canCancelSetup,
-                onNameChange = viewModel::updateSetupPlayerName,
-                onAddPlayer = viewModel::addSetupPlayer,
-                onRemovePlayer = viewModel::removeSetupPlayer,
-                onStartGame = viewModel::startGameFromSetup,
-                onCancel = viewModel::cancelSetup,
-              )
-            GamePhase.PLAYING,
-            GamePhase.GAME_OVER ->
-              GameScreen(
-                game = uiState.game,
-                showNewGameConfirm = uiState.showNewGameConfirm,
-                fullScreenEnabled = uiState.fullScreenEnabled,
-                vibrationSettings = uiState.vibrationSettings,
-                soundSettings = uiState.soundSettings,
-                lastScored = uiState.lastScored,
-                onRoll = viewModel::roll,
-                onToggleHold = viewModel::toggleHold,
-                onScoreCategory = viewModel::scoreCategory,
-                onUndo = viewModel::undoLastScore,
-                onNewGameClick = { viewModel.openNewGameSetup(requireConfirmIfActive = true) },
-                onDismissNewGameConfirm = viewModel::dismissNewGameConfirm,
-                onConfirmNewGame = viewModel::confirmOpenNewGameSetup,
-                onPlayAgain = viewModel::playAgain,
-                onSettingsClick = { showSettings = true },
-              )
-          }
+      ) { overlay ->
+        when (overlay) {
+          AppOverlay.SETTINGS ->
+            SettingsScreen(
+              themeMode = uiState.themeMode,
+              fullScreenEnabled = uiState.fullScreenEnabled,
+              rollAnimationEnabled = uiState.rollAnimationEnabled,
+              vibrationSettings = uiState.vibrationSettings,
+              soundSettings = uiState.soundSettings,
+              onThemeModeSelected = viewModel::setThemeMode,
+              onFullScreenChanged = viewModel::setFullScreenEnabled,
+              onRollAnimationChanged = viewModel::setRollAnimationEnabled,
+              onVibrationSettingsChanged = viewModel::updateVibrationSettings,
+              onSoundSettingsChanged = viewModel::updateSoundSettings,
+              onNavigateBack = { activeOverlay = AppOverlay.NONE },
+            )
+          AppOverlay.HELP -> ScoringHelpScreen(onNavigateBack = { activeOverlay = AppOverlay.NONE })
+          AppOverlay.NONE ->
+            when (uiState.game.phase) {
+              GamePhase.SETUP ->
+                SetupScreen(
+                  playerNames = uiState.setupPlayerNames,
+                  canCancel = uiState.canCancelSetup,
+                  onNameChange = viewModel::updateSetupPlayerName,
+                  onAddPlayer = viewModel::addSetupPlayer,
+                  onRemovePlayer = viewModel::removeSetupPlayer,
+                  onStartGame = viewModel::startGameFromSetup,
+                  onCancel = viewModel::cancelSetup,
+                )
+              GamePhase.PLAYING,
+              GamePhase.GAME_OVER ->
+                GameScreen(
+                  game = uiState.game,
+                  fullScreenEnabled = uiState.fullScreenEnabled,
+                  rollAnimationEnabled = uiState.rollAnimationEnabled,
+                  vibrationSettings = uiState.vibrationSettings,
+                  soundSettings = uiState.soundSettings,
+                  lastScored = uiState.lastScored,
+                  onRoll = viewModel::roll,
+                  onToggleHold = viewModel::toggleHold,
+                  onScoreCategory = viewModel::scoreCategory,
+                  onUndo = viewModel::undoLastScore,
+                  onNewGameClick = viewModel::openNewGameSetup,
+                  onPlayAgain = viewModel::playAgain,
+                  onHelpClick = { activeOverlay = AppOverlay.HELP },
+                  onSettingsClick = { activeOverlay = AppOverlay.SETTINGS },
+                )
+            }
         }
       }
     }

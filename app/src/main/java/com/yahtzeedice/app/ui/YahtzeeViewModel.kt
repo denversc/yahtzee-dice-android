@@ -23,9 +23,9 @@ data class YahtzeeUiState(
   val game: YahtzeeGameState = YahtzeeGameState(),
   val setupPlayerNames: List<String> = listOf("Player 1"),
   val canCancelSetup: Boolean = false,
-  val showNewGameConfirm: Boolean = false,
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val fullScreenEnabled: Boolean = true,
+  val rollAnimationEnabled: Boolean = true,
   val vibrationSettings: VibrationSettings = VibrationSettings(),
   val soundSettings: SoundSettings = SoundSettings(),
   val lastScored: LastScoredCell? = null,
@@ -54,6 +54,7 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
           canCancelSetup = false,
           themeMode = persisted.themeMode,
           fullScreenEnabled = persisted.fullScreenEnabled,
+          rollAnimationEnabled = persisted.rollAnimationEnabled,
           vibrationSettings = persisted.vibrationSettings,
           soundSettings = persisted.soundSettings,
           lastScored = persisted.lastScored,
@@ -69,6 +70,11 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
   fun setFullScreenEnabled(enabled: Boolean) {
     _uiState.update { it.copy(fullScreenEnabled = enabled) }
     viewModelScope.launch { store.saveFullScreenEnabled(enabled) }
+  }
+
+  fun setRollAnimationEnabled(enabled: Boolean) {
+    _uiState.update { it.copy(rollAnimationEnabled = enabled) }
+    viewModelScope.launch { store.saveRollAnimationEnabled(enabled) }
   }
 
   fun updateVibrationSettings(transform: (VibrationSettings) -> VibrationSettings) {
@@ -125,7 +131,6 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
         game = newGame,
         setupPlayerNames = sanitizedNames,
         canCancelSetup = false,
-        showNewGameConfirm = false,
         lastScored = null,
       )
     }
@@ -136,15 +141,8 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun openNewGameSetup(requireConfirmIfActive: Boolean = true) {
+  fun openNewGameSetup() {
     val current = _uiState.value
-    val hasProgress =
-      current.game.phase == GamePhase.PLAYING &&
-        current.game.players.any { it.scores.isNotEmpty() || current.game.rollCount > 0 }
-    if (requireConfirmIfActive && hasProgress) {
-      _uiState.update { it.copy(showNewGameConfirm = true) }
-      return
-    }
     val names =
       current.game.players
         .map { it.name }
@@ -155,17 +153,8 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
         game = it.game.copy(phase = GamePhase.SETUP),
         canCancelSetup =
           current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
-        showNewGameConfirm = false,
       )
     }
-  }
-
-  fun dismissNewGameConfirm() {
-    _uiState.update { it.copy(showNewGameConfirm = false) }
-  }
-
-  fun confirmOpenNewGameSetup() {
-    openNewGameSetup(requireConfirmIfActive = false)
   }
 
   fun cancelSetup() {
