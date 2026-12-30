@@ -156,6 +156,27 @@ To give animated bot turns natural tabletop tension without changing Beginner's 
 - **Roll Animations disabled (`KeepSnappy`)**: When `rollAnimationEnabled == false`, extra suspense
   delays are skipped so animation-off turns remain as fast as possible.
 
+## Telegraph Intent Cues (`TonalCard`, `HoldsAndSuspense`, `Varied`, `KeepDuringRoll`, `Toggleable`)
+
+To make Beginner's plans immediately legible and fun to watch without changing its decisions:
+
+- **Typed intents (`:bot`)**: `BeginnerBotStrategy` attaches a typed `BotIntent` to every
+  `HoldAndRoll` (12 situations covering Yahtzee/Large Straight/Full House/Straight chases, keeping
+  faces, high dice for `Chance`, kicker rerolls, and full rerolls) plus every suspenseful `Score`
+  (Jackpots: `Yahtzee`, `Large Straight`, `Full House`; and forced zero scratches). Routine `0 ms`
+  positive scores emit `intent = null` so cues never flash unreadably.
+- **Curated varied phrasing (`:app`)**: `CuratedBotIntentFormatter` maps each `BotIntent` to a
+  curated 20-phrase pool (concise + playful mix), avoiding immediate back-to-back repeats.
+- **Non-interactive `TonalCard` status strip**: During bot turns, `GameScreen` replaces the disabled
+  `RollButton` inside its exact vertical box height (zero layout shift) with `BotStatusCard`
+  (`surfaceContainerHigh` fill, `outlineVariant` border, `primary` robot icon, high-contrast
+  `onSurface` text with crossfade transitions).
+- **Lifecycle (`KeepDuringRoll`)**: Hold intent phrases stay visible while the next roll tumbles and
+  settles, updating on the next decision and clearing when the turn ends.
+- **Settings (`Toggleable` + `BotsSubpage`)**: Controlled by **Settings → Bots → Bot Commentary**
+  (`AppSettings.botCommentaryEnabled`, default `true`). When disabled (or on Monkey turns / before
+  Roll 1), `BotStatusCard` shows `"<Bot> is playing..."`.
+
 ## Tier Routing
 
 In `BotStrategies.forIntelligence`:
