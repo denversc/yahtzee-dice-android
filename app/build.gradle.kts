@@ -60,8 +60,8 @@ android {
     applicationId = "com.yahtzeedice.app"
     minSdk = 37
     targetSdk = 37
-    versionCode = 1_000_001
-    versionName = "1.0.1-dev14"
+    versionCode = 1_001_000
+    versionName = "1.1.0"
     buildConfigField("String", "BUILD_TIME_UTC", "\"$formattedBuildTimeUtc\"")
   }
 
