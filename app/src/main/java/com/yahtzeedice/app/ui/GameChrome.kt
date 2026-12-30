@@ -1,8 +1,6 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
@@ -53,9 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,7 +64,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerInputEventHandler
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
@@ -548,7 +543,6 @@ internal fun RollButton(
 }
 
 private const val BORDER_TRACE_ORBIT_DURATION_MS = 5_000
-private const val BOT_HANDOFF_PULSE_DURATION_MS = 380
 
 /** Computes the fast-forward start offset in ms to resume the border trace at [initialProgress]. */
 internal fun borderTraceStartOffsetMs(
@@ -565,38 +559,13 @@ internal fun BotStatusCard(
   label: String,
   borderTraceEnabled: Boolean,
   modifier: Modifier = Modifier,
-  scoreEventSequence: Int = 0,
   initialBorderTraceProgress: Float = 0f,
   onSaveBorderTraceProgress: (Float) -> Unit = {},
 ) {
   val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
   val primaryColor = MaterialTheme.colorScheme.primary
-  val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
-  val surfaceContainerHighColor = MaterialTheme.colorScheme.surfaceContainerHigh
-  val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
   val isDark = LocalIsDarkTheme.current
   val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
-  val latestPulseEnabled by rememberUpdatedState(borderTraceEnabled)
-
-  // Pulse softly when a bot scores and hands off directly to another bot (not on fresh mount from
-  // a human turn).
-  var lastPulseScoreSeq by remember { mutableIntStateOf(scoreEventSequence) }
-  val pulseStrength = remember { Animatable(0f) }
-  LaunchedEffect(scoreEventSequence) {
-    if (scoreEventSequence > lastPulseScoreSeq) {
-      lastPulseScoreSeq = scoreEventSequence
-      if (latestPulseEnabled) {
-        pulseStrength.snapTo(1f)
-        pulseStrength.animateTo(
-          targetValue = 0f,
-          animationSpec =
-            tween(durationMillis = BOT_HANDOFF_PULSE_DURATION_MS, easing = FastOutSlowInEasing),
-        )
-      }
-    } else {
-      lastPulseScoreSeq = scoreEventSequence
-    }
-  }
 
   val traceProgressState =
     if (borderTraceEnabled) {
@@ -653,16 +622,12 @@ internal fun BotStatusCard(
       Modifier
     }
 
-  val pulse = pulseStrength.value
-  val containerColor = lerp(surfaceContainerHighColor, primaryContainerColor, pulse * 0.85f)
-  val borderColor = lerp(outlineVariantColor, primaryColor, pulse * 0.70f)
-
   // Matches RollButton's exact box height so dice tray and scorecard rows never shift on bot turns.
   Surface(
     shape = shape,
-    color = containerColor,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor = MaterialTheme.colorScheme.onSurface,
-    border = BorderStroke(1.dp, borderColor),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     modifier =
       modifier.heightIn(min = DiceTrayLayoutDefaults.RollButtonMinHeight).then(borderTraceModifier),
   ) {

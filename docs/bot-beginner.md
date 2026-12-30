@@ -183,11 +183,10 @@ To make Beginner's plans immediately legible and fun to watch without changing i
   rounded perimeter of `BotStatusCard` with a smooth Gaussian halo, resuming from its last perimeter
   position across human turns. Toggleable independently via **Settings → Bots → Bot Turn Animation**
   (`AppSettings.botTurnAnimationEnabled`, default `true`).
-- **Bot-to-Bot Turn Handoffs (`TurnBeat` + `Pulse`)**: When one bot hands off directly to another
-  bot, `YahtzeeViewModel` uses a slightly longer `850 ms` start beat (`botToBotTurnStartDelayMs`,
-  versus `450 ms` after a human turn) so the previous bot's final dice and the next bot's
-  `"<Bot> is playing..."` header register clearly, paired with a brief `380 ms` `primaryContainer`
-  surface/border pulse on `BotStatusCard`.
+- **Bot-to-Bot Turn Handoffs (`TurnBeat`)**: When one bot hands off directly to another bot,
+  `YahtzeeViewModel` uses a slightly longer `850 ms` start beat (`botToBotTurnStartDelayMs`, versus
+  `450 ms` after a human turn) so the previous bot's final dice and the next bot's
+  `"<Bot> is playing..."` header register clearly.
 
 ## Tier Routing
 
