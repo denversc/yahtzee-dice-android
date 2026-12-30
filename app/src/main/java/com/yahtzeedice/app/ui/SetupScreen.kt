@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.dice.StaticDicePreviewRow
 
 @Composable
 fun SetupScreen(

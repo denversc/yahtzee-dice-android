@@ -1,7 +1,6 @@
 package com.yahtzeedice.app.ui.dice
 
 import kotlin.math.PI
-import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -23,8 +22,6 @@ data class Quat(
     if (mag < 1e-6f) return IDENTITY
     return Quat(x / mag, y / mag, z / mag, w / mag)
   }
-
-  fun conjugate(): Quat = Quat(-x, -y, -z, w)
 
   operator fun times(b: Quat): Quat =
     Quat(
@@ -86,44 +83,14 @@ data class Quat(
     fun fromAxisAngle(ax: Float, ay: Float, az: Float, angleRad: Float): Quat {
       val len = hypot(hypot(ax, ay), az)
       if (len < 1e-6f) return IDENTITY
-      val half = angleRad * 0.5f
-      val s = sin(half) / len
-      return Quat(ax * s, ay * s, az * s, cos(half)).normalized()
+      return fromUnitAxisAngle(ax / len, ay / len, az / len, angleRad)
     }
 
-    fun slerp(a: Quat, b: Quat, rawT: Float): Quat {
-      val t = rawT.coerceIn(0f, 1f)
-      var bx = b.x
-      var by = b.y
-      var bz = b.z
-      var bw = b.w
-      var dot = a.x * bx + a.y * by + a.z * bz + a.w * bw
-      if (dot < 0f) {
-        dot = -dot
-        bx = -bx
-        by = -by
-        bz = -bz
-        bw = -bw
-      }
-      if (dot > 0.9995f) {
-        return Quat(
-            a.x + (bx - a.x) * t,
-            a.y + (by - a.y) * t,
-            a.z + (bz - a.z) * t,
-            a.w + (bw - a.w) * t,
-          )
-          .normalized()
-      }
-      val theta0 = acos(dot.coerceIn(-1f, 1f))
-      val sin0 = sin(theta0)
-      val s0 = sin((1f - t) * theta0) / sin0
-      val s1 = sin(t * theta0) / sin0
-      return Quat(
-        a.x * s0 + bx * s1,
-        a.y * s0 + by * s1,
-        a.z * s0 + bz * s1,
-        a.w * s0 + bw * s1,
-      )
+    /** Fast axis-angle quaternion for a pre-normalized unit axis `(ux, uy, uz)`. */
+    internal fun fromUnitAxisAngle(ux: Float, uy: Float, uz: Float, angleRad: Float): Quat {
+      val half = angleRad * 0.5f
+      val s = sin(half)
+      return Quat(ux * s, uy * s, uz * s, cos(half))
     }
 
     /**
@@ -140,10 +107,10 @@ data class Quat(
           5 -> Quat(-SQRT1_2, 0f, 0f, SQRT1_2)
           3 -> Quat(0f, -SQRT1_2, 0f, SQRT1_2)
           4 -> Quat(0f, SQRT1_2, 0f, SQRT1_2)
-          else -> IDENTITY
+          else -> throw IllegalArgumentException("Die face must be in 1..6, got $face")
         }
       if (yawRad == 0f) return base
-      return (fromAxisAngle(0f, 0f, 1f, yawRad) * base).normalized()
+      return (fromUnitAxisAngle(0f, 0f, 1f, yawRad) * base).normalized()
     }
 
     /** Local outward normal vector for [face] (1..6) matching [targetForFace]. */
@@ -155,7 +122,7 @@ data class Quat(
         5 -> floatArrayOf(0f, -1f, 0f)
         3 -> floatArrayOf(1f, 0f, 0f)
         4 -> floatArrayOf(-1f, 0f, 0f)
-        else -> floatArrayOf(0f, 0f, 1f)
+        else -> throw IllegalArgumentException("Die face must be in 1..6, got $face")
       }
   }
 }
@@ -172,19 +139,19 @@ data class DiePose(
  * Because orientation is evaluated continuously backward from [targetRotation] with a strictly
  * non-decreasing angular progress curve, there is zero mid-air "magnet" twist or sudden braking.
  */
-class DieRollTrajectory(
-  val targetFace: Int,
-  val targetRotation: Quat,
-  val delaySec: Float,
-  val totalDurationSec: Float,
-  val airDurationSec: Float,
-  val rockDurationSec: Float,
-  private val arcStarts: FloatArray,
-  private val arcDurations: FloatArray,
-  private val arcPeaks: FloatArray,
-  private val angularTable: FloatArray,
-  private val axis1: FloatArray,
-  private val axis2: FloatArray,
+class DieRollTrajectory
+private constructor(
+  private val targetRotation: Quat,
+  private val delaySec: Float,
+  private val totalDurationSec: Float,
+  private val airDurationSec: Float,
+  private val rockDurationSec: Float,
+  private val axis1X: Float,
+  private val axis1Y: Float,
+  private val axis1Z: Float,
+  private val axis2X: Float,
+  private val axis2Y: Float,
+  private val axis2Z: Float,
   private val totalAngle1: Float,
   private val totalAngle2: Float,
   private val rockAmplitudeRad: Float,
@@ -195,12 +162,15 @@ class DieRollTrajectory(
     get() = delaySec + totalDurationSec
 
   fun evaluate(elapsedSec: Float): DiePose {
-    val t = elapsedSec - delaySec
-    if (t <= 0f) {
-      return evaluateAtLocalTime(0f)
+    if (totalDurationSec <= 0f) {
+      return DiePose(rotation = targetRotation)
     }
+    val t = elapsedSec - delaySec
     if (t >= totalDurationSec) {
       return DiePose(rotation = targetRotation)
+    }
+    if (t <= 0f) {
+      return evaluateAtLocalTime(0f)
     }
     return evaluateAtLocalTime(t)
   }
@@ -209,12 +179,13 @@ class DieRollTrajectory(
     // 1. Parabolic bounce arcs above felt plane.
     var z = 0f
     if (t < airDurationSec) {
-      for (i in arcStarts.indices) {
-        val start = arcStarts[i]
-        val dur = arcDurations[i]
-        if (t <= start + dur) {
-          val u = ((t - start) / dur).coerceIn(0f, 1f)
-          z = 4f * u * (1f - u) * arcPeaks[i]
+      val airProgress = t / airDurationSec
+      for (i in ARC_FRAC_STARTS.indices) {
+        val start = ARC_FRAC_STARTS[i]
+        val dur = ARC_FRAC_DURATIONS[i]
+        if (airProgress <= start + dur) {
+          val u = ((airProgress - start) / dur).coerceIn(0f, 1f)
+          z = 4f * u * (1f - u) * ARC_PEAKS[i]
           break
         }
       }
@@ -229,21 +200,21 @@ class DieRollTrajectory(
     // 3. Continuous decelerating quaternion tumble converging exactly to targetRotation.
     val u = sampleAngularProgress(t)
     val rem = 1f - u
-    val q1 = Quat.fromAxisAngle(axis1[0], axis1[1], axis1[2], -rem * totalAngle1)
+    val q1 = Quat.fromUnitAxisAngle(axis1X, axis1Y, axis1Z, -rem * totalAngle1)
     val q2 =
-      Quat.fromAxisAngle(
-        axis2[0],
-        axis2[1],
-        axis2[2],
+      Quat.fromUnitAxisAngle(
+        axis2X,
+        axis2Y,
+        axis2Z,
         -rem.toDouble().pow(1.75).toFloat() * totalAngle2,
       )
-    var q = (q2 * (q1 * targetRotation)).normalized()
+    var q = q2 * (q1 * targetRotation)
 
     // 4. Short damped final rock on felt after last touchdown.
     if (t >= airDurationSec && rockDurationSec > 0.001f) {
       val rt = ((t - airDurationSec) / rockDurationSec).coerceIn(0f, 1f)
       val rockAngle = rockAmplitudeRad * exp(-rt * 4.2f) * sin(rt * PI.toFloat() * 2.1f)
-      q = (Quat.fromAxisAngle(axis1[0], axis1[1], axis1[2], rockAngle) * q).normalized()
+      q = Quat.fromUnitAxisAngle(axis1X, axis1Y, axis1Z, rockAngle) * q
     }
 
     return DiePose(offsetXNorm = dx, offsetYNorm = dy, heightNorm = z, rotation = q)
@@ -252,11 +223,12 @@ class DieRollTrajectory(
   private fun sampleAngularProgress(t: Float): Float {
     if (t <= 0f) return 0f
     if (t >= airDurationSec) return 1f
-    val f = (t / airDurationSec) * (angularTable.size - 1)
-    val idx = f.toInt().coerceIn(0, angularTable.size - 1)
-    val next = min(angularTable.size - 1, idx + 1)
+    val f = (t / airDurationSec) * (ANGULAR_PROGRESS_LUT.size - 1)
+    val idx = f.toInt().coerceIn(0, ANGULAR_PROGRESS_LUT.size - 1)
+    val next = min(ANGULAR_PROGRESS_LUT.size - 1, idx + 1)
     val frac = f - idx
-    return angularTable[idx] + (angularTable[next] - angularTable[idx]) * frac
+    return ANGULAR_PROGRESS_LUT[idx] +
+      (ANGULAR_PROGRESS_LUT[next] - ANGULAR_PROGRESS_LUT[idx]) * frac
   }
 
   companion object {
@@ -265,57 +237,73 @@ class DieRollTrajectory(
     private const val ROCK_FRACTION = 0.14f
     private const val ANGULAR_SAMPLES = 80
 
+    private val ARC_FRAC_STARTS: FloatArray
+    private val ARC_FRAC_DURATIONS: FloatArray
+    private val ARC_PEAKS = floatArrayOf(1.12f, 0.34f, 0.095f)
+    private val ANGULAR_PROGRESS_LUT: FloatArray
+
+    init {
+      val weights = floatArrayOf(1.0f, 0.46f, 0.22f)
+      val wSum = weights[0] + weights[1] + weights[2]
+      val f0 = weights[0] / wSum
+      val f1 = weights[1] / wSum
+      val f2 = weights[2] / wSum
+
+      ARC_FRAC_STARTS = floatArrayOf(0f, f0, f0 + f1)
+      ARC_FRAC_DURATIONS = floatArrayOf(f0, f1, f2)
+
+      val lut = FloatArray(ANGULAR_SAMPLES + 1)
+      val du = 1f / ANGULAR_SAMPLES
+      val speeds = floatArrayOf(1.0f, 0.50f, 0.24f)
+      val imp0 = f0
+      val imp1 = f0 + f1
+      var acc = 0f
+      for (i in 1..ANGULAR_SAMPLES) {
+        val sampleU = (i - 0.5f) * du
+        val speed =
+          when {
+            sampleU < imp0 -> speeds[0] * (1f - 0.14f * (sampleU / f0))
+            sampleU < imp1 -> speeds[1] * (1f - 0.22f * ((sampleU - imp0) / f1))
+            else -> {
+              val frac = ((sampleU - imp1) / f2).coerceIn(0f, 1f)
+              speeds[2] * (1f - frac).toDouble().pow(1.35).toFloat()
+            }
+          }
+        acc += speed * du
+        lut[i] = acc
+      }
+      val invAcc = if (acc > 1e-6f) 1f / acc else 1f
+      for (i in 1..ANGULAR_SAMPLES) {
+        lut[i] = lut[i] * invAcc
+      }
+      ANGULAR_PROGRESS_LUT = lut
+    }
+
     fun create(
       targetFace: Int,
       delaySec: Float,
       totalDurationSec: Float,
       rng: Random,
     ): DieRollTrajectory {
+      require(totalDurationSec.isFinite() && totalDurationSec >= 0f) {
+        "totalDurationSec must be finite and non-negative, got $totalDurationSec"
+      }
+      val targetRotation = Quat.targetForFace(targetFace)
       val airTotal = totalDurationSec * (1f - ROCK_FRACTION)
       val rockDur = totalDurationSec - airTotal
-      val weights = floatArrayOf(1.0f, 0.46f, 0.22f)
-      val wSum = weights[0] + weights[1] + weights[2]
-      val t0 = airTotal * (weights[0] / wSum)
-      val t1 = airTotal * (weights[1] / wSum)
-      val t2 = airTotal * (weights[2] / wSum)
-
-      val arcStarts = floatArrayOf(0f, t0, t0 + t1)
-      val arcDurations = floatArrayOf(t0, t1, t2)
-      val arcPeaks = floatArrayOf(1.12f, 0.34f, 0.095f)
-
-      val table = FloatArray(ANGULAR_SAMPLES + 1)
-      val dt = airTotal / ANGULAR_SAMPLES
-      val speeds = floatArrayOf(1.0f, 0.50f, 0.24f)
-      val imp0 = t0
-      val imp1 = t0 + t1
-      var acc = 0f
-      for (i in 1..ANGULAR_SAMPLES) {
-        val sampleT = (i - 0.5f) * dt
-        val speed =
-          when {
-            sampleT < imp0 -> speeds[0] * (1f - 0.14f * (sampleT / max(0.001f, imp0)))
-            sampleT < imp1 ->
-              speeds[1] * (1f - 0.22f * ((sampleT - imp0) / max(0.001f, imp1 - imp0)))
-            else -> {
-              val frac = ((sampleT - imp1) / max(0.001f, airTotal - imp1)).coerceIn(0f, 1f)
-              speeds[2] * (1f - frac).toDouble().pow(1.35).toFloat()
-            }
-          }
-        acc += speed * dt
-        table[i] = acc
-      }
-      val invAcc = if (acc > 1e-6f) 1f / acc else 1f
-      for (i in 1..ANGULAR_SAMPLES) {
-        table[i] = table[i] * invAcc
-      }
 
       val ax1X = rng.nextFloat() * 1.4f - 0.7f
       val ax1Y = rng.nextFloat() * 1.4f - 0.7f
       val ax1Z = (rng.nextFloat() - 0.5f) * 0.4f
-      val axis1 =
-        if (hypot(ax1X, ax1Y) < 0.35f) floatArrayOf(0.85f, ax1Y, ax1Z)
-        else floatArrayOf(ax1X, ax1Y, ax1Z)
-      val axis2 = floatArrayOf(-axis1[1], axis1[0], 0.3f)
+      val rawAx1X = if (hypot(ax1X, ax1Y) < 0.35f) 0.85f else ax1X
+      val rawAx1Y = ax1Y
+      val rawAx1Z = ax1Z
+      val len1 = hypot(hypot(rawAx1X, rawAx1Y), rawAx1Z)
+
+      val rawAx2X = -rawAx1Y
+      val rawAx2Y = rawAx1X
+      val rawAx2Z = 0.3f
+      val len2 = hypot(hypot(rawAx2X, rawAx2Y), rawAx2Z)
 
       val fullTurns = 2 + rng.nextInt(2) // 2 or 3 full revolutions
       val dir = if (rng.nextBoolean()) 1f else -1f
@@ -325,18 +313,17 @@ class DieRollTrajectory(
       val rockAmp = (0.08f + rng.nextFloat() * 0.055f) * dir
 
       return DieRollTrajectory(
-        targetFace = targetFace,
-        targetRotation = Quat.targetForFace(targetFace),
+        targetRotation = targetRotation,
         delaySec = delaySec,
         totalDurationSec = totalDurationSec,
         airDurationSec = airTotal,
         rockDurationSec = rockDur,
-        arcStarts = arcStarts,
-        arcDurations = arcDurations,
-        arcPeaks = arcPeaks,
-        angularTable = table,
-        axis1 = axis1,
-        axis2 = axis2,
+        axis1X = rawAx1X / len1,
+        axis1Y = rawAx1Y / len1,
+        axis1Z = rawAx1Z / len1,
+        axis2X = rawAx2X / len2,
+        axis2Y = rawAx2Y / len2,
+        axis2Z = rawAx2Z / len2,
         totalAngle1 = totalAngle1,
         totalAngle2 = totalAngle2,
         rockAmplitudeRad = rockAmp,

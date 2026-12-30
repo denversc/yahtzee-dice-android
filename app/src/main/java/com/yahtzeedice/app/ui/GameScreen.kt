@@ -115,6 +115,7 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.dice.DiceTrayShaderController
 import com.yahtzeedice.app.ui.dice.DiePose
 import com.yahtzeedice.app.ui.dice.DieRollTrajectory
+import com.yahtzeedice.app.ui.dice.HeldBadge
 import com.yahtzeedice.app.ui.dice.Quat
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
@@ -963,16 +964,12 @@ private fun DiceTrayCard(
         val dieHalfPx = slotSizePx * 0.50f
         shaderController.setDieHalfPx(dieHalfPx)
         shaderController.setCameraZ(9.0f)
-        shaderController.setDarkMode(isDark)
-        if (isDark) {
-          shaderController.setShadowColor(0.02f, 0.03f, 0.05f)
-        } else {
-          shaderController.setShadowColor(
-            r = onSurfaceColor.red * 0.55f,
-            g = onSurfaceColor.green * 0.55f,
-            b = (onSurfaceColor.blue * 0.65f).coerceAtMost(1f),
-          )
-        }
+        shaderController.applyTheme(
+          isDark = isDark,
+          onSurfaceRed = onSurfaceColor.red,
+          onSurfaceGreen = onSurfaceColor.green,
+          onSurfaceBlue = onSurfaceColor.blue,
+        )
 
         for (i in 0 until YahtzeeRules.DICE_COUNT) {
           val cx = slotCentersInRoot[i].x - trayRootOffset.x
@@ -982,7 +979,6 @@ private fun DiceTrayCard(
             slotX = cx,
             slotY = cy,
             pose = diePoses[i],
-            scale = 1f,
           )
         }
 

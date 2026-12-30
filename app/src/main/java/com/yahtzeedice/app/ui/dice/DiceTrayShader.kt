@@ -25,7 +25,6 @@ uniform float3 uShadowColor; // theme-tinted cast shadow color (0..1)
 uniform float uVisible0;
 uniform float2 uSlot0;
 uniform float3 uPos0; // offsetX, offsetY, heightZ (in die-half units)
-uniform float uScale0;
 uniform float3 uR0a;
 uniform float3 uR0b;
 uniform float3 uR0c;
@@ -33,7 +32,6 @@ uniform float3 uR0c;
 uniform float uVisible1;
 uniform float2 uSlot1;
 uniform float3 uPos1;
-uniform float uScale1;
 uniform float3 uR1a;
 uniform float3 uR1b;
 uniform float3 uR1c;
@@ -41,7 +39,6 @@ uniform float3 uR1c;
 uniform float uVisible2;
 uniform float2 uSlot2;
 uniform float3 uPos2;
-uniform float uScale2;
 uniform float3 uR2a;
 uniform float3 uR2b;
 uniform float3 uR2c;
@@ -49,7 +46,6 @@ uniform float3 uR2c;
 uniform float uVisible3;
 uniform float2 uSlot3;
 uniform float3 uPos3;
-uniform float uScale3;
 uniform float3 uR3a;
 uniform float3 uR3b;
 uniform float3 uR3c;
@@ -57,7 +53,6 @@ uniform float3 uR3c;
 uniform float uVisible4;
 uniform float2 uSlot4;
 uniform float3 uPos4;
-uniform float uScale4;
 uniform float3 uR4a;
 uniform float3 uR4b;
 uniform float3 uR4c;
@@ -170,7 +165,6 @@ float evalShadow(
   float2 fragCoord,
   float2 slot,
   float3 pos,
-  float dieScale,
   float3 ra,
   float3 rb,
   float3 rc
@@ -179,10 +173,10 @@ float evalShadow(
   float airFade = smoothstep(0.0, 0.22, pos.z);
 
   float2 pNorm = float2(fragCoord.x - slot.x, -(fragCoord.y - slot.y)) / uDieHalfPx;
-  float3 center = float3(pos.x, pos.y, pos.z + dieScale);
+  float3 center = float3(pos.x, pos.y, pos.z + 1.0);
   float3 shadowTarget = center - LIGHT_DIR * (center.z / LIGHT_DIR.z);
   float dxy = length(pNorm - shadowTarget.xy);
-  if (dxy > dieScale * 1.95 + pos.z * 0.45) return 0.0;
+  if (dxy > 1.95 + pos.z * 0.45) return 0.0;
 
   float3 ro = float3(pNorm.x, pNorm.y, 0.01);
   float3 rd = LIGHT_DIR;
@@ -191,8 +185,8 @@ float evalShadow(
   float k = mix(4.0, 2.0, clamp(pos.z * 0.65, 0.0, 1.0));
   for (int i = 0; i < 10; i++) {
     float3 wp = ro + rd * t;
-    float3 lp = toLocal(wp - center, ra, rb, rc) / dieScale;
-    float d = sdRoundBox(lp) * dieScale;
+    float3 lp = toLocal(wp - center, ra, rb, rc);
+    float d = sdRoundBox(lp);
     if (d < 0.002) {
       minSoft = 0.0;
       break;
@@ -202,7 +196,7 @@ float evalShadow(
     if (t > 2.4) break;
   }
   float occ = 1.0 - clamp(minSoft, 0.0, 1.0);
-  float radialFade = 1.0 - smoothstep(dieScale * 1.15, dieScale * 1.85 + pos.z * 0.4, dxy);
+  float radialFade = 1.0 - smoothstep(1.15, 1.85 + pos.z * 0.4, dxy);
   float heightFade = 1.0 / (1.0 + pos.z * 0.55);
   return occ * radialFade * heightFade * airFade * 0.30;
 }
@@ -213,7 +207,6 @@ float4 evalDie(
   float2 fragCoord,
   float2 slot,
   float3 pos,
-  float dieScale,
   float3 ra,
   float3 rb,
   float3 rc,
@@ -224,12 +217,12 @@ float4 evalDie(
   float3 ro = float3(0.0, 0.0, uCamZ);
   // Projection plane sits at z = 2.0 (resting die top face) for exact 1:1 pixel slot sizing.
   float3 rd = normalize(float3(pNorm.x, pNorm.y, 2.0 - uCamZ));
-  float3 center = float3(pos.x, pos.y, pos.z + dieScale);
+  float3 center = float3(pos.x, pos.y, pos.z + 1.0);
 
   // Fast bounding-sphere early exit so empty pixels skip ray-marching completely.
   float3 oc = ro - center;
   float b = dot(oc, rd);
-  float rBound = 1.80 * dieScale;
+  float rBound = 1.80;
   float c = dot(oc, oc) - rBound * rBound;
   float disc = b * b - c;
   if (disc < 0.0) return float4(0.0);
@@ -246,8 +239,8 @@ float4 evalDie(
 
   for (int i = 0; i < 34; i++) {
     float3 wp = ro + rd * t;
-    float3 lp = toLocal(wp - center, ra, rb, rc) / dieScale;
-    float d = sdDie(lp) * dieScale;
+    float3 lp = toLocal(wp - center, ra, rb, rc);
+    float d = sdDie(lp);
     if (d < closestD) {
       closestD = d;
       closestT = t;
@@ -266,7 +259,7 @@ float4 evalDie(
 
   float shadeT = hit ? t : closestT;
   float3 hitW = ro + rd * shadeT;
-  float3 hitL = toLocal(hitW - center, ra, rb, rc) / dieScale;
+  float3 hitL = toLocal(hitW - center, ra, rb, rc);
   float3 nL = calcNormal(hitL);
   float3 nW = normalize(toWorld(nL, ra, rb, rc));
   float3 viewDir = -rd;
@@ -326,11 +319,11 @@ float4 evalDie(
 
 half4 main(float2 fragCoord) {
   float shadow = 0.0;
-  if (uVisible0 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot0, uPos0, uScale0, uR0a, uR0b, uR0c));
-  if (uVisible1 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot1, uPos1, uScale1, uR1a, uR1b, uR1c));
-  if (uVisible2 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot2, uPos2, uScale2, uR2a, uR2b, uR2c));
-  if (uVisible3 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot3, uPos3, uScale3, uR3a, uR3b, uR3c));
-  if (uVisible4 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot4, uPos4, uScale4, uR4a, uR4b, uR4c));
+  if (uVisible0 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot0, uPos0, uR0a, uR0b, uR0c));
+  if (uVisible1 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot1, uPos1, uR1a, uR1b, uR1c));
+  if (uVisible2 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot2, uPos2, uR2a, uR2b, uR2c));
+  if (uVisible3 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot3, uPos3, uR3a, uR3b, uR3c));
+  if (uVisible4 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot4, uPos4, uR4a, uR4b, uR4c));
 
   float bestT = 1e5;
   float3 bestRgb = float3(0.0);
@@ -339,23 +332,23 @@ half4 main(float2 fragCoord) {
   float4 dieSample;
 
   if (uVisible0 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot0, uPos0, uScale0, uR0a, uR0b, uR0c, t);
+    dieSample = evalDie(fragCoord, uSlot0, uPos0, uR0a, uR0b, uR0c, t);
     if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
   }
   if (uVisible1 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot1, uPos1, uScale1, uR1a, uR1b, uR1c, t);
+    dieSample = evalDie(fragCoord, uSlot1, uPos1, uR1a, uR1b, uR1c, t);
     if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
   }
   if (uVisible2 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot2, uPos2, uScale2, uR2a, uR2b, uR2c, t);
+    dieSample = evalDie(fragCoord, uSlot2, uPos2, uR2a, uR2b, uR2c, t);
     if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
   }
   if (uVisible3 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot3, uPos3, uScale3, uR3a, uR3b, uR3c, t);
+    dieSample = evalDie(fragCoord, uSlot3, uPos3, uR3a, uR3b, uR3c, t);
     if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
   }
   if (uVisible4 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot4, uPos4, uScale4, uR4a, uR4b, uR4c, t);
+    dieSample = evalDie(fragCoord, uSlot4, uPos4, uR4a, uR4b, uR4c, t);
     if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
   }
 
@@ -366,34 +359,71 @@ half4 main(float2 fragCoord) {
 }
 """
 
-internal class DiceTrayShaderController {
-  val shader: RuntimeShader = RuntimeShader(AGSL_DICE_SHADER_SRC)
+internal interface UniformSink {
+  fun setFloatUniform(name: String, v: Float)
+
+  fun setFloatUniform(name: String, v1: Float, v2: Float)
+
+  fun setFloatUniform(name: String, v1: Float, v2: Float, v3: Float)
+}
+
+internal class RuntimeShaderUniformSink(val shader: RuntimeShader) : UniformSink {
+  override fun setFloatUniform(name: String, v: Float) {
+    shader.setFloatUniform(name, v)
+  }
+
+  override fun setFloatUniform(name: String, v1: Float, v2: Float) {
+    shader.setFloatUniform(name, v1, v2)
+  }
+
+  override fun setFloatUniform(name: String, v1: Float, v2: Float, v3: Float) {
+    shader.setFloatUniform(name, v1, v2, v3)
+  }
+}
+
+internal class DiceTrayShaderController
+private constructor(
+  private val sink: UniformSink,
+  private val runtimeShader: RuntimeShader?,
+) {
+  constructor() : this(RuntimeShader(AGSL_DICE_SHADER_SRC))
+
+  private constructor(shader: RuntimeShader) : this(RuntimeShaderUniformSink(shader), shader)
+
+  internal constructor(sink: UniformSink) : this(sink, runtimeShader = null)
+
+  val shader: RuntimeShader
+    get() =
+      checkNotNull(runtimeShader) {
+        "RuntimeShader is unavailable when constructed with a custom UniformSink"
+      }
+
   private val rotRows = FloatArray(9)
 
   init {
-    shader.setFloatUniform("uCamZ", 9.0f)
-    shader.setFloatUniform("uDieHalfPx", 60f)
-    shader.setFloatUniform("uDarkMode", 0f)
-    shader.setFloatUniform("uShadowColor", 0.08f, 0.10f, 0.14f)
-    for (i in 0..4) {
+    sink.setFloatUniform("uCamZ", 9.0f)
+    sink.setFloatUniform("uDieHalfPx", 60f)
+    sink.setFloatUniform("uDarkMode", 0f)
+    sink.setFloatUniform("uShadowColor", 0.08f, 0.10f, 0.14f)
+    for (i in 0 until MAX_DICE) {
       setDieHidden(i)
     }
   }
 
   fun setDieHalfPx(dieHalfPx: Float) {
-    shader.setFloatUniform("uDieHalfPx", dieHalfPx.coerceAtLeast(1f))
+    sink.setFloatUniform("uDieHalfPx", dieHalfPx.coerceAtLeast(1f))
   }
 
   fun setCameraZ(camZ: Float) {
-    shader.setFloatUniform("uCamZ", camZ.coerceAtLeast(4f))
+    sink.setFloatUniform("uCamZ", camZ.coerceAtLeast(4f))
   }
 
   fun setDarkMode(isDark: Boolean) {
-    shader.setFloatUniform("uDarkMode", if (isDark) 1f else 0f)
+    sink.setFloatUniform("uDarkMode", if (isDark) 1f else 0f)
   }
 
   fun setShadowColor(r: Float, g: Float, b: Float) {
-    shader.setFloatUniform(
+    sink.setFloatUniform(
       "uShadowColor",
       r.coerceIn(0f, 1f),
       g.coerceIn(0f, 1f),
@@ -401,14 +431,27 @@ internal class DiceTrayShaderController {
     )
   }
 
-  fun setDieHidden(index: Int) {
-    when (index) {
-      0 -> shader.setFloatUniform("uVisible0", 0f)
-      1 -> shader.setFloatUniform("uVisible1", 0f)
-      2 -> shader.setFloatUniform("uVisible2", 0f)
-      3 -> shader.setFloatUniform("uVisible3", 0f)
-      4 -> shader.setFloatUniform("uVisible4", 0f)
+  fun applyTheme(
+    isDark: Boolean,
+    onSurfaceRed: Float,
+    onSurfaceGreen: Float,
+    onSurfaceBlue: Float,
+  ) {
+    setDarkMode(isDark)
+    if (isDark) {
+      setShadowColor(0.02f, 0.03f, 0.05f)
+    } else {
+      setShadowColor(
+        r = onSurfaceRed * 0.55f,
+        g = onSurfaceGreen * 0.55f,
+        b = onSurfaceBlue * 0.65f,
+      )
     }
+  }
+
+  fun setDieHidden(index: Int) {
+    val names = DIE_UNIFORMS.getOrNull(index) ?: return
+    sink.setFloatUniform(names.visible, 0f)
   }
 
   fun updateDie(
@@ -416,55 +459,39 @@ internal class DiceTrayShaderController {
     slotX: Float,
     slotY: Float,
     pose: DiePose,
-    scale: Float,
   ) {
+    val names = DIE_UNIFORMS.getOrNull(index) ?: return
     pose.rotation.writeInverseRowsInto(rotRows, 0)
-    when (index) {
-      0 -> {
-        shader.setFloatUniform("uVisible0", 1f)
-        shader.setFloatUniform("uSlot0", slotX, slotY)
-        shader.setFloatUniform("uPos0", pose.offsetXNorm, pose.offsetYNorm, pose.heightNorm)
-        shader.setFloatUniform("uScale0", scale)
-        shader.setFloatUniform("uR0a", rotRows[0], rotRows[1], rotRows[2])
-        shader.setFloatUniform("uR0b", rotRows[3], rotRows[4], rotRows[5])
-        shader.setFloatUniform("uR0c", rotRows[6], rotRows[7], rotRows[8])
+    sink.setFloatUniform(names.visible, 1f)
+    sink.setFloatUniform(names.slot, slotX, slotY)
+    sink.setFloatUniform(names.pos, pose.offsetXNorm, pose.offsetYNorm, pose.heightNorm)
+    sink.setFloatUniform(names.ra, rotRows[0], rotRows[1], rotRows[2])
+    sink.setFloatUniform(names.rb, rotRows[3], rotRows[4], rotRows[5])
+    sink.setFloatUniform(names.rc, rotRows[6], rotRows[7], rotRows[8])
+  }
+
+  private class DieUniformNames(
+    val visible: String,
+    val slot: String,
+    val pos: String,
+    val ra: String,
+    val rb: String,
+    val rc: String,
+  )
+
+  companion object {
+    const val MAX_DICE = 5
+
+    private val DIE_UNIFORMS =
+      Array(MAX_DICE) { i ->
+        DieUniformNames(
+          visible = "uVisible$i",
+          slot = "uSlot$i",
+          pos = "uPos$i",
+          ra = "uR${i}a",
+          rb = "uR${i}b",
+          rc = "uR${i}c",
+        )
       }
-      1 -> {
-        shader.setFloatUniform("uVisible1", 1f)
-        shader.setFloatUniform("uSlot1", slotX, slotY)
-        shader.setFloatUniform("uPos1", pose.offsetXNorm, pose.offsetYNorm, pose.heightNorm)
-        shader.setFloatUniform("uScale1", scale)
-        shader.setFloatUniform("uR1a", rotRows[0], rotRows[1], rotRows[2])
-        shader.setFloatUniform("uR1b", rotRows[3], rotRows[4], rotRows[5])
-        shader.setFloatUniform("uR1c", rotRows[6], rotRows[7], rotRows[8])
-      }
-      2 -> {
-        shader.setFloatUniform("uVisible2", 1f)
-        shader.setFloatUniform("uSlot2", slotX, slotY)
-        shader.setFloatUniform("uPos2", pose.offsetXNorm, pose.offsetYNorm, pose.heightNorm)
-        shader.setFloatUniform("uScale2", scale)
-        shader.setFloatUniform("uR2a", rotRows[0], rotRows[1], rotRows[2])
-        shader.setFloatUniform("uR2b", rotRows[3], rotRows[4], rotRows[5])
-        shader.setFloatUniform("uR2c", rotRows[6], rotRows[7], rotRows[8])
-      }
-      3 -> {
-        shader.setFloatUniform("uVisible3", 1f)
-        shader.setFloatUniform("uSlot3", slotX, slotY)
-        shader.setFloatUniform("uPos3", pose.offsetXNorm, pose.offsetYNorm, pose.heightNorm)
-        shader.setFloatUniform("uScale3", scale)
-        shader.setFloatUniform("uR3a", rotRows[0], rotRows[1], rotRows[2])
-        shader.setFloatUniform("uR3b", rotRows[3], rotRows[4], rotRows[5])
-        shader.setFloatUniform("uR3c", rotRows[6], rotRows[7], rotRows[8])
-      }
-      4 -> {
-        shader.setFloatUniform("uVisible4", 1f)
-        shader.setFloatUniform("uSlot4", slotX, slotY)
-        shader.setFloatUniform("uPos4", pose.offsetXNorm, pose.offsetYNorm, pose.heightNorm)
-        shader.setFloatUniform("uScale4", scale)
-        shader.setFloatUniform("uR4a", rotRows[0], rotRows[1], rotRows[2])
-        shader.setFloatUniform("uR4b", rotRows[3], rotRows[4], rotRows[5])
-        shader.setFloatUniform("uR4c", rotRows[6], rotRows[7], rotRows[8])
-      }
-    }
   }
 }
