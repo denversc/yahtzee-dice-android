@@ -805,8 +805,14 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
     viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 0
 
-    // Bot 2 rolls -> Alice + Bot 1 pills STILL visible.
+    // Bot 2 waits the longer bot-to-bot TurnBeat (850 ms) before rolling Roll 1.
     advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 2
+    viewModel.uiState.value.game.rollCount shouldBe 0
+
+    // Bot 2 rolls -> Alice + Bot 1 pills STILL visible.
+    advanceTimeBy(timing.botToBotTurnStartDelayMs - timing.turnStartDelayMs)
     runCurrent()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 2
     viewModel.uiState.value.game.rollCount shouldBe 1
@@ -978,23 +984,24 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
     viewModel.setBotExecutionActive(true)
 
-    val singleRollTurnMs = timing.turnStartDelayMs + timing.postSnappedRollDelayMs
+    val firstBotTurnMs = timing.turnStartDelayMs + timing.postSnappedRollDelayMs
+    val consecutiveBotTurnMs = timing.botToBotTurnStartDelayMs + timing.postSnappedRollDelayMs
 
     // Round 1, Bot 1 scores -> [Bot 1].
-    advanceTimeBy(singleRollTurnMs)
+    advanceTimeBy(firstBotTurnMs)
     runCurrent()
     val bot1Round1 = viewModel.uiState.value.lastScoredCells.single()
     bot1Round1.playerIndex shouldBe 0
 
     // Round 1, Bot 2 scores -> [Bot 1, Bot 2].
-    advanceTimeBy(singleRollTurnMs)
+    advanceTimeBy(consecutiveBotTurnMs)
     runCurrent()
     val afterRound1 = viewModel.uiState.value.lastScoredCells
     afterRound1.map { it.playerIndex } shouldBe listOf(0, 1)
     val bot2Round1 = afterRound1[1]
 
     // Round 2, Bot 1 scores -> replaces Bot 1's old pill -> [Bot 2 (R1), Bot 1 (R2)].
-    advanceTimeBy(singleRollTurnMs)
+    advanceTimeBy(consecutiveBotTurnMs)
     runCurrent()
     val afterBot1Round2 = viewModel.uiState.value.lastScoredCells
     afterBot1Round2.size shouldBe 2

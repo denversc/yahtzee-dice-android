@@ -302,6 +302,7 @@ fun GameScreen(
                 botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
               ),
             borderTraceEnabled = settings.botTurnAnimationEnabled,
+            scoreEventSequence = scoreEventSequence,
             initialBorderTraceProgress = savedBorderTraceProgress,
             onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
             modifier = bottomSlotModifier,

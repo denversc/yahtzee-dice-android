@@ -45,6 +45,7 @@ data class BotTurnTiming(
   val moderateSuspenseDelayMs: Long = 250L,
   val highSuspenseDelayMs: Long = 400L,
   val peakSuspenseDelayMs: Long = 600L,
+  val botToBotTurnStartDelayMs: Long = 850L,
 ) {
   fun suspenseDelayMs(pacing: BotDecisionPacing): Long =
     when (pacing) {
@@ -464,6 +465,7 @@ class YahtzeeViewModel(
 
   private suspend fun runBotTurnsLoop() {
     val currentJob = currentCoroutineContext()[Job]
+    var completedBotTurnInLoop = false
     try {
       while (true) {
         val snapshot =
@@ -475,7 +477,13 @@ class YahtzeeViewModel(
         val intelligence = game.currentPlayer?.botIntelligence ?: return
 
         if (game.rollCount == 0) {
-          delay(botTurnTiming.turnStartDelayMs)
+          val startDelayMs =
+            if (completedBotTurnInLoop) {
+              botTurnTiming.botToBotTurnStartDelayMs
+            } else {
+              botTurnTiming.turnStartDelayMs
+            }
+          delay(startDelayMs)
           performRoll(allowBot = true) ?: return
           continue
         }
@@ -500,6 +508,7 @@ class YahtzeeViewModel(
               delay(suspenseDelayMs)
             }
             performScoreCategory(decision.category, allowBot = true) ?: return
+            completedBotTurnInLoop = true
           }
           is BotDecision.HoldAndRoll -> {
             publishBotIntent(decision.intent)
