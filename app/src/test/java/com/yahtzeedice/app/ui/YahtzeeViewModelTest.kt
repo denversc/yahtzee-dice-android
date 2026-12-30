@@ -1341,12 +1341,11 @@ class YahtzeeViewModelTest {
   }
 
   @Test
-  fun beginnerTelegraphKeepsPhraseDuringRerollAvoidsRepeatAndClearsAfterScore() = runTest {
+  fun beginnerTelegraphReusesSamePhraseWhenIntentPersistsAcrossRollsAndUpdatesOnChange() = runTest {
     val timing = BotTurnTiming()
     // Roll 1: [6, 6, 6, 6, 2] -> ChaseYahtzee phrase #1, persists during Roll 2 tumble!
-    // Roll 2: [6, 6, 6, 6, 1] -> ChaseYahtzee phrase #2 (distinct from #1!), persists during Roll
-    // 3!
-    // Roll 3: [6, 6, 6, 6, 6] -> ScoreYahtzee phrase during PEAK pause, then cleared on handoff!
+    // Roll 2: [6, 6, 6, 6, 1] -> still ChaseYahtzee -> reuses exact same phrase #1!
+    // Roll 3: [6, 6, 6, 6, 6] -> intent changes to ScoreYahtzee during PEAK pause, then clears!
     val rolls = ArrayDeque(listOf(6, 6, 6, 6, 2, 1, 6))
     val botGame =
       YahtzeeRules.startNewGame(
@@ -1394,21 +1393,19 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.rollCount shouldBe 2
     viewModel.uiState.value.botStatusText shouldBe roll1Phrase
 
-    // Roll 2 settles -> ChaseYahtzee again, must pick a DIFFERENT non-repeating phrase!
+    // Roll 2 settles -> still ChaseYahtzee, so it reuses the exact same phrase!
     viewModel.onRollAnimationSettled(2)
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()
-    val roll2Phrase = requireNotNull(viewModel.uiState.value.botStatusText)
-    (roll2Phrase in CuratedBotIntentFormatter.CHASE_YAHTZEE) shouldBe true
-    (roll2Phrase != roll1Phrase) shouldBe true
+    viewModel.uiState.value.botStatusText shouldBe roll1Phrase
 
-    // Roll 3 fires and is tumbling -> KeepDuringRoll preserves roll2Phrase!
+    // Roll 3 fires and is tumbling -> still roll1Phrase!
     advanceTimeBy(timing.peakSuspenseDelayMs)
     runCurrent()
     viewModel.uiState.value.game.rollCount shouldBe 3
-    viewModel.uiState.value.botStatusText shouldBe roll2Phrase
+    viewModel.uiState.value.botStatusText shouldBe roll1Phrase
 
-    // Roll 3 settles -> ScoreYahtzee phrase shown during PEAK pause before committing!
+    // Roll 3 settles -> intent changes to ScoreYahtzee, updates phrase during PEAK pause!
     viewModel.onRollAnimationSettled(3)
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()

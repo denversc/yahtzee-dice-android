@@ -172,7 +172,8 @@ To make Beginner's plans immediately legible and fun to watch without changing i
   (`surfaceContainerHigh` fill, `outlineVariant` border, `primary` robot icon, high-contrast
   `onSurface` text with crossfade transitions).
 - **Lifecycle (`KeepDuringRoll`)**: Hold intent phrases stay visible while the next roll tumbles and
-  settles, updating on the next decision and clearing when the turn ends.
+  settles; if the exact same `BotIntent` persists on the next roll of the turn, the same phrase is
+  reused unchanged, updating only when the intent changes and clearing when the turn ends.
 - **Settings (`Toggleable` + `BotsSubpage`)**: Controlled by **Settings → Bots → Bot Commentary**
   (`AppSettings.botCommentaryEnabled`, default `true`). When disabled (or on Monkey turns / before
   Roll 1), `BotStatusCard` shows `"<Bot> is playing..."`.

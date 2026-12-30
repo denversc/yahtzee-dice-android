@@ -88,6 +88,8 @@ class YahtzeeViewModel(
   private var lastPersistedSession: SessionRecord? = null
   private var isBotExecutionActive: Boolean = false
   private var botRunnerJob: Job? = null
+  private var activeBotIntent: BotIntent? = null
+  private var lastPublishedBotStatusText: String? = null
 
   private val _settledRollSequence = MutableStateFlow(0)
   private val _uiState = MutableStateFlow(YahtzeeUiState())
@@ -153,6 +155,9 @@ class YahtzeeViewModel(
         if (nextSettings == current.settings) {
           false
         } else {
+          if (!nextSettings.botCommentaryEnabled) {
+            activeBotIntent = null
+          }
           _uiState.value =
             current.copy(
               settings = nextSettings,
@@ -225,6 +230,7 @@ class YahtzeeViewModel(
       val newGame = YahtzeeRules.startNewGame(roster)
       val sanitizedPlayers = newGame.players.map { SetupPlayer(name = it.name, type = it.type) }
       _settledRollSequence.value = newGame.rollSequence
+      activeBotIntent = null
       _uiState.value =
         current.copy(
           game = newGame,
@@ -251,6 +257,7 @@ class YahtzeeViewModel(
         current.game.players
           .map { SetupPlayer(name = it.name, type = it.type) }
           .ifEmpty { current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS } }
+      activeBotIntent = null
       _uiState.value =
         current.copy(
           setupPlayers = roster,
@@ -284,6 +291,7 @@ class YahtzeeViewModel(
         val newGame = YahtzeeRules.playAgain(current.game)
         val players = newGame.players.map { SetupPlayer(name = it.name, type = it.type) }
         _settledRollSequence.value = newGame.rollSequence
+        activeBotIntent = null
         _uiState.value =
           current.copy(
             game = newGame,
@@ -410,6 +418,9 @@ class YahtzeeViewModel(
               next.currentPlayerIndex != current.game.currentPlayerIndex ||
               next.rollCount == 0 ||
               (current.game.rollCount == 0 && next.rollCount == 1)
+          if (shouldClearBotStatus) {
+            activeBotIntent = null
+          }
           val nextBotStatusText = if (shouldClearBotStatus) null else current.botStatusText
           _uiState.value =
             current.copy(
@@ -531,16 +542,24 @@ class YahtzeeViewModel(
     synchronized(stateLock) {
       val current = _uiState.value
       if (!shouldRunBotsLocked(current)) return
-      val nextText =
-        if (intent != null && current.settings.botCommentaryEnabled) {
-          botIntentFormatter.format(
-            intent = intent,
-            previousText = current.botStatusText,
-            random = botRandom,
-          )
-        } else {
-          null
+      if (intent == null || !current.settings.botCommentaryEnabled) {
+        activeBotIntent = null
+        if (current.botStatusText != null) {
+          _uiState.value = current.copy(botStatusText = null)
         }
+        return
+      }
+      if (intent == activeBotIntent && current.botStatusText != null) {
+        return
+      }
+      val nextText =
+        botIntentFormatter.format(
+          intent = intent,
+          previousText = lastPublishedBotStatusText,
+          random = botRandom,
+        )
+      activeBotIntent = intent
+      lastPublishedBotStatusText = nextText
       if (nextText != current.botStatusText) {
         _uiState.value = current.copy(botStatusText = nextText)
       }
