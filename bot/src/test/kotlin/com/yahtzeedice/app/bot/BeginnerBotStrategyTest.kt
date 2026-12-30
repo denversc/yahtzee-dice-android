@@ -1,0 +1,400 @@
+package com.yahtzeedice.app.bot
+
+import com.yahtzeedice.app.engine.BotIntelligence
+import com.yahtzeedice.app.engine.GamePhase
+import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.PlayerType
+import com.yahtzeedice.app.engine.SetupPlayer
+import com.yahtzeedice.app.engine.YahtzeeCategory
+import com.yahtzeedice.app.engine.YahtzeeGameState
+import com.yahtzeedice.app.engine.YahtzeeRules
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.doubles.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import kotlin.random.Random
+import org.junit.Test
+
+class BeginnerBotStrategyTest {
+
+  @Test
+  fun decideValidatesGamePhaseRollCountPlayerAndOpenCategories() {
+    val base = playingState(dice = listOf(1, 2, 3, 4, 5), rollCount = 1)
+
+    shouldThrow<IllegalArgumentException> {
+      BeginnerBotStrategy.decide(base.copy(phase = GamePhase.SETUP), Random(1))
+    }
+    shouldThrow<IllegalArgumentException> {
+      BeginnerBotStrategy.decide(base.copy(phase = GamePhase.GAME_OVER), Random(1))
+    }
+    shouldThrow<IllegalArgumentException> {
+      BeginnerBotStrategy.decide(base.copy(rollCount = 0), Random(1))
+    }
+    shouldThrow<IllegalArgumentException> {
+      BeginnerBotStrategy.decide(
+        base.copy(rollCount = YahtzeeRules.MAX_ROLLS_PER_TURN + 1),
+        Random(1),
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      BeginnerBotStrategy.decide(base.copy(currentPlayerIndex = 1), Random(1))
+    }
+
+    val completedState =
+      playingState(dice = listOf(1, 2, 3, 4, 5), rollCount = 1, open = emptySet())
+    shouldThrow<IllegalArgumentException> { BeginnerBotStrategy.decide(completedState, Random(1)) }
+  }
+
+  @Test
+  fun tieBreakAndZeroSacrificeOrdersCoverAllCategoriesExactlyOnce() {
+    BeginnerBotStrategy.SPECIFICITY_TIE_BREAK_ORDER.size shouldBe YahtzeeCategory.entries.size
+    BeginnerBotStrategy.SPECIFICITY_TIE_BREAK_ORDER.toSet() shouldBe YahtzeeCategory.entries.toSet()
+
+    BeginnerBotStrategy.ZERO_SACRIFICE_ORDER.size shouldBe YahtzeeCategory.entries.size
+    BeginnerBotStrategy.ZERO_SACRIFICE_ORDER.toSet() shouldBe YahtzeeCategory.entries.toSet()
+  }
+
+  @Test
+  fun earlyStopsOnMadeHandsAndRollsFifthDieOnSmallStraightWhenLargeStraightOpen() {
+    // Open Yahtzee stops immediately on Roll 1.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(4, 4, 4, 4, 4), rollCount = 1)) shouldBe
+      BotDecision.Score(YahtzeeCategory.YAHTZEE)
+
+    // Open Large Straight stops immediately on Roll 1.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(2, 3, 4, 5, 6), rollCount = 1)) shouldBe
+      BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT)
+
+    // Open Full House stops immediately (even when 6+6+6+5+5 = 28 in Three of a Kind).
+    BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 5, 5), rollCount = 1)) shouldBe
+      BotDecision.Score(YahtzeeCategory.FULL_HOUSE)
+
+    // Open Small Straight with Large Straight CLOSED stops immediately on Roll 1.
+    val largeClosed = YahtzeeCategory.entries.toSet() - YahtzeeCategory.LARGE_STRAIGHT
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(2, 3, 4, 5, 5), rollCount = 1, open = largeClosed),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.SMALL_STRAIGHT)
+
+    // Open Small Straight with Large Straight OPEN holds 4 straight dice and rolls the 5th die.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(2, 3, 4, 5, 5), rollCount = 1)) shouldBe
+      BotDecision.HoldAndRoll(listOf(true, true, true, true, false))
+  }
+
+  @Test
+  fun handlesFiveOfAKindWhenYahtzeeIsAlreadyFilled() {
+    val noYahtzee = YahtzeeCategory.entries.toSet() - YahtzeeCategory.YAHTZEE
+
+    // Five 4s with FOURS open -> stops early and scores FOUR_OF_A_KIND (20, Specificity tie-break).
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(4, 4, 4, 4, 4), rollCount = 1, open = noYahtzee),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+
+    // Five 4s with only FOURS open -> stops early and scores FOURS (20).
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(4, 4, 4, 4, 4),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.FOURS),
+      ),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOURS)
+
+    // Five 6s with YAHTZEE & SIXES closed, FOUR_OF_A_KIND open -> maximized at 30, stops early.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(6, 6, 6, 6, 6),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND, YahtzeeCategory.CHANCE),
+      ),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+
+    // Five 1s with YAHTZEE & ONES closed:
+    // - FULL_HOUSE open -> hold 3 dice to roll a pair for 25.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 1, 1, 1, 1),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.FULL_HOUSE, YahtzeeCategory.FOUR_OF_A_KIND),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, false, false))
+
+    // - Only FOUR_OF_A_KIND open -> hold 4 dice, reroll 1 for higher kicker.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 1, 1, 1, 1),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, true, false))
+
+    // - Only THREE_OF_A_KIND open -> hold 3 dice, reroll 2 for higher kickers.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 1, 1, 1, 1),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.THREE_OF_A_KIND),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, false, false))
+
+    // - Only SIXES open -> reroll all 5 dice.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 1, 1, 1, 1),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.SIXES),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(YahtzeeRules.INITIAL_HELD)
+  }
+
+  @Test
+  fun holdPriorityFollowsPairsFirstStandardPatternsAndScorecardAwareness() {
+    // 1. 4-of-a-kind holds all 4 matching dice when upper/kind/Yahtzee open.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(3, 6, 3, 3, 3), rollCount = 1)) shouldBe
+      BotDecision.HoldAndRoll(listOf(true, false, true, true, true))
+
+    // 1b. 4-of-a-kind when ONLY FULL_HOUSE is open holds 3 of the 4 so 2 dice can roll a pair.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(3, 6, 3, 3, 3),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.FULL_HOUSE),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, false, true, true, false))
+
+    // 2. 4-in-a-row beats pair when Large Straight open; falls back to pair when straights closed.
+    val noStraights =
+      YahtzeeCategory.entries.toSet() -
+        YahtzeeCategory.SMALL_STRAIGHT -
+        YahtzeeCategory.LARGE_STRAIGHT
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(2, 3, 4, 5, 5), rollCount = 1, open = noStraights),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, false, true, true))
+
+    // 3. 3-of-a-kind beats 3-in-a-row straight.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(3, 3, 3, 4, 5), rollCount = 1)) shouldBe
+      BotDecision.HoldAndRoll(listOf(true, true, true, false, false))
+
+    // 4. Two Pair holds both pairs when FULL_HOUSE is open.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1)) shouldBe
+      BotDecision.HoldAndRoll(listOf(true, true, true, false, true))
+
+    // 4b. Two Pair when FULL_HOUSE is closed holds single best pair (open upper first, then
+    // higher).
+    val noFullHouse = YahtzeeCategory.entries.toSet() - YahtzeeCategory.FULL_HOUSE
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1, open = noFullHouse),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, true, false, false, true))
+
+    val noFullHouseOrFives = noFullHouse - YahtzeeCategory.FIVES
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1, open = noFullHouseOrFives),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, false, true, false, false))
+
+    // 5. Single Pair beats 3-in-a-row (PairsFirst).
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 2, 3, 6), rollCount = 1)) shouldBe
+      BotDecision.HoldAndRoll(listOf(false, true, true, false, false))
+
+    // 6. When no multiple box rewards the pair, skips pair and holds 3-in-a-row (one die per face).
+    val onlyStraights = setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT)
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(2, 2, 3, 4, 6), rollCount = 1, open = onlyStraights),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, false, true, true, false))
+
+    // 6b. No pair: holds 3-in-a-row (4-5-6) instead of gapped 4-straight (1-2-4-5).
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 4, 5, 6), rollCount = 1)) shouldBe
+      BotDecision.HoldAndRoll(listOf(false, false, true, true, true))
+
+    // 6c. Prefers open-ended middle 3-run (2-3-4) over edge run when multiple runs exist.
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(1, 2, 3, 5, 6), rollCount = 1, open = onlyStraights),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, false, false))
+  }
+
+  @Test
+  fun fallbackHoldFollowsHighestOpenUpperThenChanceFiveSixGuardThenRerollAll() {
+    // No pairs and straights closed -> holds highest open upper face present (FOURS over TWOS).
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 2, 4, 5, 6),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.TWOS, YahtzeeCategory.FOURS, YahtzeeCategory.CHANCE),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, true, false, false))
+
+    // No open upper matches -> with CHANCE open, holds 5s and 6s.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 2, 4, 5, 6),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.CHANCE),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(listOf(false, false, false, true, true))
+
+    // All 5 dice >= 5 with only CHANCE open -> stops early and scores CHANCE (never all-5-held).
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(5, 5, 6, 6, 5),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.CHANCE),
+      ),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.CHANCE)
+
+    // Only CHANCE open with all dice <= 4 -> rerolls all 5 dice.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 2, 3, 4, 2),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.CHANCE),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(YahtzeeRules.INITIAL_HELD)
+
+    // Only YAHTZEE open with 5 distinct dice -> rerolls all 5 dice.
+    BeginnerBotStrategy.decide(
+      playingState(
+        dice = listOf(1, 2, 4, 5, 6),
+        rollCount = 1,
+        open = setOf(YahtzeeCategory.YAHTZEE),
+      ),
+    ) shouldBe BotDecision.HoldAndRoll(YahtzeeRules.INITIAL_HELD)
+  }
+
+  @Test
+  fun scoringPicksHighestImmediateScoreWithSpecificFirstTieBreaksAndAllowsChance() {
+    // 4-of-a-kind tie (4x = 18, 3x = 18, Chance = 18) -> FOUR_OF_A_KIND.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(4, 4, 4, 4, 2), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+
+    // 3-of-a-kind tie (3x = 27, Chance = 27) -> THREE_OF_A_KIND.
+    BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 4, 5), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
+
+    // Upper tie (Chance closed; Sixes = 6, Threes = 6) -> SIXES.
+    val noChance = YahtzeeCategory.entries.toSet() - YahtzeeCategory.CHANCE
+    BeginnerBotStrategy.decide(
+      playingState(dice = listOf(6, 3, 3, 2, 1), rollCount = 3, open = noChance),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.SIXES)
+
+    // Allow Chance when it beats every other open box (1+2+4+5+6 = 18 > Sixes 6).
+    BeginnerBotStrategy.decide(playingState(dice = listOf(1, 2, 4, 5, 6), rollCount = 3)) shouldBe
+      BotDecision.Score(YahtzeeCategory.CHANCE)
+  }
+
+  @Test
+  fun zeroScoreSacrificeFollowsExactLowValueOrder() {
+    // Dice [1, 2, 3, 5, 6] scores 0 on FOURS and all fixed/kind lower boxes below.
+    val zeroCategories =
+      listOf(
+        YahtzeeCategory.YAHTZEE,
+        YahtzeeCategory.LARGE_STRAIGHT,
+        YahtzeeCategory.FOUR_OF_A_KIND,
+        YahtzeeCategory.FOURS,
+        YahtzeeCategory.SMALL_STRAIGHT,
+        YahtzeeCategory.FULL_HOUSE,
+        YahtzeeCategory.THREE_OF_A_KIND,
+      )
+    val remaining = zeroCategories.toMutableSet()
+    for (expected in zeroCategories) {
+      val decision =
+        BeginnerBotStrategy.decide(
+          playingState(dice = listOf(1, 2, 3, 5, 6), rollCount = 3, open = remaining),
+        )
+      decision shouldBe BotDecision.Score(expected)
+      remaining.remove(expected)
+    }
+
+    // Verify ONES -> TWOS -> YAHTZEE -> THREES priority when dice [4, 4, 5, 6, 6] score 0 on all.
+    val topZeroOrder =
+      listOf(
+        YahtzeeCategory.ONES,
+        YahtzeeCategory.TWOS,
+        YahtzeeCategory.YAHTZEE,
+        YahtzeeCategory.THREES,
+      )
+    val openTop = topZeroOrder.toMutableSet()
+    for (expected in topZeroOrder) {
+      BeginnerBotStrategy.decide(
+        playingState(dice = listOf(4, 4, 5, 6, 6), rollCount = 3, open = openTop),
+      ) shouldBe BotDecision.Score(expected)
+      openTop.remove(expected)
+    }
+  }
+
+  @Test
+  fun decideIsDeterministicAcrossSeedsAndSupportsOneArgOverload() {
+    val state = playingState(dice = listOf(2, 5, 2, 1, 5), rollCount = 1)
+    val expected = BeginnerBotStrategy.decide(state)
+    expected shouldBe BotDecision.HoldAndRoll(listOf(true, true, true, false, true))
+
+    for (seed in 1..25) {
+      BeginnerBotStrategy.decide(state, Random(seed)) shouldBe expected
+    }
+  }
+
+  @Test
+  fun full13RoundGamesCompleteCleanlyAndBeginnerDecisivelyOutscoresMonkey() {
+    val gameCount = 2_000
+    val monkeyAvg = simulateAverageGrandTotal(MonkeyBotStrategy, gameCount, Random(2026))
+    val beginnerAvg = simulateAverageGrandTotal(BeginnerBotStrategy, gameCount, Random(2026))
+
+    // Beginner should decisively outperform Monkey (~155-185 avg vs ~75-100 avg).
+    beginnerAvg shouldBeGreaterThan (monkeyAvg + 50.0)
+    beginnerAvg shouldBeGreaterThan 140.0
+  }
+
+  private fun playingState(
+    dice: List<Int>,
+    rollCount: Int,
+    open: Set<YahtzeeCategory> = YahtzeeCategory.entries.toSet(),
+  ): YahtzeeGameState {
+    val closedScores = (YahtzeeCategory.entries.toSet() - open).associateWith { 5 }
+    val player =
+      PlayerScorecard(
+        name = "Bot 1",
+        scores = closedScores,
+        type = PlayerType.Bot(BotIntelligence.BEGINNER),
+      )
+    return YahtzeeGameState(
+      phase = GamePhase.PLAYING,
+      players = listOf(player),
+      currentPlayerIndex = 0,
+      dice = dice,
+      held = YahtzeeRules.INITIAL_HELD,
+      rollCount = rollCount,
+    )
+  }
+
+  private fun simulateAverageGrandTotal(
+    strategy: BotStrategy,
+    gameCount: Int,
+    random: Random,
+  ): Double {
+    var totalScore = 0L
+    val players = listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)))
+    repeat(gameCount) {
+      var state = YahtzeeRules.startNewGame(players)
+      while (state.phase == GamePhase.PLAYING) {
+        state = YahtzeeRules.roll(state) { random.nextInt(1, 7) }
+        var turnDone = false
+        while (!turnDone) {
+          when (val decision = strategy.decide(state, random)) {
+            is BotDecision.HoldAndRoll -> {
+              for (i in 0 until YahtzeeRules.DICE_COUNT) {
+                if (state.held[i] != decision.targetHeld[i]) {
+                  state = YahtzeeRules.toggleHold(state, i)
+                }
+              }
+              state = YahtzeeRules.roll(state) { random.nextInt(1, 7) }
+            }
+            is BotDecision.Score -> {
+              state.eligibleScores.keys shouldContain decision.category
+              state = YahtzeeRules.scoreCategory(state, decision.category)
+              turnDone = true
+            }
+          }
+        }
+      }
+      val card = state.players.single()
+      card.isComplete shouldBe true
+      totalScore += card.grandTotal
+    }
+    return totalScore.toDouble() / gameCount
+  }
+}
