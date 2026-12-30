@@ -2,15 +2,14 @@
 name: dev-version-bump
 description: >-
   Bumps the -dev versionName suffix in app/build.gradle.kts (e.g., X.Y.Z-dev -> X.Y.Z-dev1 ->
-  X.Y.Z-dev2) without changing versionCode or committing. Use when the user asks for a "dev version
-  bump", asks to bump or increment the -dev version suffix, or invokes /dev-version-bump.
+  X.Y.Z-dev2). Use when the user asks for a "dev version bump" or asks to bump or increment the -dev
+  version suffix.
 ---
 
 # Dev Version Bump
 
-When the user requests a "dev version bump", asks to bump or increment the `-dev` version suffix, or
-invokes `/dev-version-bump`, update `android.defaultConfig.versionName` in `app/build.gradle.kts` as
-follows.
+When the user requests a "dev version bump" or asks to bump or increment the `-dev` version suffix,
+update `android.defaultConfig.versionName` in `app/build.gradle.kts` as follows.
 
 ## Procedure
 
@@ -27,27 +26,12 @@ follows.
    - Otherwise increment `<N>`: `X.Y.Z-dev<N>` -> `X.Y.Z-dev<N+1>` (for example, `2.0.0-dev1` ->
      `2.0.0-dev2`)
 4. Edit **only** the `versionName` line in `app/build.gradle.kts`.
-   - Leave `versionCode` unchanged (`ExportReleaseMetadataTask` enforces
-     `major * 1_000_000 + minor * 1_000 + patch`, which does not change when only the `-dev` suffix
-     changes).
+   - Leave `versionCode` unchanged.
    - Do not modify any other files (`BuildConfig.VERSION_NAME` propagates `versionName`
      automatically).
 5. Verify the change directly (e.g., via `git diff -- app/build.gradle.kts`). Do **not** run Gradle
    verification tasks (such as `:app:exportReleaseMetadata` or `spotlessCheck`) for a standalone dev
    version bump.
-
-## Scope & Git Behavior
-
-- **Any branch**: Allow editing `app/build.gradle.kts` regardless of the current git branch
-  (including `main` or detached `HEAD`).
-- **Edit only**: Leave the change uncommitted in the working tree; do **not** run `git commit` or
-  `git push` unless the user explicitly asks.
-  - If the user explicitly asks to commit the bump, stage only `app/build.gradle.kts` and use the
-    repository's commit message format:
-    `build.gradle.kts: change version to <newVersion> (was <previousVersion>)`
-- **Paired with a build or install**: If the user requests a dev version bump alongside building or
-  installing an APK, perform the `versionName` edit **before** running the Gradle build so the
-  artifact reflects the bumped version.
 
 ## Error Handling
 
