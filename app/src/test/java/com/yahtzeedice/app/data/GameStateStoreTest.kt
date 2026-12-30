@@ -3,6 +3,7 @@ package com.yahtzeedice.app.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -51,7 +52,7 @@ class GameStateStoreTest {
         players =
           listOf(
             PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.CHANCE to 21)),
-            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
           ),
         currentPlayerIndex = 1,
         dice = listOf(1, 2, 3, 4, 5),
@@ -63,11 +64,12 @@ class GameStateStoreTest {
     val lastPlayers =
       listOf(
         SetupPlayer("Alice", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
       )
+    val botPersonalities = mapOf(1 to BeginnerPersonality.UPPER_HUNTER)
 
     store.saveSettings(settings)
-    store.saveSession(gameState, lastScoredCells, lastPlayers)
+    store.saveSession(gameState, lastScoredCells, lastPlayers, botPersonalities)
 
     store.load() shouldBe
       PersistedData(
@@ -75,6 +77,7 @@ class GameStateStoreTest {
         lastPlayers = lastPlayers,
         settings = settings,
         lastScoredCells = lastScoredCells,
+        botPersonalities = botPersonalities,
       )
   }
 

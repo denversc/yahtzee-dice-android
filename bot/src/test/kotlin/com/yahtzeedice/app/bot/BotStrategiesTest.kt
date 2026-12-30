@@ -10,6 +10,15 @@ class BotStrategiesTest {
   fun forIntelligenceRoutesMonkeyBeginnerAndPlaceholderTiers() {
     assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.MONKEY))
     assertSame(BeginnerBotStrategy, BotStrategies.forIntelligence(BotIntelligence.BEGINNER))
+    assertSame(
+      BeginnerBotStrategy,
+      BotStrategies.forIntelligence(BotIntelligence.BEGINNER, BeginnerPersonality.BALANCED),
+    )
+    for (personality in BeginnerPersonality.entries) {
+      val first = BotStrategies.forIntelligence(BotIntelligence.BEGINNER, personality)
+      val second = BotStrategies.forIntelligence(BotIntelligence.BEGINNER, personality)
+      assertSame(first, second)
+    }
     assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.INTERMEDIATE))
     assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.EXPERT))
   }

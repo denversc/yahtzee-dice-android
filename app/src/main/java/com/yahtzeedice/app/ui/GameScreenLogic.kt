@@ -267,9 +267,14 @@ fun gameTopBarTitle(game: YahtzeeGameState): String {
   }
 }
 
-fun rollButtonLabel(game: YahtzeeGameState): String =
+fun rollButtonLabel(
+  game: YahtzeeGameState,
+  botStatusText: String? = null,
+): String =
   when {
-    game.isCurrentPlayerBot -> "${game.currentPlayer?.name.orEmpty()} is playing..."
+    game.isCurrentPlayerBot ->
+      botStatusText?.takeIf { it.isNotBlank() }
+        ?: "${game.currentPlayer?.name.orEmpty()} is playing..."
     game.rollCount <= 0 -> "Roll Dice"
     game.rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN -> "Roll Again"
     else -> "Pick a box to score"

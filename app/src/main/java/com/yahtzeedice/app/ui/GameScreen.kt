@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 private val ScoringHelpTargetSaver =
   Saver<ScoringHelpTarget?, String>(
@@ -93,6 +95,7 @@ fun GameScreen(
   onPlayAgain: () -> Unit,
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
+  botStatusText: String? = null,
   onRollAnimationSettled: (Int) -> Unit = {},
   onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
 ) {
@@ -108,6 +111,7 @@ fun GameScreen(
     rememberSaveable(stateSaver = ScoringHelpTargetSaver) {
       mutableStateOf<ScoringHelpTarget?>(null)
     }
+  var savedBorderTraceProgress by rememberSaveable { mutableFloatStateOf(0f) }
   val latestOnHelpSheetVisibleChanged by rememberUpdatedState(onHelpSheetVisibleChanged)
   LaunchedEffect(helpSheetTarget != null) {
     latestOnHelpSheetVisibleChanged(helpSheetTarget != null)
@@ -286,24 +290,51 @@ fun GameScreen(
               .padding(bottom = DiceTrayLayoutDefaults.TrayBottomGap),
         )
 
-        RollButton(
-          label = rollButtonLabel(game),
-          enabled = game.canRoll && !game.isCurrentPlayerBot,
-          isBotTurn = game.isCurrentPlayerBot,
-          onClick = {
-            if (game.isCurrentPlayerBot) return@RollButton
-            feedback.trigger(
-              playSound = soundSettings.rollDice,
-              vibrate = vibrationSettings.rollDice,
-              hapticType = HapticFeedbackType.LongPress,
-            )
-            onRoll()
-          },
-          modifier =
-            Modifier.fillMaxWidth()
-              .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
-              .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding),
-        )
+        val bottomSlotModifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
+            .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding)
+
+        if (game.isCurrentPlayerBot) {
+          val primaryColor = MaterialTheme.colorScheme.primary
+          val isDark = LocalIsDarkTheme.current
+          val botOrdinal = activeBotOrdinal(game)
+          val botAccentColor =
+            remember(primaryColor, botOrdinal, isDark) {
+              harmonizedBotAccentColor(
+                primary = primaryColor,
+                botOrdinal = botOrdinal,
+                isDark = isDark,
+              )
+            }
+          BotStatusCard(
+            label =
+              rollButtonLabel(
+                game = game,
+                botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
+              ),
+            borderTraceEnabled = settings.botTurnAnimationEnabled,
+            accentColor = botAccentColor,
+            scoreEventSequence = scoreEventSequence,
+            initialBorderTraceProgress = savedBorderTraceProgress,
+            onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
+            modifier = bottomSlotModifier,
+          )
+        } else {
+          RollButton(
+            label = rollButtonLabel(game),
+            enabled = game.canRoll,
+            onClick = {
+              feedback.trigger(
+                playSound = soundSettings.rollDice,
+                vibrate = vibrationSettings.rollDice,
+                hapticType = HapticFeedbackType.LongPress,
+              )
+              onRoll()
+            },
+            modifier = bottomSlotModifier,
+          )
+        }
       }
     }
 

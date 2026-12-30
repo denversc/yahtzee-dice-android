@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +56,10 @@ private enum class SettingsSubpage(
     titleRes = R.string.settings_section_appearance,
     icon = Icons.Rounded.Palette,
   ),
+  BOTS(
+    titleRes = R.string.settings_section_bots,
+    icon = Icons.Rounded.SmartToy,
+  ),
   VIBRATION(
     titleRes = R.string.settings_section_vibration,
     icon = Icons.Rounded.Vibration,
@@ -70,7 +75,12 @@ private enum class SettingsSubpage(
 }
 
 private val PRIMARY_HUB_SUBPAGES =
-  listOf(SettingsSubpage.APPEARANCE, SettingsSubpage.VIBRATION, SettingsSubpage.SOUND)
+  listOf(
+    SettingsSubpage.APPEARANCE,
+    SettingsSubpage.BOTS,
+    SettingsSubpage.VIBRATION,
+    SettingsSubpage.SOUND,
+  )
 private val META_HUB_SUBPAGES = listOf(SettingsSubpage.ABOUT)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -138,6 +148,18 @@ fun SettingsScreen(
             },
             onRollAnimationChanged = { enabled ->
               onUpdateSettings { it.copy(rollAnimationEnabled = enabled) }
+            },
+          )
+        SettingsSubpage.BOTS ->
+          BotsSettingsPage(
+            botCommentaryEnabled = settings.botCommentaryEnabled,
+            botTurnAnimationEnabled = settings.botTurnAnimationEnabled,
+            innerPadding = innerPadding,
+            onBotCommentaryChanged = { enabled ->
+              onUpdateSettings { it.copy(botCommentaryEnabled = enabled) }
+            },
+            onBotTurnAnimationChanged = { enabled ->
+              onUpdateSettings { it.copy(botTurnAnimationEnabled = enabled) }
             },
           )
         SettingsSubpage.VIBRATION ->

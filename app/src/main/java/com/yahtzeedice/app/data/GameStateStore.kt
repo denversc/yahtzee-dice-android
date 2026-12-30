@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import java.io.IOException
@@ -41,6 +42,7 @@ class GameStateStore(
       lastPlayers = session.lastPlayers,
       settings = settings,
       lastScoredCells = session.lastScoredCells,
+      botPersonalities = session.botPersonalities,
     )
   }
 
@@ -48,8 +50,10 @@ class GameStateStore(
     state: YahtzeeGameState,
     lastScoredCells: List<LastScoredCell>,
     lastPlayers: List<SetupPlayer>,
+    botPersonalities: Map<Int, BeginnerPersonality>,
   ) {
-    val encoded = GameStateCodec.encodeSession(state, lastScoredCells, lastPlayers)
+    val encoded =
+      GameStateCodec.encodeSession(state, lastScoredCells, lastPlayers, botPersonalities)
     dataStore.edit { prefs -> prefs[GAME_SESSION_KEY] = encoded }
   }
 

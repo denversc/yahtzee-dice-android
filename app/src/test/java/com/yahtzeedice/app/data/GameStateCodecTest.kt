@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.data
 
+import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -28,6 +29,8 @@ class GameStateCodecTest {
           themeMode = mode,
           fullScreenEnabled = false,
           rollAnimationEnabled = false,
+          botCommentaryEnabled = false,
+          botTurnAnimationEnabled = false,
           vibration =
             ActionFeedbackSettings(
               rollDice = false,
@@ -503,5 +506,90 @@ class GameStateCodecTest {
       """
         .trimIndent()
     GameStateCodec.decodeSession(corruptList).lastScoredCells shouldBe emptyList()
+  }
+
+  @Test
+  fun sessionRoundTripsBotPersonalitiesAndFiltersInvalidEntriesWithoutWipingGame() {
+    val state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(name = "Alice", type = PlayerType.Human),
+            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
+            PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+            PlayerScorecard(name = "Bot 3", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
+          ),
+        currentPlayerIndex = 1,
+        dice = listOf(1, 2, 3, 4, 5),
+        held = listOf(false, false, false, false, false),
+        rollCount = 0,
+        rollSequence = 2,
+      )
+    val personalities =
+      mapOf(
+        1 to BeginnerPersonality.YAHTZEE_DREAMER,
+        3 to BeginnerPersonality.STRAIGHT_FAN,
+      )
+    val encoded =
+      GameStateCodec.encodeSession(
+        state = state,
+        lastScoredCells = emptyList(),
+        lastPlayers = state.players.map { SetupPlayer(it.name, it.type) },
+        botPersonalities = personalities,
+      )
+    val decoded = GameStateCodec.decodeSession(encoded)
+    decoded.botPersonalities shouldBe personalities
+
+    // Invalid seat types, out-of-range keys, unknown names, and corrupt JSON types are safely
+    // dropped while preserving valid Beginner entries and the live game.
+    val mixedRaw =
+      """
+      {
+        "state": {
+          "phase": "PLAYING",
+          "players": [
+            {"name": "Alice", "type": "HUMAN"},
+            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "BEGINNER"},
+            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "MONKEY"}
+          ],
+          "current_player_index": 1,
+          "dice": [1, 2, 3, 4, 5],
+          "held": [false, false, false, false, false],
+          "roll_count": 0,
+          "roll_sequence": 2
+        },
+        "bot_personalities": {
+          "0": "BALANCED",
+          "1": "SAFE_SCORER",
+          "2": "UPPER_HUNTER",
+          "9": "HIGH_ROLLER",
+          "not_an_int": "STRAIGHT_FAN"
+        }
+      }
+      """
+        .trimIndent()
+    GameStateCodec.decodeSession(mixedRaw).botPersonalities shouldBe
+      mapOf(1 to BeginnerPersonality.SAFE_SCORER)
+
+    val corruptPersonalities =
+      """
+      {
+        "state": {
+          "phase": "PLAYING",
+          "players": [{"name": "Bot 1", "type": "BOT", "bot_intelligence": "BEGINNER"}],
+          "current_player_index": 0,
+          "dice": [1, 2, 3, 4, 5],
+          "held": [false, false, false, false, false],
+          "roll_count": 0,
+          "roll_sequence": 2
+        },
+        "bot_personalities": "corrupt"
+      }
+      """
+        .trimIndent()
+    val recovered = GameStateCodec.decodeSession(corruptPersonalities)
+    recovered.state.phase shouldBe GamePhase.PLAYING
+    recovered.botPersonalities shouldBe emptyMap()
   }
 }

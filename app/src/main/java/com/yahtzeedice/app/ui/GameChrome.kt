@@ -1,5 +1,22 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.StartOffsetType
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -37,15 +54,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.input.pointer.PointerInputEventHandler
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
@@ -72,6 +99,7 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 /**
  * Click/long-click modifier backed by [detectTapGestures] and Material ripple without invoking
@@ -461,7 +489,6 @@ private fun UndoMenuItem(
 internal fun RollButton(
   label: String,
   enabled: Boolean,
-  isBotTurn: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -512,13 +539,6 @@ internal fun RollButton(
           modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
-      } else if (isBotTurn) {
-        Icon(
-          imageVector = Icons.Rounded.SmartToy,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
       }
       Text(
         text = label,
@@ -527,6 +547,236 @@ internal fun RollButton(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+  }
+}
+
+private const val BORDER_TRACE_ORBIT_DURATION_MS = 5_000
+private const val BOT_HANDOFF_SWEEP_DURATION_MS = 1_000
+private const val BOT_COLOR_TRANSITION_DURATION_MS = 450
+private const val SURFACE_SWEEP_SLANT_RAD = 20.0 * Math.PI / 180.0
+private val SURFACE_SWEEP_COS = kotlin.math.cos(SURFACE_SWEEP_SLANT_RAD).toFloat()
+private val SURFACE_SWEEP_SIN = kotlin.math.sin(SURFACE_SWEEP_SLANT_RAD).toFloat()
+private val SURFACE_SWEEP_TAN = SURFACE_SWEEP_SIN / SURFACE_SWEEP_COS
+private val BotHandoffSweepEasing = CubicBezierEasing(0.30f, 0f, 0.70f, 1f)
+
+/** Computes the fast-forward start offset in ms to resume the border trace at [initialProgress]. */
+internal fun borderTraceStartOffsetMs(
+  initialProgress: Float,
+  durationMs: Int = BORDER_TRACE_ORBIT_DURATION_MS,
+): Int {
+  if (durationMs <= 0) return 0
+  val normalized = ((initialProgress % 1f) + 1f) % 1f
+  return (normalized * durationMs).toInt().coerceIn(0, durationMs - 1)
+}
+
+/**
+ * Computes the angled linear-gradient endpoints for a one-time left-to-right surface sheen across a
+ * `[width] x [height]` card so the entire band starts completely off the left edge at `progress =
+ * 0f` and exits completely past the right edge at `progress = 1f`.
+ */
+internal fun surfaceSweepGradientEndpoints(
+  width: Float,
+  height: Float,
+  progress: Float,
+): Pair<Offset, Offset> {
+  val halfWidth = maxOf(width * 0.26f, height * 1.35f)
+  val margin = (halfWidth / SURFACE_SWEEP_COS) + (height * 0.5f) * SURFACE_SWEEP_TAN
+  val centerX = -margin + (width + 2f * margin) * progress
+  val centerY = height * 0.5f
+  val dx = halfWidth * SURFACE_SWEEP_COS
+  val dy = halfWidth * SURFACE_SWEEP_SIN
+  return Offset(centerX - dx, centerY - dy) to Offset(centerX + dx, centerY + dy)
+}
+
+/** Raised-cosine (`sin²`) color stops for a smooth, edge-free [BotStatusCard] handoff sheen. */
+internal fun surfaceSweepColorStops(
+  color: Color,
+  peakAlpha: Float,
+): Array<Pair<Float, Color>> =
+  Array(9) { index ->
+    val t = index / 8f
+    val weight =
+      if (index == 0 || index == 8) {
+        0f
+      } else {
+        val sinVal = kotlin.math.sin(Math.PI * t)
+        (sinVal * sinVal).toFloat()
+      }
+    t to color.copy(alpha = (peakAlpha * weight).coerceIn(0f, 1f))
+  }
+
+@Composable
+internal fun BotStatusCard(
+  label: String,
+  borderTraceEnabled: Boolean,
+  modifier: Modifier = Modifier,
+  accentColor: Color = MaterialTheme.colorScheme.primary,
+  scoreEventSequence: Int = 0,
+  initialBorderTraceProgress: Float = 0f,
+  onSaveBorderTraceProgress: (Float) -> Unit = {},
+) {
+  val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
+  val isDark = LocalIsDarkTheme.current
+  val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
+  val latestSweepEnabled by rememberUpdatedState(borderTraceEnabled)
+
+  // Smoothly crossfade BorderTrace and the SmartToy icon across consecutive bot handoffs while
+  // SurfaceSweep washes across immediately in the incoming bot's target color.
+  val animatedAccentColorState =
+    if (borderTraceEnabled) {
+      animateColorAsState(
+        targetValue = accentColor,
+        animationSpec =
+          tween(durationMillis = BOT_COLOR_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "bot_accent_color",
+      )
+    } else {
+      null
+    }
+
+  // One-time left-to-right interior sheen when a bot finishes scoring and hands off directly to
+  // another bot (never fires on fresh mount from a human turn, rotation, or app resume).
+  var lastSweepScoreSeq by remember { mutableIntStateOf(scoreEventSequence) }
+  val sweepProgress = remember { Animatable(0f) }
+  LaunchedEffect(scoreEventSequence) {
+    if (scoreEventSequence > lastSweepScoreSeq) {
+      lastSweepScoreSeq = scoreEventSequence
+      if (latestSweepEnabled) {
+        sweepProgress.snapTo(0f)
+        sweepProgress.animateTo(
+          targetValue = 1f,
+          animationSpec =
+            tween(durationMillis = BOT_HANDOFF_SWEEP_DURATION_MS, easing = BotHandoffSweepEasing),
+        )
+      }
+    } else {
+      lastSweepScoreSeq = scoreEventSequence
+    }
+  }
+  val sweepStops =
+    remember(accentColor, isDark) {
+      surfaceSweepColorStops(color = accentColor, peakAlpha = if (isDark) 0.22f else 0.18f)
+    }
+
+  val traceProgressState =
+    if (borderTraceEnabled) {
+      val startOffsetMs = remember { borderTraceStartOffsetMs(initialBorderTraceProgress) }
+      val infiniteTransition = rememberInfiniteTransition(label = "bot_border_trace")
+      infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec =
+          infiniteRepeatable(
+            animation =
+              tween(durationMillis = BORDER_TRACE_ORBIT_DURATION_MS, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+            initialStartOffset = StartOffset(startOffsetMs, StartOffsetType.FastForward),
+          ),
+        label = "bot_border_trace_progress",
+      )
+    } else {
+      null
+    }
+
+  if (traceProgressState != null) {
+    DisposableEffect(traceProgressState) {
+      onDispose { latestOnSaveProgress(traceProgressState.value) }
+    }
+  }
+
+  val borderTraceModifier =
+    if (traceProgressState != null) {
+      val shaderController = remember { BotBorderTraceShaderController() }
+      val shaderBrush = remember(shaderController) { ShaderBrush(shaderController.shader) }
+      Modifier.drawWithContent {
+        drawContent()
+        if (size.width > 0f && size.height > 0f) {
+          val bleedPx = 5.dp.toPx()
+          shaderController.update(
+            widthPx = size.width,
+            heightPx = size.height,
+            cornerRadiusPx = DiceTrayLayoutDefaults.RollButtonCornerRadius.toPx(),
+            insetPx = 0.5.dp.toPx(),
+            density = density,
+            progress = traceProgressState.value,
+            isDark = isDark,
+            color = animatedAccentColorState?.value ?: accentColor,
+          )
+          drawRect(
+            brush = shaderBrush,
+            topLeft = Offset(-bleedPx, -bleedPx),
+            size = Size(size.width + bleedPx * 2f, size.height + bleedPx * 2f),
+          )
+        }
+      }
+    } else {
+      Modifier
+    }
+
+  // Matches RollButton's exact box height so dice tray and scorecard rows never shift on bot turns.
+  Surface(
+    shape = shape,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier =
+      modifier.heightIn(min = DiceTrayLayoutDefaults.RollButtonMinHeight).then(borderTraceModifier),
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+      modifier =
+        Modifier.fillMaxWidth()
+          .drawBehind {
+            val progress = sweepProgress.value
+            if (
+              latestSweepEnabled &&
+                progress > 0f &&
+                progress < 1f &&
+                size.width > 0f &&
+                size.height > 0f
+            ) {
+              val (start, end) =
+                surfaceSweepGradientEndpoints(
+                  width = size.width,
+                  height = size.height,
+                  progress = progress,
+                )
+              drawRect(
+                brush = Brush.linearGradient(*sweepStops, start = start, end = end),
+              )
+            }
+          }
+          .padding(
+            horizontal = 16.dp,
+            vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding,
+          ),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.SmartToy,
+        contentDescription = null,
+        tint = animatedAccentColorState?.value ?: accentColor,
+        modifier = Modifier.size(20.dp),
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      AnimatedContent(
+        targetState = label,
+        transitionSpec = {
+          fadeIn(animationSpec = tween(durationMillis = 160)) togetherWith
+            fadeOut(animationSpec = tween(durationMillis = 100))
+        },
+        contentAlignment = Alignment.Center,
+        label = "bot_status_text",
+      ) { statusText ->
+        Text(
+          text = statusText,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
   }
 }

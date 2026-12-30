@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.data
 
+import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -27,6 +28,8 @@ data class AppSettings(
   @SerialName("theme_mode") val themeMode: ThemeMode = ThemeMode.SYSTEM,
   @SerialName("full_screen_enabled") val fullScreenEnabled: Boolean = true,
   @SerialName("roll_animation_enabled") val rollAnimationEnabled: Boolean = true,
+  @SerialName("bot_commentary_enabled") val botCommentaryEnabled: Boolean = true,
+  @SerialName("bot_turn_animation_enabled") val botTurnAnimationEnabled: Boolean = true,
   @SerialName("vibration") val vibration: ActionFeedbackSettings = ActionFeedbackSettings(),
   @SerialName("vibrate_after_bot_turn") val vibrateAfterBotTurn: Boolean = true,
   @SerialName("sound") val sound: ActionFeedbackSettings = ActionFeedbackSettings(),
@@ -42,6 +45,7 @@ data class PersistedData(
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val settings: AppSettings = AppSettings(),
   val lastScoredCells: List<LastScoredCell> = emptyList(),
+  val botPersonalities: Map<Int, BeginnerPersonality> = emptyMap(),
 )
 
 interface GamePersistence {
@@ -51,6 +55,7 @@ interface GamePersistence {
     state: YahtzeeGameState,
     lastScoredCells: List<LastScoredCell>,
     lastPlayers: List<SetupPlayer>,
+    botPersonalities: Map<Int, BeginnerPersonality> = emptyMap(),
   )
 
   suspend fun saveSettings(settings: AppSettings)
