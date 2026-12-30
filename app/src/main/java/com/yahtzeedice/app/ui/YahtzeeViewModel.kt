@@ -50,6 +50,7 @@ data class YahtzeeUiState(
   val settings: AppSettings = AppSettings(),
   val lastScoredCells: List<LastScoredCell> = emptyList(),
   val scoreEventSequence: Int = 0,
+  val botHandoffFeedbackSequence: Int = 0,
 )
 
 class YahtzeeViewModel(
@@ -105,6 +106,7 @@ class YahtzeeViewModel(
               settings = persisted.settings,
               lastScoredCells = persisted.lastScoredCells,
               scoreEventSequence = 0,
+              botHandoffFeedbackSequence = 0,
             )
           syncBotRunnerLocked()
         }
@@ -359,6 +361,17 @@ class YahtzeeViewModel(
             } else {
               current.scoreEventSequence
             }
+          val shouldTriggerBotHandoff =
+            incrementScoreEvent &&
+              current.game.isCurrentPlayerBot &&
+              ((next.phase == GamePhase.PLAYING && !next.isCurrentPlayerBot) ||
+                (next.phase == GamePhase.GAME_OVER && next.players.any { !it.isBot }))
+          val nextBotHandoffSeq =
+            if (shouldTriggerBotHandoff) {
+              current.botHandoffFeedbackSequence + 1
+            } else {
+              current.botHandoffFeedbackSequence
+            }
           val players =
             next.players
               .map { SetupPlayer(name = it.name, type = it.type) }
@@ -368,6 +381,7 @@ class YahtzeeViewModel(
               game = next,
               lastScoredCells = nextCells,
               scoreEventSequence = nextScoreEventSeq,
+              botHandoffFeedbackSequence = nextBotHandoffSeq,
             )
           latestSession =
             SessionRecord(

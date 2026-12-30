@@ -35,6 +35,7 @@ class GameStateCodecTest {
               scoreCategory = false,
               undoScore = true,
             ),
+          vibrateAfterBotTurn = false,
           sound =
             ActionFeedbackSettings(
               rollDice = true,

@@ -734,6 +734,8 @@ class YahtzeeViewModelTest {
     finished.game.players.all { it.isComplete } shouldBe true
     finished.lastScoredCells shouldBe emptyList()
     finished.game.canUndo shouldBe false
+    // All-bot game never triggers human post-bot handoff vibration.
+    finished.botHandoffFeedbackSequence shouldBe 0
 
     // Play Again preserves bots and automatically plays a fresh game to GAME_OVER.
     viewModel.playAgain()
@@ -780,12 +782,13 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
     viewModel.setBotExecutionActive(true)
 
-    // Alice rolls and scores SIXES.
+    // Alice rolls and scores SIXES -> no bot handoff vibration.
     viewModel.roll()
     viewModel.scoreCategory(YahtzeeCategory.SIXES)
     runCurrent()
     val aliceCell = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.SIXES)
     viewModel.uiState.value.lastScoredCells shouldBe listOf(aliceCell)
+    viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 0
 
     // Bot 1 rolls -> Alice's pill stays visible.
     advanceTimeBy(timing.turnStartDelayMs)
@@ -794,12 +797,13 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.rollCount shouldBe 1
     viewModel.uiState.value.lastScoredCells shouldBe listOf(aliceCell)
 
-    // Bot 1 scores -> accumulates Alice + Bot 1 pills and preserves Bot 1's dice.
+    // Bot 1 scores -> hands off to Bot 2 (no vibration), accumulates pills, preserves dice.
     advanceTimeBy(timing.postSnappedRollDelayMs)
     runCurrent()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 2
     viewModel.uiState.value.game.showDiceBeforeRoll shouldBe true
     viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
+    viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 0
 
     // Bot 2 rolls -> Alice + Bot 1 pills STILL visible.
     advanceTimeBy(timing.turnStartDelayMs)
@@ -808,13 +812,14 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.rollCount shouldBe 1
     viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1)
 
-    // Bot 2 scores -> accumulates Alice + Bot 1 + Bot 2 pills and preserves Bot 2's dice for Alice.
+    // Bot 2 scores -> hands off to Alice (triggers botHandoffFeedbackSequence!), accumulates pills.
     advanceTimeBy(timing.postSnappedRollDelayMs)
     runCurrent()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
     viewModel.uiState.value.game.showDiceBeforeRoll shouldBe true
     viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 6)
     viewModel.uiState.value.lastScoredCells.map { it.playerIndex } shouldBe listOf(0, 1, 2)
+    viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 1
 
     // Alice rolls -> clears ALL accumulated pills and clears showDiceBeforeRoll.
     viewModel.roll()
@@ -875,5 +880,52 @@ class YahtzeeViewModelTest {
     afterBot1Round2[0] shouldBe bot2Round1
     afterBot1Round2[1].playerIndex shouldBe 0
     (afterBot1Round2[1].category != bot1Round1.category) shouldBe true
+    viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 0
+  }
+
+  @Test
+  fun botFinalTurnEndingGameWithHumanTriggersHandoffVibration() = runTest {
+    val timing = BotTurnTiming()
+    val allScores = YahtzeeCategory.entries.associateWith { 10 }
+    val almostComplete = allScores - YahtzeeCategory.CHANCE
+    val state =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(name = "Alice", scores = allScores, type = PlayerType.Human),
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = almostComplete,
+              type = PlayerType.Bot(BotIntelligence.MONKEY),
+            ),
+          ),
+        currentPlayerIndex = 1,
+        rollCount = 0,
+      )
+    val scriptedRandom = ScriptedRandom(ints = ArrayDeque(listOf(0, 0)))
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = state,
+          settings = AppSettings(rollAnimationEnabled = false),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        botRandom = scriptedRandom,
+        nextDie = { 5 },
+      )
+    advanceUntilIdle()
+    viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 0
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs + timing.postSnappedRollDelayMs)
+    runCurrent()
+
+    viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
+    viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 1
   }
 }

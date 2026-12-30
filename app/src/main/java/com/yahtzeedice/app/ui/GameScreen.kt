@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.ui
 
+import android.view.HapticFeedbackConstants
 import android.view.SoundEffectConstants
 import android.view.View
 import androidx.compose.animation.core.Animatable
@@ -69,6 +70,12 @@ private class GameFeedback(
       haptics.performHapticFeedback(hapticType)
     }
   }
+
+  fun triggerConfirmVibration(enabled: Boolean) {
+    if (enabled) {
+      view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
+  }
 }
 
 @Composable
@@ -77,6 +84,7 @@ fun GameScreen(
   settings: AppSettings,
   lastScoredCells: List<LastScoredCell>,
   scoreEventSequence: Int,
+  botHandoffFeedbackSequence: Int,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
@@ -129,6 +137,19 @@ fun GameScreen(
       targetValue = 1f,
       animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow),
     )
+  }
+
+  // Subtle Confirm haptic when a bot finishes and hands play to a human (or ends a game with
+  // humans); never fires on initial load or when returning from overlays/configuration changes.
+  val latestVibrateAfterBotTurn by rememberUpdatedState(settings.vibrateAfterBotTurn)
+  var lastBotHandoffSeq by remember { mutableIntStateOf(botHandoffFeedbackSequence) }
+  LaunchedEffect(botHandoffFeedbackSequence) {
+    if (botHandoffFeedbackSequence <= lastBotHandoffSeq) {
+      lastBotHandoffSeq = botHandoffFeedbackSequence
+      return@LaunchedEffect
+    }
+    lastBotHandoffSeq = botHandoffFeedbackSequence
+    feedback.triggerConfirmVibration(latestVibrateAfterBotTurn)
   }
 
   // Track live upper-bonus transitions (0 -> 35) without firing on load, undo, or restart.

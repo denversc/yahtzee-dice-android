@@ -148,6 +148,17 @@ fun SettingsScreen(
             onSettingsChanged = { transform ->
               onUpdateSettings { it.copy(vibration = transform(it.vibration)) }
             },
+            extraToggles =
+              listOf(
+                ExtraFeedbackToggle(
+                  titleRes = R.string.settings_vibrate_after_bot_label,
+                  subtitleRes = R.string.settings_vibrate_after_bot_subtitle,
+                  checked = settings.vibrateAfterBotTurn,
+                  onToggle = {
+                    onUpdateSettings { it.copy(vibrateAfterBotTurn = !it.vibrateAfterBotTurn) }
+                  },
+                ),
+              ),
           )
         SettingsSubpage.SOUND ->
           FeedbackSettingsPage(

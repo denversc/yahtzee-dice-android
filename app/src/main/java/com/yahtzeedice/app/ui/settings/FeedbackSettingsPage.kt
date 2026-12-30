@@ -71,12 +71,20 @@ internal val SOUND_FEEDBACK_ITEMS: List<FeedbackToggleSpec> =
     ),
   )
 
+internal data class ExtraFeedbackToggle(
+  val titleRes: Int,
+  val subtitleRes: Int,
+  val checked: Boolean,
+  val onToggle: () -> Unit,
+)
+
 @Composable
 internal fun FeedbackSettingsPage(
   settings: ActionFeedbackSettings,
   items: List<FeedbackToggleSpec>,
   innerPadding: PaddingValues,
   onSettingsChanged: ((ActionFeedbackSettings) -> ActionFeedbackSettings) -> Unit,
+  extraToggles: List<ExtraFeedbackToggle> = emptyList(),
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
     Column {
@@ -87,7 +95,18 @@ internal fun FeedbackSettingsPage(
           checked = item.isEnabled(settings),
           onToggle = { onSettingsChanged(item.toggle) },
         )
-        if (index < items.lastIndex) {
+        if (index < items.lastIndex || extraToggles.isNotEmpty()) {
+          HorizontalDivider()
+        }
+      }
+      extraToggles.forEachIndexed { index, extra ->
+        ToggleSwitchRow(
+          title = stringResource(extra.titleRes),
+          subtitle = stringResource(extra.subtitleRes),
+          checked = extra.checked,
+          onToggle = extra.onToggle,
+        )
+        if (index < extraToggles.lastIndex) {
           HorizontalDivider()
         }
       }
