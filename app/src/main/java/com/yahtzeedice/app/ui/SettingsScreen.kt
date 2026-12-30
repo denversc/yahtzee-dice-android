@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,6 +90,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
 import com.yahtzeedice.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -109,13 +111,17 @@ private enum class SettingsSubpage(
     titleRes = R.string.settings_section_appearance,
     icon = Icons.Rounded.Palette,
   ),
+  VIBRATION(
+    titleRes = R.string.settings_section_vibration,
+    icon = Icons.Rounded.Vibration,
+  ),
   ABOUT(
     titleRes = R.string.settings_section_about,
     icon = Icons.Rounded.Info,
   ),
 }
 
-private val PRIMARY_HUB_SUBPAGES = listOf(SettingsSubpage.APPEARANCE)
+private val PRIMARY_HUB_SUBPAGES = listOf(SettingsSubpage.APPEARANCE, SettingsSubpage.VIBRATION)
 private val META_HUB_SUBPAGES = listOf(SettingsSubpage.ABOUT)
 
 private data class ThemeOption(
@@ -148,8 +154,10 @@ private val THEME_OPTIONS =
 fun SettingsScreen(
   themeMode: ThemeMode,
   fullScreenEnabled: Boolean,
+  vibrationSettings: VibrationSettings,
   onThemeModeSelected: (ThemeMode) -> Unit,
   onFullScreenChanged: (Boolean) -> Unit,
+  onVibrationSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
   onNavigateBack: () -> Unit,
 ) {
   var activeSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
@@ -220,6 +228,12 @@ fun SettingsScreen(
             innerPadding = innerPadding,
             onThemeModeSelected = onThemeModeSelected,
             onFullScreenChanged = onFullScreenChanged,
+          )
+        SettingsSubpage.VIBRATION ->
+          VibrationSettingsPage(
+            settings = vibrationSettings,
+            innerPadding = innerPadding,
+            onSettingsChanged = onVibrationSettingsChanged,
           )
         SettingsSubpage.ABOUT ->
           AboutSettingsPage(
@@ -385,6 +399,74 @@ private fun AppearanceSettingsPage(
       }
       Switch(checked = fullScreenEnabled, onCheckedChange = null)
     }
+  }
+}
+
+@Composable
+private fun VibrationSettingsPage(
+  settings: VibrationSettings,
+  innerPadding: PaddingValues,
+  onSettingsChanged: ((VibrationSettings) -> VibrationSettings) -> Unit,
+) {
+  SettingsSubpageColumn(innerPadding = innerPadding) {
+    Column {
+      VibrationSwitchRow(
+        title = stringResource(R.string.settings_vibrate_roll_label),
+        subtitle = stringResource(R.string.settings_vibrate_roll_subtitle),
+        checked = settings.rollDice,
+        onToggle = { onSettingsChanged { it.copy(rollDice = !it.rollDice) } },
+      )
+      HorizontalDivider()
+      VibrationSwitchRow(
+        title = stringResource(R.string.settings_vibrate_hold_label),
+        subtitle = stringResource(R.string.settings_vibrate_hold_subtitle),
+        checked = settings.holdDie,
+        onToggle = { onSettingsChanged { it.copy(holdDie = !it.holdDie) } },
+      )
+      HorizontalDivider()
+      VibrationSwitchRow(
+        title = stringResource(R.string.settings_vibrate_score_label),
+        subtitle = stringResource(R.string.settings_vibrate_score_subtitle),
+        checked = settings.scoreCategory,
+        onToggle = { onSettingsChanged { it.copy(scoreCategory = !it.scoreCategory) } },
+      )
+      HorizontalDivider()
+      VibrationSwitchRow(
+        title = stringResource(R.string.settings_vibrate_undo_label),
+        subtitle = stringResource(R.string.settings_vibrate_undo_subtitle),
+        checked = settings.undoScore,
+        onToggle = { onSettingsChanged { it.copy(undoScore = !it.undoScore) } },
+      )
+    }
+  }
+}
+
+@Composable
+private fun VibrationSwitchRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onToggle: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .heightIn(min = 56.dp)
+        .clip(MaterialTheme.shapes.small)
+        .clickable(role = Role.Switch, onClick = onToggle)
+        .padding(vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(text = title, style = MaterialTheme.typography.bodyLarge)
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Switch(checked = checked, onCheckedChange = null)
   }
 }
 

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yahtzeedice.app.data.GameStateStore
+import com.yahtzeedice.app.data.GameStateStore.VibrationSettings
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
@@ -23,6 +24,7 @@ data class YahtzeeUiState(
   val showNewGameConfirm: Boolean = false,
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val fullScreenEnabled: Boolean = true,
+  val vibrationSettings: VibrationSettings = VibrationSettings(),
 )
 
 class YahtzeeViewModel(application: Application) : AndroidViewModel(application) {
@@ -48,6 +50,7 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
           canCancelSetup = false,
           themeMode = persisted.themeMode,
           fullScreenEnabled = persisted.fullScreenEnabled,
+          vibrationSettings = persisted.vibrationSettings,
         )
     }
   }
@@ -60,6 +63,16 @@ class YahtzeeViewModel(application: Application) : AndroidViewModel(application)
   fun setFullScreenEnabled(enabled: Boolean) {
     _uiState.update { it.copy(fullScreenEnabled = enabled) }
     viewModelScope.launch { store.saveFullScreenEnabled(enabled) }
+  }
+
+  fun updateVibrationSettings(transform: (VibrationSettings) -> VibrationSettings) {
+    var updated: VibrationSettings? = null
+    _uiState.update { current ->
+      val next = transform(current.vibrationSettings)
+      updated = next
+      current.copy(vibrationSettings = next)
+    }
+    updated?.let { settings -> viewModelScope.launch { store.saveVibrationSettings(settings) } }
   }
 
   fun updateSetupPlayerName(index: Int, name: String) {

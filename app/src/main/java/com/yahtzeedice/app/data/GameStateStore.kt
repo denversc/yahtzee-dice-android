@@ -26,6 +26,10 @@ class GameStateStore(private val context: Context) {
   private val lastPlayerNamesKey = stringPreferencesKey("last_player_names_json")
   private val themeModeKey = stringPreferencesKey("theme_mode")
   private val fullScreenEnabledKey = booleanPreferencesKey("full_screen_enabled")
+  private val vibrateRollKey = booleanPreferencesKey("vibrate_roll_dice")
+  private val vibrateHoldKey = booleanPreferencesKey("vibrate_hold_die")
+  private val vibrateScoreKey = booleanPreferencesKey("vibrate_score_category")
+  private val vibrateUndoKey = booleanPreferencesKey("vibrate_undo_score")
 
   suspend fun load(): PersistedData {
     val prefs = context.yahtzeeDataStore.data.first()
@@ -41,6 +45,13 @@ class GameStateStore(private val context: Context) {
       prefs[themeModeKey]?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
         ?: ThemeMode.SYSTEM
     val fullScreenEnabled = prefs[fullScreenEnabledKey] ?: true
+    val vibrationSettings =
+      VibrationSettings(
+        rollDice = prefs[vibrateRollKey] ?: true,
+        holdDie = prefs[vibrateHoldKey] ?: true,
+        scoreCategory = prefs[vibrateScoreKey] ?: true,
+        undoScore = prefs[vibrateUndoKey] ?: true,
+      )
     val stateJson =
       prefs[stateKey]
         ?: return PersistedData(
@@ -48,6 +59,7 @@ class GameStateStore(private val context: Context) {
           lastPlayerNames = lastNames,
           themeMode = themeMode,
           fullScreenEnabled = fullScreenEnabled,
+          vibrationSettings = vibrationSettings,
         )
     val state = runCatching { decodeState(stateJson) }.getOrDefault(YahtzeeGameState())
     return PersistedData(
@@ -55,6 +67,7 @@ class GameStateStore(private val context: Context) {
       lastPlayerNames = lastNames,
       themeMode = themeMode,
       fullScreenEnabled = fullScreenEnabled,
+      vibrationSettings = vibrationSettings,
     )
   }
 
@@ -76,11 +89,28 @@ class GameStateStore(private val context: Context) {
     context.yahtzeeDataStore.edit { prefs -> prefs[fullScreenEnabledKey] = enabled }
   }
 
+  suspend fun saveVibrationSettings(settings: VibrationSettings) {
+    context.yahtzeeDataStore.edit { prefs ->
+      prefs[vibrateRollKey] = settings.rollDice
+      prefs[vibrateHoldKey] = settings.holdDie
+      prefs[vibrateScoreKey] = settings.scoreCategory
+      prefs[vibrateUndoKey] = settings.undoScore
+    }
+  }
+
+  data class VibrationSettings(
+    val rollDice: Boolean = true,
+    val holdDie: Boolean = true,
+    val scoreCategory: Boolean = true,
+    val undoScore: Boolean = true,
+  )
+
   data class PersistedData(
     val state: YahtzeeGameState,
     val lastPlayerNames: List<String>,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fullScreenEnabled: Boolean = true,
+    val vibrationSettings: VibrationSettings = VibrationSettings(),
   )
 
   private fun encodeStringList(items: List<String>): String =

@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity() {
     if (enabled) {
       controller.systemBarsBehavior =
         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      controller.hide(WindowInsetsCompat.Type.systemBars())
+      controller.hide(WindowInsetsCompat.Type.statusBars())
+      controller.show(WindowInsetsCompat.Type.navigationBars())
     } else {
       controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
       controller.show(WindowInsetsCompat.Type.systemBars())
@@ -127,8 +128,10 @@ private fun YahtzeeApp(
           SettingsScreen(
             themeMode = uiState.themeMode,
             fullScreenEnabled = uiState.fullScreenEnabled,
+            vibrationSettings = uiState.vibrationSettings,
             onThemeModeSelected = viewModel::setThemeMode,
             onFullScreenChanged = viewModel::setFullScreenEnabled,
+            onVibrationSettingsChanged = viewModel::updateVibrationSettings,
             onNavigateBack = { showSettings = false },
           )
         } else {
@@ -149,6 +152,7 @@ private fun YahtzeeApp(
                 game = uiState.game,
                 showNewGameConfirm = uiState.showNewGameConfirm,
                 fullScreenEnabled = uiState.fullScreenEnabled,
+                vibrationSettings = uiState.vibrationSettings,
                 onRoll = viewModel::roll,
                 onToggleHold = viewModel::toggleHold,
                 onScoreCategory = viewModel::scoreCategory,
