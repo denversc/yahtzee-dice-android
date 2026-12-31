@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.bot.BotProfile
+import com.yahtzeedice.app.bot.IntermediateTemperament
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -93,6 +94,100 @@ class GameStateStoreTest {
         session = session,
         settings = settings,
       )
+  }
+
+  @Test
+  fun saveAndLoadSessionRoundTripsIntermediateProfilesAndAdvancedTier() = runTest {
+    val file = File(tempFolder.newFolder(), "test_yahtzee_intermediate.preferences_pb")
+    val dataStore =
+      PreferenceDataStoreFactory.create(
+        scope = backgroundScope,
+        produceFile = { file },
+      )
+    val store = GameStateStore(dataStore)
+
+    val players =
+      listOf(
+        PlayerScorecard(
+          name = "Bot 1",
+          scores = mapOf(YahtzeeCategory.CHANCE to 19),
+          type = PlayerType.Bot(BotIntelligence.BEGINNER),
+          colorIndex = 0,
+        ),
+        PlayerScorecard(
+          name = "Bot 2",
+          scores = mapOf(YahtzeeCategory.SIXES to 18),
+          type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
+          colorIndex = 1,
+        ),
+        PlayerScorecard(
+          name = "Bot 3",
+          type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
+          colorIndex = 2,
+        ),
+        PlayerScorecard(
+          name = "Bot 4",
+          type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
+          colorIndex = 3,
+        ),
+        PlayerScorecard(
+          name = "Bot 5",
+          type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
+          colorIndex = 4,
+        ),
+        PlayerScorecard(
+          name = "Bot 6",
+          scores = mapOf(YahtzeeCategory.FOURS to 12),
+          type = PlayerType.Bot(BotIntelligence.ADVANCED),
+          colorIndex = 5,
+        ),
+      )
+    val botProfiles =
+      mapOf(
+        0 to BotProfile.Beginner(BeginnerPersonality.UPPER_HUNTER),
+        1 to BotProfile.Intermediate(IntermediateTemperament.BALANCED),
+        2 to BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE),
+        3 to BotProfile.Intermediate(IntermediateTemperament.CONSERVATIVE),
+        4 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED),
+      )
+    val session =
+      GameSession(
+        state =
+          YahtzeeGameState(
+            phase = GamePhase.PLAYING,
+            players = players,
+            currentPlayerIndex = 5,
+            dice = listOf(6, 6, 4, 4, 2),
+            held = listOf(true, true, false, false, false),
+            rollCount = 1,
+            rollSequence = 7,
+          ),
+        lastScoredCells =
+          listOf(
+            LastScoredCell(playerIndex = 1, category = YahtzeeCategory.SIXES),
+            LastScoredCell(playerIndex = 5, category = YahtzeeCategory.FOURS),
+          ),
+        lastPlayers = players.map(PlayerScorecard::toSetupPlayer),
+        botProfiles = botProfiles,
+        isSetupOpen = true,
+        draftSetupPlayers =
+          listOf(
+            SetupPlayer("Alice", PlayerType.Human, colorIndex = 0),
+            SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE), colorIndex = 1),
+            SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.ADVANCED), colorIndex = 2),
+          ),
+      )
+
+    store.saveSession(session)
+
+    val loaded = store.load()
+    loaded shouldBe
+      PersistedData(
+        session = session,
+        settings = AppSettings(),
+      )
+    loaded.session.botProfiles[5] shouldBe null
+    loaded.session.state.players[5].botIntelligence shouldBe BotIntelligence.ADVANCED
   }
 
   @Test
