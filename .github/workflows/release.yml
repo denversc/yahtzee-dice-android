@@ -171,25 +171,44 @@ jobs:
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: verify signature and certificate digest
+        shell: python
         env:
           EXPECTED_CERT_SHA256: "aa36f41f4c164de8d4f10c5e8c962a30c04778dd535494e132e419a6c55ca508"
         run: |
-          certs_output="$("$APKSIGNER_BIN" verify --print-certs "dist/$RELEASE_APK_NAME")"
-          echo "$certs_output"
-          digests="$(printf '%s\n' "$certs_output" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F]+).*/\1/p')"
-          if [[ -z "$digests" ]]; then
-            echo "::error::No certificate SHA-256 digest found in apksigner output"
-            exit 1
-          fi
-          expected_lower="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]')"
-          while IFS= read -r digest; do
-            digest_lower="$(printf '%s' "$digest" | tr '[:upper:]' '[:lower:]')"
-            if [[ "$digest_lower" != "$expected_lower" ]]; then
-              echo "::error::Unexpected release APK certificate SHA-256 digest: $digest (expected $EXPECTED_CERT_SHA256)"
-              exit 1
-            fi
-          done <<< "$digests"
-          echo "Verified release APK certificate SHA-256 digest matches $EXPECTED_CERT_SHA256."
+          import os
+          import re
+          import subprocess
+          import sys
+
+          expected = os.environ["EXPECTED_CERT_SHA256"].lower()
+          apk_path = f"dist/{os.environ['RELEASE_APK_NAME']}"
+          result = subprocess.run(
+              [os.environ["APKSIGNER_BIN"], "verify", "--print-certs", apk_path],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+          print(result.stdout, end="")
+          if result.stderr:
+              print(result.stderr, end="", file=sys.stderr)
+
+          digests = re.findall(
+              r"certificate SHA-256 digest:\s*([0-9a-fA-F]+)",
+              result.stdout,
+          )
+          if not digests:
+              print("::error::No certificate SHA-256 digest found in apksigner output")
+              sys.exit(1)
+
+          for digest in digests:
+              if digest.lower() != expected:
+                  print(
+                      f"::error::Unexpected release APK certificate SHA-256 digest: "
+                      f"{digest} (expected {expected})"
+                  )
+                  sys.exit(1)
+
+          print(f"Verified release APK certificate SHA-256 digest matches {expected}.")
 
       - name: compute sha-256 checksums
         working-directory: dist
