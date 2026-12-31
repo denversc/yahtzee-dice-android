@@ -56,9 +56,6 @@ class BeginnerBotStrategyTest {
     BeginnerBotStrategy.UPPER_HUNTER_TIE_BREAK_ORDER.toSet() shouldBe
       YahtzeeCategory.entries.toSet()
 
-    BeginnerBotStrategy.ZERO_SACRIFICE_ORDER.size shouldBe YahtzeeCategory.entries.size
-    BeginnerBotStrategy.ZERO_SACRIFICE_ORDER.toSet() shouldBe YahtzeeCategory.entries.toSet()
-
     for (personality in BeginnerPersonality.entries) {
       val flattened = BeginnerBotStrategy.zeroSacrificeBandsFor(personality).flatten()
       flattened.size shouldBe YahtzeeCategory.entries.size

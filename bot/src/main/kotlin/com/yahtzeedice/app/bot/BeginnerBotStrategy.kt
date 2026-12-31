@@ -170,20 +170,13 @@ class BeginnerBotStrategy(
     }
 
     // 2. 4-in-a-row straight (Small Straight made with Large Straight open).
-    if (YahtzeeCategory.LARGE_STRAIGHT in open || YahtzeeCategory.SMALL_STRAIGHT in open) {
+    if (YahtzeeCategory.LARGE_STRAIGHT in open) {
       findFirstRun(dice, FOUR_STRAIGHT_RUNS)?.let { run ->
-        val chasingLarge = YahtzeeCategory.LARGE_STRAIGHT in open
-        val pacing =
-          if (chasingLarge) {
-            if (isFinalRollChase) BotDecisionPacing.PEAK else BotDecisionPacing.HIGH
-          } else {
-            BotDecisionPacing.ROUTINE
-          }
-        val intent = if (chasingLarge) BotIntent.ChaseLargeStraight else BotIntent.ChaseStraight
+        val pacing = if (isFinalRollChase) BotDecisionPacing.PEAK else BotDecisionPacing.HIGH
         return BotDecision.HoldAndRoll(
           targetHeld = holdOnePerFaceInRun(dice, held, run),
           pacing = pacing,
-          intent = intent,
+          intent = BotIntent.ChaseLargeStraight,
         )
       }
     }
@@ -430,7 +423,7 @@ class BeginnerBotStrategy(
         }
       }
     }
-    return ZERO_SACRIFICE_ORDER.first { it in eligibleScores }
+    error("Zero-sacrifice bands did not cover open categories: ${eligibleScores.keys}")
   }
 
   private fun hasUpperKindOrYahtzee(
@@ -549,23 +542,6 @@ class BeginnerBotStrategy(
         YahtzeeCategory.ONES,
         YahtzeeCategory.FOUR_OF_A_KIND,
         YahtzeeCategory.THREE_OF_A_KIND,
-        YahtzeeCategory.CHANCE,
-      )
-
-    internal val ZERO_SACRIFICE_ORDER: List<YahtzeeCategory> =
-      listOf(
-        YahtzeeCategory.ONES,
-        YahtzeeCategory.TWOS,
-        YahtzeeCategory.YAHTZEE,
-        YahtzeeCategory.THREES,
-        YahtzeeCategory.LARGE_STRAIGHT,
-        YahtzeeCategory.FOUR_OF_A_KIND,
-        YahtzeeCategory.FOURS,
-        YahtzeeCategory.SMALL_STRAIGHT,
-        YahtzeeCategory.FULL_HOUSE,
-        YahtzeeCategory.FIVES,
-        YahtzeeCategory.THREE_OF_A_KIND,
-        YahtzeeCategory.SIXES,
         YahtzeeCategory.CHANCE,
       )
 

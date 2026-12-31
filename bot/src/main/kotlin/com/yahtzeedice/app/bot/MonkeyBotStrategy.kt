@@ -61,13 +61,7 @@ object MonkeyBotStrategy : BotStrategy {
   private fun shouldStopRolling(
     rollCount: Int,
     random: Random,
-  ): Boolean =
-    when {
-      rollCount >= YahtzeeRules.MAX_ROLLS_PER_TURN -> true
-      rollCount == 1 -> random.nextInt(3) == 0
-      rollCount == 2 -> random.nextInt(2) == 0
-      else -> true
-    }
+  ): Boolean = random.nextInt(YahtzeeRules.MAX_ROLLS_PER_TURN - rollCount + 1) == 0
 
   private fun chooseCategory(
     eligibleScores: Map<YahtzeeCategory, Int>,
