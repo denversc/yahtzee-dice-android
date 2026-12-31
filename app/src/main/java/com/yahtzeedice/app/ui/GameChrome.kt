@@ -275,6 +275,7 @@ internal fun RollButton(
       while (true) {
         sheenDirection = 1
         sheenProgress.snapTo(0f)
+        delay(ROLL_SHEEN_PAUSE_DURATION_MS)
         sheenProgress.animateTo(
           targetValue = 1f,
           animationSpec =
@@ -286,7 +287,6 @@ internal fun RollButton(
           animationSpec =
             tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
         )
-        delay(ROLL_SHEEN_PAUSE_DURATION_MS)
       }
     } else if (sheenProgress.value > 0f && sheenProgress.value < 1f && sheenAlpha.value > 0f) {
       val remainingTarget = if (sheenDirection >= 0) 1f else 0f
