@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <string name="app_name">Yahtzee Dice</string>
   <string name="navigate_back">Back</string>
   <string name="held_badge">HELD</string>
@@ -84,4 +84,19 @@
   <string name="scorecard_bonus_progress">%1$d/%2$d</string>
   <string name="cd_scorecard_bonus">Bonus (+35)</string>
   <string name="cd_scorecard_total">Grand Total</string>
+  <string name="setup_start_game">Start Game</string>
+  <string name="setup_back_to_current_game">Back to Current Game</string>
+  <string name="setup_version_short">v%1$s</string>
+  <string name="setup_players_heading">Players</string>
+  <string name="setup_players_count">%1$d / %2$d</string>
+  <string name="setup_bot_field_label">Bot</string>
+  <string name="setup_player_field_label">Player %1$d</string>
+  <string name="setup_player_type_human">Human</string>
+  <string name="setup_add_human">Add Human</string>
+  <string name="setup_add_bot">Add Bot</string>
+  <string name="cd_setup_player_type_bot" tools:ignore="PluralsCandidate">Player %1$d type: Bot, %2$s. Tap to change</string>
+  <string name="cd_setup_player_type_human" tools:ignore="PluralsCandidate">Player %1$d type: Human. Tap to change</string>
+  <string name="cd_setup_remove_bot">Remove bot %1$d</string>
+  <string name="cd_setup_remove_player">Remove player %1$d</string>
+  <string name="cd_selected">Selected</string>
 </resources>

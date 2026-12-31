@@ -221,9 +221,6 @@ internal fun multiplayerHeaderLabels(players: List<PlayerScorecard>): List<Strin
   }
 }
 
-internal fun shouldStackSetupControls(maxWidthDp: Float, fontScale: Float): Boolean =
-  maxWidthDp < 300f || fontScale >= 1.35f
-
 internal fun shouldStackGameOverBanner(maxWidthDp: Float, fontScale: Float): Boolean =
   maxWidthDp < 340f || fontScale >= 1.35f
 

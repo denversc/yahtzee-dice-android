@@ -494,14 +494,6 @@ class GameScreenLogicTest {
   }
 
   @Test
-  fun shouldStackSetupControlsTriggersOnNarrowWidthOrLargeFontScale() {
-    shouldStackSetupControls(maxWidthDp = 299f, fontScale = 1.0f).shouldBeTrue()
-    shouldStackSetupControls(maxWidthDp = 300f, fontScale = 1.0f).shouldBeFalse()
-    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.35f).shouldBeTrue()
-    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
-  }
-
-  @Test
   fun scoringHelpTargetCodecRoundTripsUpperBonusAndAllCategories() {
     val encodedBonus = encodeScoringHelpTarget(ScoringHelpTarget.UpperBonus)
     encodedBonus shouldBe "UPPER_BONUS"
