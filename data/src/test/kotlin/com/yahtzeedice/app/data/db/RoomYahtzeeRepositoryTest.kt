@@ -558,5 +558,42 @@ class RoomYahtzeeRepositoryTest {
       YahtzeeCategory.CHANCE to chance,
     )
 
+  @Test
+  fun getBotProfileAndObserveGameDetailWork() = runTest {
+    for (tier in BotIntelligence.entries) {
+      val bot = repository.getBotProfile(tier)
+      bot.playerKind shouldBe PlayerKind.BOT
+      bot.botIntelligence shouldBe tier
+    }
+
+    repository.observeGameDetail("missing-game").first().shouldBeNull()
+
+    val alice = repository.createHumanProfile("Alice", colorIndex = 0)
+    val expert = repository.getBotProfile(BotIntelligence.EXPERT)
+    repository.upsertCompletedGame(
+      game(
+        gameId = "g-detail-1",
+        completedAt = "2026-12-31T15:00:00.000Z",
+        players =
+          listOf(
+            humanSeat(0, alice, upperBonus = true, yahtzee = true, chance = 22),
+            botSeat(1, expert, chance = 18),
+          ),
+      ),
+    )
+
+    val detail = repository.observeGameDetail("g-detail-1").first().shouldNotBeNull()
+    detail.gameId shouldBe "g-detail-1"
+    detail.orderRandomized shouldBe true
+    detail.players.size shouldBe 2
+    detail.players[0].profileId shouldBe alice.id
+    detail.players[0].outcome shouldBe GameOutcome.WIN
+    detail.players[1].profileId shouldBe expert.id
+    detail.players[1].outcome shouldBe GameOutcome.LOSS
+
+    repository.deleteGame("g-detail-1")
+    repository.observeGameDetail("g-detail-1").first().shouldBeNull()
+  }
+
   private fun timestampForSecond(second: Int): String = "2026-12-31T00:00:%02d.000Z".format(second)
 }

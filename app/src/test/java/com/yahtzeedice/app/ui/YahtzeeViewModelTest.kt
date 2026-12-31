@@ -263,6 +263,7 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
 
     // Start a game with two unanimous BEGINNER bots.
+    viewModel.setOrderRandomized(false)
     viewModel.addSetupBot(BotIntelligence.BEGINNER)
     viewModel.addSetupBot(BotIntelligence.BEGINNER)
     viewModel.startGameFromSetup()
@@ -296,6 +297,7 @@ class YahtzeeViewModelTest {
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
+    viewModel.setOrderRandomized(false)
     viewModel.updateSetupPlayerName(0, "  Alice  ")
     viewModel.addSetupHuman()
     viewModel.startGameFromSetup()
@@ -403,6 +405,7 @@ class YahtzeeViewModelTest {
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
+    viewModel.setOrderRandomized(false)
     viewModel.updateSetupPlayerName(0, "Alice")
     viewModel.addSetupHuman()
     viewModel.updateSetupPlayerName(1, "Bob")

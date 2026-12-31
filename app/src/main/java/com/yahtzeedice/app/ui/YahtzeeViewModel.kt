@@ -16,9 +16,19 @@ import com.yahtzeedice.app.data.GamePersistence
 import com.yahtzeedice.app.data.GameSession
 import com.yahtzeedice.app.data.GameStateStore
 import com.yahtzeedice.app.data.LastScoredCell
+import com.yahtzeedice.app.data.db.CompletedGamePlayerRecord
+import com.yahtzeedice.app.data.db.CompletedGameRecord
+import com.yahtzeedice.app.data.db.MatchupSummary
+import com.yahtzeedice.app.data.db.PlayerKind
+import com.yahtzeedice.app.data.db.PlayerProfileRecord
+import com.yahtzeedice.app.data.db.Rfc3339Timestamps
+import com.yahtzeedice.app.data.db.RoomYahtzeeRepository
+import com.yahtzeedice.app.data.db.YahtzeeDatabase
+import com.yahtzeedice.app.data.db.YahtzeeRepository
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
+import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -31,6 +41,7 @@ import com.yahtzeedice.app.ui.bot.BotTurnRunner
 import com.yahtzeedice.app.ui.bot.CuratedBotIntentFormatter
 import com.yahtzeedice.app.ui.bot.InstantBotBatchResult
 import com.yahtzeedice.app.ui.bot.InstantBotBatchSnapshot
+import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +89,9 @@ data class YahtzeeUiState(
   val isLoaded: Boolean = false,
   val game: YahtzeeGameState = YahtzeeGameState(),
   val setupPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
+  val orderRandomized: Boolean = true,
+  val activeProfiles: List<PlayerProfileRecord> = emptyList(),
+  val allProfiles: List<PlayerProfileRecord> = emptyList(),
   val defaultBotIntelligence: BotIntelligence? = null,
   val canCancelSetup: Boolean = false,
   val settings: AppSettings = AppSettings(),
@@ -93,6 +107,8 @@ data class YahtzeeUiState(
 }
 
 private data class PendingInstantBatch(
+  val gameId: String,
+  val orderRandomized: Boolean,
   val startGame: YahtzeeGameState,
   val startLastScoredCells: List<LastScoredCell>,
   val botProfiles: Map<Int, BotProfile>,
@@ -109,13 +125,22 @@ class YahtzeeViewModel(
   strategyResolver: BotStrategyResolver = BotStrategies,
   decisionDispatcher: CoroutineDispatcher = Dispatchers.Default,
   botDecisionRandom: Random = Random.Default,
+  private val repository: YahtzeeRepository? = null,
+  private val orderRandom: Random = Random.Default,
+  private val nowProvider: () -> String = Rfc3339Timestamps::now,
+  private val gameIdProvider: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
+  val statsRepository: YahtzeeRepository?
+    get() = repository
+
   private val stateLock = Any()
   private val persistenceMutex = Mutex()
   private var latestSettings: AppSettings? = null
   private var latestSession: GameSession? = null
   private var lastPersistedSettings: AppSettings? = null
   private var lastPersistedSession: GameSession? = null
+  private var currentGameId: String = gameIdProvider()
+  private var currentOrderRandomized: Boolean = false
   private var isBotExecutionActive: Boolean = false
   private var botProfiles: Map<Int, BotProfile> = emptyMap()
   private var pendingInstantBatch: PendingInstantBatch? = null
@@ -244,6 +269,8 @@ class YahtzeeViewModel(
         lastPersistedSession = session.copy(lastPlayers = initialPlayers)
         synchronized(stateLock) {
           latestSession = session.copy(lastPlayers = initialPlayers)
+          currentGameId = session.gameId
+          currentOrderRandomized = session.orderRandomized
           botProfiles = resolvedProfiles
           lastAddedBotIndex = null
           hasAddedBotInSetup = false
@@ -254,6 +281,9 @@ class YahtzeeViewModel(
               isLoaded = true,
               game = restoredGame,
               setupPlayers = restoredSetupPlayers,
+              orderRandomized = true,
+              activeProfiles = _uiState.value.activeProfiles,
+              allProfiles = _uiState.value.allProfiles,
               defaultBotIntelligence = restoredDefaultBotIntelligence,
               canCancelSetup = restoredCanCancel,
               settings = persisted.settings,
@@ -263,6 +293,20 @@ class YahtzeeViewModel(
               botHandoffFeedbackSequence = 0,
             )
           botTurnRunner.sync()
+        }
+      }
+    }
+    repository?.let { repo ->
+      viewModelScope.launch {
+        repo.observeAllProfiles(includeArchived = true).collect { all ->
+          val active = all.filterNot { it.isArchived }
+          synchronized(stateLock) {
+            _uiState.value =
+              _uiState.value.copy(
+                activeProfiles = active,
+                allProfiles = all,
+              )
+          }
         }
       }
     }
@@ -348,12 +392,107 @@ class YahtzeeViewModel(
     }
   }
 
+  fun setOrderRandomized(enabled: Boolean) {
+    synchronized(stateLock) {
+      val current = _uiState.value
+      if (current.orderRandomized == enabled) return
+      _uiState.value = current.copy(orderRandomized = enabled)
+    }
+  }
+
   fun updateSetupPlayerName(index: Int, name: String) {
     updateSetupPlayers { SetupPlayers.updateName(it, index, name) }
   }
 
   fun addSetupHuman() {
     updateSetupPlayers { SetupPlayers.addHuman(it) }
+  }
+
+  fun addSetupGuest(name: String): Boolean {
+    val trimmed = name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+    if (trimmed.isEmpty()) return false
+    var added = false
+    val sessionChanged =
+      synchronized(stateLock) {
+        val current = _uiState.value
+        if (!SetupPlayers.canAdd(current.setupPlayers)) return@synchronized false
+        val colorIndex = nextUnusedColorSlot(current.setupPlayers)
+        val guest =
+          SetupPlayer(
+            name = trimmed,
+            type = PlayerType.Human,
+            colorIndex = colorIndex,
+            profileId = null,
+          )
+        added = true
+        applySetupPlayersLocked(
+          current = current,
+          updated = current.setupPlayers + guest,
+          defaultBotIntelligence = current.defaultBotIntelligence,
+        )
+      }
+    if (sessionChanged) {
+      persistSession()
+    }
+    return added
+  }
+
+  fun addSetupProfile(profile: PlayerProfileRecord): Boolean {
+    if (profile.playerKind != PlayerKind.HUMAN || profile.isArchived) return false
+    var added = false
+    val sessionChanged =
+      synchronized(stateLock) {
+        val current = _uiState.value
+        if (!SetupPlayers.canAdd(current.setupPlayers)) return@synchronized false
+        if (current.setupPlayers.any { it.profileId == profile.id }) return@synchronized false
+        val usedColors =
+          current.setupPlayers
+            .map { Math.floorMod(it.colorIndex, SetupPlayers.COLOR_SLOT_COUNT) }
+            .toSet()
+        val preferred = profile.colorIndex?.let { Math.floorMod(it, SetupPlayers.COLOR_SLOT_COUNT) }
+        val colorIndex =
+          if (preferred != null && preferred !in usedColors) {
+            preferred
+          } else {
+            nextUnusedColorSlot(current.setupPlayers)
+          }
+        val player =
+          SetupPlayer(
+            name = profile.displayName.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+            type = PlayerType.Human,
+            colorIndex = colorIndex,
+            profileId = profile.id,
+          )
+        added = true
+        applySetupPlayersLocked(
+          current = current,
+          updated = current.setupPlayers + player,
+          defaultBotIntelligence = current.defaultBotIntelligence,
+        )
+      }
+    if (sessionChanged) {
+      persistSession()
+    }
+    return added
+  }
+
+  fun createAndAddHumanProfile(
+    name: String,
+    colorIndex: Int? = null,
+    onResult: ((Result<PlayerProfileRecord>) -> Unit)? = null,
+  ) {
+    val repo = repository ?: return
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    viewModelScope.launch {
+      val result = runCatching {
+        val resolvedColor =
+          colorIndex ?: synchronized(stateLock) { nextUnusedColorSlot(_uiState.value.setupPlayers) }
+        repo.createHumanProfile(trimmed, resolvedColor)
+      }
+      result.onSuccess { created -> addSetupProfile(created) }
+      onResult?.invoke(result)
+    }
   }
 
   fun addSetupBot(intelligence: BotIntelligence) {
@@ -464,8 +603,18 @@ class YahtzeeViewModel(
   }
 
   private fun addSetupBotLocked(current: YahtzeeUiState, intelligence: BotIntelligence): Boolean {
-    val updated = SetupPlayers.addBot(current.setupPlayers, intelligence)
-    if (updated == current.setupPlayers) return false
+    val base = SetupPlayers.addBot(current.setupPlayers, intelligence)
+    if (base == current.setupPlayers) return false
+    val botProfileId =
+      current.allProfiles
+        .firstOrNull { it.playerKind == PlayerKind.BOT && it.botIntelligence == intelligence }
+        ?.id
+    val updated =
+      if (botProfileId != null) {
+        base.dropLast(1) + base.last().copy(profileId = botProfileId)
+      } else {
+        base
+      }
     lastAddedBotIndex = updated.lastIndex
     hasAddedBotInSetup = true
     return applySetupPlayersLocked(
@@ -504,8 +653,39 @@ class YahtzeeViewModel(
   }
 
   fun startGameFromSetup() {
-    startSession(instantStartVisualState = InstantBotVisualState.BLANK_BOARD) { current ->
-      if (current.setupPlayers.isEmpty()) null else YahtzeeRules.startNewGame(current.setupPlayers)
+    startSession(
+      instantStartVisualState = InstantBotVisualState.BLANK_BOARD,
+      orderRandomizedForSession = { it.orderRandomized },
+    ) { current ->
+      if (current.setupPlayers.isEmpty()) {
+        null
+      } else {
+        val withBotIds = resolveBotProfileIds(current.setupPlayers, current.allProfiles)
+        val ordered =
+          if (current.orderRandomized && withBotIds.size > 1) {
+            withBotIds.shuffled(orderRandom)
+          } else {
+            withBotIds
+          }
+        YahtzeeRules.startNewGame(ordered)
+      }
+    }
+  }
+
+  fun startMatchup(matchup: MatchupSummary) {
+    if (matchup.players.isEmpty()) return
+    startSession(
+      instantStartVisualState = InstantBotVisualState.BLANK_BOARD,
+      orderRandomizedForSession = { it.orderRandomized },
+    ) { current ->
+      val setupPlayers = buildSetupPlayersFromProfiles(matchup.players)
+      val ordered =
+        if (current.orderRandomized && setupPlayers.size > 1) {
+          setupPlayers.shuffled(orderRandom)
+        } else {
+          setupPlayers
+        }
+      YahtzeeRules.startNewGame(ordered)
     }
   }
 
@@ -530,6 +710,8 @@ class YahtzeeViewModel(
       val baseSession =
         latestSession
           ?: GameSession(
+            gameId = currentGameId,
+            orderRandomized = currentOrderRandomized,
             state = baseGame,
             lastScoredCells = baseCells,
             lastPlayers = roster,
@@ -537,6 +719,8 @@ class YahtzeeViewModel(
           )
       latestSession =
         baseSession.copy(
+          gameId = currentGameId,
+          orderRandomized = currentOrderRandomized,
           state = baseGame,
           lastScoredCells = baseCells,
           isSetupOpen = true,
@@ -587,13 +771,28 @@ class YahtzeeViewModel(
   }
 
   fun playAgain() {
-    startSession(instantStartVisualState = InstantBotVisualState.HOLD_PREVIOUS) { current ->
-      if (current.game.players.isEmpty()) null else YahtzeeRules.playAgain(current.game)
+    startSession(
+      instantStartVisualState = InstantBotVisualState.HOLD_PREVIOUS,
+      orderRandomizedForSession = { currentOrderRandomized },
+    ) { current ->
+      if (current.game.players.isEmpty()) {
+        null
+      } else if (currentOrderRandomized && current.game.players.size > 1) {
+        val roster =
+          resolveBotProfileIds(
+            current.game.players.map(PlayerScorecard::toSetupPlayer),
+            current.allProfiles,
+          )
+        YahtzeeRules.startNewGame(roster.shuffled(orderRandom))
+      } else {
+        YahtzeeRules.playAgain(current.game)
+      }
     }
   }
 
   private fun startSession(
     instantStartVisualState: InstantBotVisualState,
+    orderRandomizedForSession: (YahtzeeUiState) -> Boolean,
     createGame: (YahtzeeUiState) -> YahtzeeGameState?,
   ) {
     val shouldPersist =
@@ -603,6 +802,8 @@ class YahtzeeViewModel(
           return@synchronized false
         }
         val newGame = createGame(current) ?: return@synchronized false
+        val newGameId = gameIdProvider()
+        val randomized = orderRandomizedForSession(current)
         val sanitizedPlayers = newGame.players.map(PlayerScorecard::toSetupPlayer)
         val dealtProfiles = BotStrategies.assignProfiles(newGame.players, random = botRandom)
         val isInstantBotStart =
@@ -614,6 +815,8 @@ class YahtzeeViewModel(
         if (isInstantBotStart && instantStartVisualState == InstantBotVisualState.HOLD_PREVIOUS) {
           pendingInstantBatch =
             PendingInstantBatch(
+              gameId = newGameId,
+              orderRandomized = randomized,
               startGame = newGame,
               startLastScoredCells = emptyList(),
               botProfiles = dealtProfiles,
@@ -626,6 +829,8 @@ class YahtzeeViewModel(
         }
 
         pendingInstantBatch = null
+        currentGameId = newGameId
+        currentOrderRandomized = randomized
         botProfiles = dealtProfiles
         lastAddedBotIndex = null
         hasAddedBotInSetup = false
@@ -656,6 +861,8 @@ class YahtzeeViewModel(
           )
         latestSession =
           GameSession(
+            gameId = newGameId,
+            orderRandomized = randomized,
             state = newGame,
             lastScoredCells = emptyList(),
             lastPlayers = sanitizedPlayers,
@@ -748,6 +955,8 @@ class YahtzeeViewModel(
           scored.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
         pendingInstantBatch =
           PendingInstantBatch(
+            gameId = currentGameId,
+            orderRandomized = currentOrderRandomized,
             startGame = scored,
             startLastScoredCells = nextCells,
             botProfiles = botProfiles.toMap(),
@@ -757,6 +966,8 @@ class YahtzeeViewModel(
         _uiState.value = current.copy(instantBotVisualState = InstantBotVisualState.HOLD_PREVIOUS)
         latestSession =
           GameSession(
+            gameId = currentGameId,
+            orderRandomized = currentOrderRandomized,
             state = scored,
             lastScoredCells = nextCells,
             lastPlayers = players,
@@ -780,6 +991,8 @@ class YahtzeeViewModel(
       null,
     transform: (YahtzeeGameState) -> YahtzeeGameState,
   ): YahtzeeGameState? {
+    var recordGame: CompletedGameRecord? = null
+    var deleteGameId: String? = null
     val updatedState =
       synchronized(stateLock) {
         val current = _uiState.value
@@ -791,12 +1004,13 @@ class YahtzeeViewModel(
         ) {
           return@synchronized null
         }
-        val next = transform(current.game)
-        if (next == current.game) {
+        val previous = current.game
+        val next = transform(previous)
+        if (next == previous) {
           null
         } else {
           val nextCells =
-            nextLastScoredCells?.invoke(current.game, next, current.lastScoredCells)
+            nextLastScoredCells?.invoke(previous, next, current.lastScoredCells)
               ?: current.lastScoredCells
           val nextScoreEventSeq =
             if (incrementScoreEvent && next.phase != GamePhase.GAME_OVER) {
@@ -813,13 +1027,13 @@ class YahtzeeViewModel(
           val nextBotHandoffSeq =
             if (
               current.settings.bots.animateTurns &&
-                shouldTriggerBotHandoff(current.game, next, incrementScoreEvent)
+                shouldTriggerBotHandoff(previous, next, incrementScoreEvent)
             ) {
               current.botHandoffFeedbackSequence + 1
             } else {
               current.botHandoffFeedbackSequence
             }
-          val clearStatus = shouldClearBotStatus(current.game, next)
+          val clearStatus = shouldClearBotStatus(previous, next)
           if (clearStatus) {
             botCommentary.clear()
           }
@@ -837,11 +1051,25 @@ class YahtzeeViewModel(
               next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
             latestSession =
               GameSession(
+                gameId = currentGameId,
+                orderRandomized = currentOrderRandomized,
                 state = next,
                 lastScoredCells = nextCells,
                 lastPlayers = players,
                 botProfiles = botProfiles,
               )
+          }
+          if (previous.phase != GamePhase.GAME_OVER && next.phase == GamePhase.GAME_OVER) {
+            recordGame =
+              buildCompletedGameRecord(
+                gameId = currentGameId,
+                orderRandomized = currentOrderRandomized,
+                state = next,
+                botProfiles = botProfiles,
+                completedAt = nowProvider(),
+              )
+          } else if (previous.phase == GamePhase.GAME_OVER && next.phase != GamePhase.GAME_OVER) {
+            deleteGameId = currentGameId
           }
           botTurnRunner.sync()
           next
@@ -850,6 +1078,8 @@ class YahtzeeViewModel(
     if (persist && updatedState != null) {
       persistSession()
     }
+    recordGame?.let(::persistCompletedGame)
+    deleteGameId?.let(::deleteCompletedGame)
     return updatedState
   }
 
@@ -858,6 +1088,7 @@ class YahtzeeViewModel(
     result: InstantBotBatchResult,
     isCurrentJobLocked: () -> Boolean,
   ): Boolean {
+    var recordGame: CompletedGameRecord? = null
     val committed =
       synchronized(stateLock) {
         val current = _uiState.value
@@ -885,6 +1116,8 @@ class YahtzeeViewModel(
         }
         pendingInstantBatch = null
         if (pending != null && pending.isNewSession) {
+          currentGameId = pending.gameId
+          currentOrderRandomized = pending.orderRandomized
           botProfiles = pending.botProfiles
           lastAddedBotIndex = null
           hasAddedBotInSetup = false
@@ -914,6 +1147,11 @@ class YahtzeeViewModel(
         }
         val sanitizedPlayers =
           next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
+        val wasGameOver =
+          pending?.startGame?.phase == GamePhase.GAME_OVER ||
+            current.game.phase == GamePhase.GAME_OVER
+        val isNewGameOver =
+          next.phase == GamePhase.GAME_OVER && (pending?.isNewSession == true || !wasGameOver)
         _uiState.value =
           current.copy(
             game = next,
@@ -943,16 +1181,29 @@ class YahtzeeViewModel(
           )
         latestSession =
           GameSession(
+            gameId = currentGameId,
+            orderRandomized = currentOrderRandomized,
             state = next,
             lastScoredCells = result.lastScoredCells,
             lastPlayers = sanitizedPlayers,
             botProfiles = botProfiles,
           )
+        if (isNewGameOver) {
+          recordGame =
+            buildCompletedGameRecord(
+              gameId = currentGameId,
+              orderRandomized = currentOrderRandomized,
+              state = next,
+              botProfiles = botProfiles,
+              completedAt = nowProvider(),
+            )
+        }
         true
       }
     if (committed) {
       persistSession()
     }
+    recordGame?.let(::persistCompletedGame)
     return committed
   }
 
@@ -987,6 +1238,8 @@ class YahtzeeViewModel(
         )
       latestSession =
         GameSession(
+          gameId = currentGameId,
+          orderRandomized = currentOrderRandomized,
           state = next,
           lastScoredCells = pending.startLastScoredCells,
           lastPlayers = sanitizedPlayers,
@@ -1025,6 +1278,31 @@ class YahtzeeViewModel(
     }
   }
 
+  private fun persistCompletedGame(record: CompletedGameRecord) {
+    val repo = repository ?: return
+    viewModelScope.launch {
+      val resolvedPlayers =
+        record.players.map { seat ->
+          if (
+            seat.playerKind == PlayerKind.BOT &&
+              seat.profileId == null &&
+              seat.botIntelligence != null
+          ) {
+            val botProfile = repo.getBotProfile(seat.botIntelligence!!)
+            seat.copy(profileId = botProfile.id)
+          } else {
+            seat
+          }
+        }
+      repo.upsertCompletedGame(record.copy(players = resolvedPlayers))
+    }
+  }
+
+  private fun deleteCompletedGame(gameId: String) {
+    val repo = repository ?: return
+    viewModelScope.launch { repo.deleteGame(gameId) }
+  }
+
   private fun persistSettings() {
     viewModelScope.launch {
       persistenceMutex.withLock {
@@ -1051,11 +1329,103 @@ class YahtzeeViewModel(
     fun factory(context: Context): ViewModelProvider.Factory {
       val appContext = context.applicationContext
       return viewModelFactory {
-        initializer { YahtzeeViewModel(GameStateStore.fromContext(appContext)) }
+        initializer {
+          val dbPath = appContext.getDatabasePath(YahtzeeDatabase.DEFAULT_DB_NAME).absolutePath
+          val database = YahtzeeDatabase.build(dbPath)
+          val repository = RoomYahtzeeRepository(database)
+          YahtzeeViewModel(
+            persistence = GameStateStore.fromContext(appContext),
+            repository = repository,
+          )
+        }
       }
     }
   }
 }
+
+private fun nextUnusedColorSlot(players: List<SetupPlayer>): Int {
+  val used = players.map { Math.floorMod(it.colorIndex, SetupPlayers.COLOR_SLOT_COUNT) }.toSet()
+  return (0 until SetupPlayers.COLOR_SLOT_COUNT).firstOrNull { it !in used }
+    ?: (players.size % SetupPlayers.COLOR_SLOT_COUNT)
+}
+
+private fun resolveBotProfileIds(
+  players: List<SetupPlayer>,
+  allProfiles: List<PlayerProfileRecord>,
+): List<SetupPlayer> = players.map { player ->
+  val tier = player.botIntelligence
+  if (tier != null && player.profileId == null) {
+    val botId =
+      allProfiles.firstOrNull { it.playerKind == PlayerKind.BOT && it.botIntelligence == tier }?.id
+    player.copy(profileId = botId)
+  } else {
+    player
+  }
+}
+
+internal fun buildSetupPlayersFromProfiles(
+  profiles: List<PlayerProfileRecord>,
+): List<SetupPlayer> {
+  val usedColors = mutableSetOf<Int>()
+  var botNumber = 0
+  return profiles.map { profile ->
+    val preferred = profile.colorIndex?.let { Math.floorMod(it, SetupPlayers.COLOR_SLOT_COUNT) }
+    val color =
+      if (preferred != null && preferred !in usedColors) {
+        preferred
+      } else {
+        (0 until SetupPlayers.COLOR_SLOT_COUNT).firstOrNull { it !in usedColors }
+          ?: (usedColors.size % SetupPlayers.COLOR_SLOT_COUNT)
+      }
+    usedColors += color
+    val type =
+      if (profile.playerKind == PlayerKind.BOT && profile.botIntelligence != null) {
+        botNumber++
+        PlayerType.Bot(profile.botIntelligence!!)
+      } else {
+        PlayerType.Human
+      }
+    val name =
+      if (type is PlayerType.Bot) {
+        "${type.intelligence.displayName} $botNumber"
+      } else {
+        profile.displayName.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+      }
+    SetupPlayer(
+      name = name,
+      type = type,
+      colorIndex = color,
+      profileId = profile.id,
+    )
+  }
+}
+
+private fun buildCompletedGameRecord(
+  gameId: String,
+  orderRandomized: Boolean,
+  state: YahtzeeGameState,
+  botProfiles: Map<Int, BotProfile>,
+  completedAt: String,
+): CompletedGameRecord =
+  CompletedGameRecord(
+    gameId = gameId,
+    orderRandomized = orderRandomized,
+    completedAt = completedAt,
+    players =
+      state.players.mapIndexed { seatIndex, scorecard ->
+        val tier = scorecard.botIntelligence
+        CompletedGamePlayerRecord(
+          seatIndex = seatIndex,
+          profileId = scorecard.profileId,
+          displayNameSnapshot = scorecard.name,
+          playerKind = if (scorecard.isBot) PlayerKind.BOT else PlayerKind.HUMAN,
+          botIntelligence = tier,
+          botProfileToken = botProfiles[seatIndex]?.let(BotStrategies::encodeProfile),
+          colorIndex = Math.floorMod(scorecard.colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
+          scores = scorecard.scores,
+        )
+      },
+  )
 
 internal fun nextLastScoredCellsAfterScore(
   previous: YahtzeeGameState,
