@@ -318,6 +318,7 @@ fun GameScreen(
         scoreEventSequence = scoreEventSequence,
         savedBorderTraceProgress = savedBorderTraceProgress,
         activeBotPalette = activeBotPalette,
+        lastScoredCells = lastScoredCells,
         onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
         onRollAnimationSettled = { settledSequence ->
           rollPreview = rollPreview.onRollSettled(latestGame)
@@ -369,6 +370,7 @@ private fun GameBottomSlot(
   scoreEventSequence: Int,
   savedBorderTraceProgress: Float,
   activeBotPalette: BotAccentPalette?,
+  lastScoredCells: List<LastScoredCell>,
   onSaveBorderTraceProgress: (Float) -> Unit,
   onRollAnimationSettled: (Int) -> Unit,
   onToggleHold: (Int) -> Unit,
@@ -388,8 +390,37 @@ private fun GameBottomSlot(
   }
 
   val colorScheme = MaterialTheme.colorScheme
+  val isDark = LocalIsDarkTheme.current
   val accentColor = activeBotPalette?.accent ?: colorScheme.primary
   val onAccentColor = activeBotPalette?.onAccent ?: colorScheme.onPrimary
+  val dicePalette =
+    if (game.showDiceBeforeRoll && game.players.isNotEmpty()) {
+      val prevPlayerIndex =
+        lastScoredCells.lastOrNull()?.playerIndex?.takeIf { it in game.players.indices }
+          ?: Math.floorMod(game.currentPlayerIndex - 1, game.players.size)
+      val prevColorIndex = game.players[prevPlayerIndex].colorIndex
+      remember(
+        colorScheme.primary,
+        colorScheme.onPrimary,
+        colorScheme.primaryContainer,
+        colorScheme.onPrimaryContainer,
+        prevColorIndex,
+        isDark,
+      ) {
+        harmonizedBotAccentPalette(
+          primary = colorScheme.primary,
+          onPrimary = colorScheme.onPrimary,
+          primaryContainer = colorScheme.primaryContainer,
+          onPrimaryContainer = colorScheme.onPrimaryContainer,
+          botOrdinal = prevColorIndex,
+          isDark = isDark,
+        )
+      }
+    } else {
+      activeBotPalette
+    }
+  val diceAccentColor = dicePalette?.accent ?: accentColor
+  val diceOnAccentColor = dicePalette?.onAccent ?: onAccentColor
 
   DiceTrayCard(
     game = game,
@@ -397,8 +428,8 @@ private fun GameBottomSlot(
     onRollAnimationSettled = onRollAnimationSettled,
     onToggleHold = onToggleHold,
     canToggleHold = game.canHold && !game.isCurrentPlayerBot,
-    accentColor = accentColor,
-    onAccentColor = onAccentColor,
+    accentColor = diceAccentColor,
+    onAccentColor = diceOnAccentColor,
     modifier =
       Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
         .padding(bottom = GameLayoutDefaults.TrayBottomGap),
