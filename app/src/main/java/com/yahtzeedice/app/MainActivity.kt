@@ -130,6 +130,7 @@ private fun YahtzeeApp(
                   canCancel = uiState.canCancelSetup,
                   onNameChange = viewModel::updateSetupPlayerName,
                   onTypeChange = viewModel::updateSetupPlayerType,
+                  onColorChange = viewModel::updateSetupPlayerColor,
                   onAddHuman = viewModel::addSetupHuman,
                   onAddBot = viewModel::addSetupBot,
                   onRemovePlayer = viewModel::removeSetupPlayer,

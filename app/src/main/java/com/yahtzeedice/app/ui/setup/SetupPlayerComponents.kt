@@ -1,6 +1,9 @@
 package com.yahtzeedice.app.ui.setup
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,11 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -55,8 +61,11 @@ import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
+import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.ui.bot.BotTierBadge
+import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.bot.presentation
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 @Composable
 internal fun PlayerSetupRow(
@@ -71,10 +80,13 @@ internal fun PlayerSetupRow(
   onDoneFocus: () -> Unit,
   onNameChange: (String) -> Unit,
   onTypeChange: (PlayerType) -> Unit,
+  onColorChange: (Int) -> Unit,
   onRemove: () -> Unit,
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
+  var colorMenuExpanded by remember { mutableStateOf(false) }
   val tier = player.botIntelligence
+  val colorDescription = stringResource(R.string.cd_setup_player_color, index + 1)
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
@@ -95,6 +107,11 @@ internal fun PlayerSetupRow(
     if (tier != null) {
       BotSetupCard(
         tier = tier,
+        colorIndex = player.colorIndex,
+        colorContentDescription = colorDescription,
+        colorMenuExpanded = colorMenuExpanded,
+        onColorMenuExpandChange = { colorMenuExpanded = it },
+        onColorSelect = onColorChange,
         stackTierChipBelow = stackTierChipBelow,
         expanded = menuExpanded,
         onExpandChange = { menuExpanded = it },
@@ -104,6 +121,11 @@ internal fun PlayerSetupRow(
     } else {
       HumanSetupField(
         name = player.name,
+        colorIndex = player.colorIndex,
+        colorContentDescription = colorDescription,
+        colorMenuExpanded = colorMenuExpanded,
+        onColorMenuExpandChange = { colorMenuExpanded = it },
+        onColorSelect = onColorChange,
         isLast = isLast,
         focusRequester = focusRequester,
         autoFocusAndSelectAll = autoFocusAndSelectAll,
@@ -134,6 +156,11 @@ internal fun PlayerSetupRow(
 @Composable
 private fun HumanSetupField(
   name: String,
+  colorIndex: Int,
+  colorContentDescription: String,
+  colorMenuExpanded: Boolean,
+  onColorMenuExpandChange: (Boolean) -> Unit,
+  onColorSelect: (Int) -> Unit,
   isLast: Boolean,
   focusRequester: FocusRequester,
   autoFocusAndSelectAll: Boolean,
@@ -173,6 +200,16 @@ private fun HumanSetupField(
     },
     singleLine = true,
     label = { Text(stringResource(R.string.setup_player_field_label)) },
+    trailingIcon = {
+      PlayerColorSwatchButton(
+        selectedColorIndex = colorIndex,
+        contentDescription = colorContentDescription,
+        expanded = colorMenuExpanded,
+        onExpandChange = onColorMenuExpandChange,
+        onSelectColor = onColorSelect,
+        modifier = Modifier.padding(end = 6.dp),
+      )
+    },
     keyboardOptions =
       KeyboardOptions(
         capitalization = KeyboardCapitalization.Words,
@@ -190,6 +227,11 @@ private fun HumanSetupField(
 @Composable
 private fun BotSetupCard(
   tier: BotIntelligence,
+  colorIndex: Int,
+  colorContentDescription: String,
+  colorMenuExpanded: Boolean,
+  onColorMenuExpandChange: (Boolean) -> Unit,
+  onColorSelect: (Int) -> Unit,
   stackTierChipBelow: Boolean,
   expanded: Boolean,
   onExpandChange: (Boolean) -> Unit,
@@ -213,7 +255,20 @@ private fun BotSetupCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
       ) {
-        BotCardLabel()
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          BotCardLabel()
+          PlayerColorSwatchButton(
+            selectedColorIndex = colorIndex,
+            contentDescription = colorContentDescription,
+            expanded = colorMenuExpanded,
+            onExpandChange = onColorMenuExpandChange,
+            onSelectColor = onColorSelect,
+          )
+        }
         BotTierSelector(
           tier = tier,
           expanded = expanded,
@@ -229,12 +284,121 @@ private fun BotSetupCard(
           Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
       ) {
         BotCardLabel()
-        BotTierSelector(
-          tier = tier,
-          expanded = expanded,
-          onExpandChange = onExpandChange,
-          onSelect = onSelect,
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          PlayerColorSwatchButton(
+            selectedColorIndex = colorIndex,
+            contentDescription = colorContentDescription,
+            expanded = colorMenuExpanded,
+            onExpandChange = onColorMenuExpandChange,
+            onSelectColor = onColorSelect,
+          )
+          BotTierSelector(
+            tier = tier,
+            expanded = expanded,
+            onExpandChange = onExpandChange,
+            onSelect = onSelect,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PlayerColorSwatchButton(
+  selectedColorIndex: Int,
+  contentDescription: String,
+  expanded: Boolean,
+  onExpandChange: (Boolean) -> Unit,
+  onSelectColor: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val isDark = LocalIsDarkTheme.current
+  val normalizedSelected = Math.floorMod(selectedColorIndex, SetupPlayers.COLOR_SLOT_COUNT)
+  val palettes =
+    remember(
+      colorScheme.primary,
+      colorScheme.onPrimary,
+      colorScheme.primaryContainer,
+      colorScheme.onPrimaryContainer,
+      isDark,
+    ) {
+      List(SetupPlayers.COLOR_SLOT_COUNT) { slot ->
+        harmonizedBotAccentPalette(
+          primary = colorScheme.primary,
+          onPrimary = colorScheme.onPrimary,
+          primaryContainer = colorScheme.primaryContainer,
+          onPrimaryContainer = colorScheme.onPrimaryContainer,
+          botOrdinal = slot,
+          isDark = isDark,
         )
+      }
+    }
+  val activePalette = palettes[normalizedSelected]
+
+  Box(modifier = modifier) {
+    Box(
+      modifier =
+        Modifier.size(32.dp)
+          .clip(CircleShape)
+          .semantics { this.contentDescription = contentDescription }
+          .clickable(role = Role.DropdownList, onClick = { onExpandChange(true) }),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier.size(20.dp)
+            .clip(CircleShape)
+            .background(activePalette.accent)
+            .border(1.dp, colorScheme.outlineVariant, CircleShape),
+      )
+    }
+
+    DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { onExpandChange(false) },
+    ) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      ) {
+        palettes.forEachIndexed { slot, palette ->
+          val isSelected = slot == normalizedSelected
+          val optionDescription = stringResource(R.string.cd_setup_color_option, slot + 1)
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+              Modifier.size(34.dp)
+                .clip(CircleShape)
+                .background(palette.accent)
+                .border(
+                  width = if (isSelected) 2.dp else 1.dp,
+                  color = if (isSelected) colorScheme.onSurface else colorScheme.outlineVariant,
+                  shape = CircleShape,
+                )
+                .semantics { this.contentDescription = optionDescription }
+                .clickable(
+                  role = Role.Button,
+                  onClick = {
+                    onExpandChange(false)
+                    onSelectColor(slot)
+                  },
+                ),
+          ) {
+            if (isSelected) {
+              Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.cd_selected),
+                tint = palette.onAccent,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
       }
     }
   }

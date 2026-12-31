@@ -50,6 +50,7 @@ fun SetupScreen(
   canCancel: Boolean,
   onNameChange: (Int, String) -> Unit,
   onTypeChange: (Int, PlayerType) -> Unit,
+  onColorChange: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
   onAddBot: () -> Unit,
   onRemovePlayer: (Int) -> Unit,
@@ -89,6 +90,7 @@ fun SetupScreen(
       players = players,
       onNameChange = onNameChange,
       onTypeChange = onTypeChange,
+      onColorChange = onColorChange,
       onAddHuman = onAddHuman,
       onAddBot = onAddBot,
       onRemovePlayer = onRemovePlayer,
@@ -129,6 +131,7 @@ private fun PlayerSetupCard(
   players: List<SetupPlayer>,
   onNameChange: (Int, String) -> Unit,
   onTypeChange: (Int, PlayerType) -> Unit,
+  onColorChange: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
   onAddBot: () -> Unit,
   onRemovePlayer: (Int) -> Unit,
@@ -198,6 +201,7 @@ private fun PlayerSetupCard(
               onDoneFocus = { focusManager.clearFocus() },
               onNameChange = { onNameChange(index, it) },
               onTypeChange = { onTypeChange(index, it) },
+              onColorChange = { onColorChange(index, it) },
               onRemove = {
                 pendingAutoFocusIndex = null
                 onRemovePlayer(index)

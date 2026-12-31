@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -225,16 +226,18 @@ internal fun RollButton(
   enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  accentColor: Color = MaterialTheme.colorScheme.primary,
+  onAccentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
   val containerColor =
     if (enabled) {
-      MaterialTheme.colorScheme.primary
+      accentColor
     } else {
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     }
   val contentColor =
     if (enabled) {
-      MaterialTheme.colorScheme.onPrimary
+      onAccentColor
     } else {
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }

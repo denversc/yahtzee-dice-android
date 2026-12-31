@@ -3,9 +3,16 @@ package com.yahtzeedice.app.engine
 /** Pure-JVM helpers for editing the player roster during game setup. */
 object SetupPlayers {
   const val MAX_PLAYER_NAME_LENGTH = 100
+  const val COLOR_SLOT_COUNT = 6
   val DEFAULT_BOT_INTELLIGENCE: BotIntelligence = BotIntelligence.MONKEY
   val DEFAULT_PLAYERS: List<SetupPlayer> =
-    listOf(SetupPlayer(name = defaultName(PlayerType.Human, 1), type = PlayerType.Human))
+    listOf(
+      SetupPlayer(
+        name = defaultName(PlayerType.Human, 1),
+        type = PlayerType.Human,
+        colorIndex = 0,
+      ),
+    )
 
   private val DEFAULT_HUMAN_NAME_REGEX = Regex("^Player [1-9]\\d*$")
   private val DEFAULT_BOT_NAME_REGEX = Regex("^Bot [1-9]\\d*$")
@@ -55,6 +62,13 @@ object SetupPlayers {
     }
   }
 
+  fun updateColor(players: List<SetupPlayer>, index: Int, colorIndex: Int): List<SetupPlayer> {
+    if (index !in players.indices) return players
+    val normalized = Math.floorMod(colorIndex, COLOR_SLOT_COUNT)
+    if (players[index].colorIndex == normalized) return players
+    return players.toMutableList().apply { this[index] = this[index].copy(colorIndex = normalized) }
+  }
+
   fun removePlayer(players: List<SetupPlayer>, index: Int): List<SetupPlayer> {
     if (!canRemove(players) || index !in players.indices) return players
     return players.toMutableList().apply { removeAt(index) }
@@ -63,7 +77,14 @@ object SetupPlayers {
   private fun addPlayer(players: List<SetupPlayer>, type: PlayerType): List<SetupPlayer> {
     if (!canAdd(players)) return players
     val nextName = nextDefaultName(players, type = type)
-    return players + SetupPlayer(name = nextName, type = type)
+    val nextColor = nextUnusedColorIndex(players)
+    return players + SetupPlayer(name = nextName, type = type, colorIndex = nextColor)
+  }
+
+  private fun nextUnusedColorIndex(players: List<SetupPlayer>): Int {
+    val used = players.map { Math.floorMod(it.colorIndex, COLOR_SLOT_COUNT) }.toSet()
+    return (0 until COLOR_SLOT_COUNT).firstOrNull { it !in used }
+      ?: (players.size % COLOR_SLOT_COUNT)
   }
 
   private fun nextDefaultName(

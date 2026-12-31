@@ -80,9 +80,9 @@ class SetupPlayersTest {
     val afterAddingBack = SetupPlayers.addHuman(afterRemovingMiddle)
     afterAddingBack shouldBe
       listOf(
-        SetupPlayer("Player 1", PlayerType.Human),
-        SetupPlayer("Player 3", PlayerType.Human),
-        SetupPlayer("Player 2", PlayerType.Human),
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Player 3", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Player 2", PlayerType.Human, colorIndex = 1),
       )
 
     val afterAddingFourth = SetupPlayers.addHuman(afterAddingBack)
@@ -103,21 +103,36 @@ class SetupPlayersTest {
     val withBot1 = SetupPlayers.addBot(start)
     withBot1 shouldBe
       listOf(
-        SetupPlayer("Player 1", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY), colorIndex = 1),
       )
 
     val withBot2 = SetupPlayers.addBot(withBot1, BotIntelligence.INTERMEDIATE)
     withBot2 shouldBe
       listOf(
-        SetupPlayer("Player 1", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
-        SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY), colorIndex = 1),
+        SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE), colorIndex = 2),
       )
 
     val afterRemovingBot1 = SetupPlayers.removePlayer(withBot2, 1)
     val readded = SetupPlayers.addBot(afterRemovingBot1)
-    readded.last() shouldBe SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY))
+    readded.last() shouldBe
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY), colorIndex = 1)
+  }
+
+  @Test
+  fun updateColorNormalizesWrapsAndAllowsDuplicates() {
+    val players =
+      listOf(
+        SetupPlayer("Alice", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Bob", PlayerType.Human, colorIndex = 1),
+      )
+    SetupPlayers.updateColor(players, 1, 0).map { it.colorIndex } shouldBe listOf(0, 0)
+    SetupPlayers.updateColor(players, 0, 7).map { it.colorIndex } shouldBe listOf(1, 1)
+    SetupPlayers.updateColor(players, 0, -1).map { it.colorIndex } shouldBe listOf(5, 1)
+    assertSame(players, SetupPlayers.updateColor(players, 0, 0))
+    assertSame(players, SetupPlayers.updateColor(players, 9, 2))
   }
 
   @Test

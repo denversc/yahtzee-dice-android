@@ -152,18 +152,18 @@ class YahtzeeViewModelTest {
     viewModel.addSetupBot()
     viewModel.uiState.value.setupPlayers shouldBe
       listOf(
-        SetupPlayer("Player 1", PlayerType.Human),
-        SetupPlayer("Player 2", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Player 2", PlayerType.Human, colorIndex = 1),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 2),
       )
 
     // Switch Player 2 -> Bot auto-swaps default name to "Bot 2"; switching tier keeps name.
     viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
     viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY), colorIndex = 1)
     viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.EXPERT))
     viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 1)
 
     // Remove middle player and add human -> picks smallest unused "Player 2".
     viewModel.removeSetupPlayer(1)
@@ -206,7 +206,7 @@ class YahtzeeViewModelTest {
     advanceUntilIdle()
 
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 1)
     viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
     persistence.savedSettings.size shouldBe 1
     persistence.savedSettings.last().bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
@@ -215,7 +215,7 @@ class YahtzeeViewModelTest {
     viewModel.addSetupBot()
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 2)
     persistence.savedSettings.size shouldBe 1
 
     // Filling to MAX_PLAYERS and calling addSetupBot(EXPERT) as a no-op must not update settings.
@@ -247,7 +247,7 @@ class YahtzeeViewModelTest {
     viewModel.addSetupBot()
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers[2] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE), colorIndex = 2)
 
     // Switching a seat back to Human leaves lastUsedIntelligence untouched and skips persistence.
     val savesBeforeHuman = persistence.savedSettings.size
@@ -260,7 +260,7 @@ class YahtzeeViewModelTest {
     viewModel.addSetupBot(BotIntelligence.EXPERT)
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 3)
     viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.EXPERT
   }
 
@@ -285,7 +285,7 @@ class YahtzeeViewModelTest {
     viewModel.addSetupBot()
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT))
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 1)
 
     // Even after changing a seat to MONKEY, an explicit default still adds EXPERT.
     viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
@@ -295,7 +295,7 @@ class YahtzeeViewModelTest {
     viewModel.addSetupBot()
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 2)
   }
 
   @Test
@@ -311,7 +311,10 @@ class YahtzeeViewModelTest {
 
     persistence.savedSessions.size shouldBe 1
     persistence.savedSessions.last().lastPlayers shouldBe
-      listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Player 1", colorIndex = 1),
+      )
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
 
     // Score a cell so we verify cancelSetup preserves lastScoredCells.
@@ -329,7 +332,10 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.SETUP
     viewModel.uiState.value.canCancelSetup shouldBe true
     viewModel.uiState.value.setupPlayers shouldBe
-      listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Player 1", colorIndex = 1),
+      )
     // Opening New Game setup is strictly in-memory and must not overwrite saved game with SETUP.
     persistence.savedSessions.size shouldBe writesBeforeSetup
 
@@ -437,7 +443,10 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.players.all { it.scores.isEmpty() } shouldBe true
     viewModel.uiState.value.lastScoredCells shouldBe emptyList()
     persistence.savedSessions.last().lastPlayers shouldBe
-      listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Bob", colorIndex = 1),
+      )
   }
 
   @Test

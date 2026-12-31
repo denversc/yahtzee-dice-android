@@ -12,6 +12,7 @@ data class PlayerScorecard(
   val name: String,
   val scores: Map<YahtzeeCategory, Int> = emptyMap(),
   val type: PlayerType = PlayerType.Human,
+  val colorIndex: Int = 0,
 ) {
   val isBot: Boolean
     get() = type.isBot
@@ -57,7 +58,7 @@ data class PlayerScorecard(
 
   fun isOpen(category: YahtzeeCategory): Boolean = category !in scores
 
-  fun toSetupPlayer(): SetupPlayer = SetupPlayer(name = name, type = type)
+  fun toSetupPlayer(): SetupPlayer = SetupPlayer(name = name, type = type, colorIndex = colorIndex)
 
   private fun upperBonusFor(subtotal: Int): Int =
     if (subtotal >= YahtzeeRules.UPPER_BONUS_THRESHOLD) YahtzeeRules.UPPER_BONUS_POINTS else 0

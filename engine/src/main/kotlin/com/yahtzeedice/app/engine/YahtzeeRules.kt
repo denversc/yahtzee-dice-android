@@ -127,7 +127,11 @@ object YahtzeeRules {
             trimmed.ifEmpty { SetupPlayers.defaultName(PlayerType.Human, index + 1) }
           }
         }
-      PlayerScorecard(name = name, type = raw.type)
+      PlayerScorecard(
+        name = name,
+        type = raw.type,
+        colorIndex = Math.floorMod(raw.colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
+      )
     }
     return YahtzeeGameState(
       phase = GamePhase.PLAYING,

@@ -45,7 +45,6 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotStatusCard
-import com.yahtzeedice.app.ui.bot.activeBotOrdinal
 import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
@@ -234,14 +233,14 @@ fun GameScreen(
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
   val activeBotPalette =
-    if (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
-      val botOrdinal = activeBotOrdinal(game)
+    if (game.phase == GamePhase.PLAYING && game.currentPlayer != null) {
+      val colorIndex = game.currentPlayer!!.colorIndex
       remember(
         colorScheme.primary,
         colorScheme.onPrimary,
         colorScheme.primaryContainer,
         colorScheme.onPrimaryContainer,
-        botOrdinal,
+        colorIndex,
         isDark,
       ) {
         harmonizedBotAccentPalette(
@@ -249,7 +248,7 @@ fun GameScreen(
           onPrimary = colorScheme.onPrimary,
           primaryContainer = colorScheme.primaryContainer,
           onPrimaryContainer = colorScheme.onPrimaryContainer,
-          botOrdinal = botOrdinal,
+          botOrdinal = colorIndex,
           isDark = isDark,
         )
       }
@@ -424,6 +423,8 @@ private fun GameBottomSlot(
     RollButton(
       label = rollButtonLabel(game),
       enabled = game.canRoll,
+      accentColor = accentColor,
+      onAccentColor = onAccentColor,
       onClick = onRoll,
       modifier = bottomSlotModifier,
     )

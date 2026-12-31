@@ -29,6 +29,7 @@ val PlayerType.botIntelligenceOrNull: BotIntelligence?
 data class SetupPlayer(
   val name: String,
   val type: PlayerType = PlayerType.Human,
+  val colorIndex: Int = 0,
 ) {
   val isBot: Boolean
     get() = type.isBot
