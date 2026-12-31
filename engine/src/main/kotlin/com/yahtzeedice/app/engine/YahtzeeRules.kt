@@ -131,6 +131,7 @@ object YahtzeeRules {
         name = name,
         type = raw.type,
         colorIndex = Math.floorMod(raw.colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
+        profileId = raw.profileId,
       )
     }
     return YahtzeeGameState(

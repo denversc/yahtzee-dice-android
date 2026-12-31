@@ -34,3 +34,5 @@ include(":engine")
 include(":bot")
 
 include(":dice-physics")
+
+include(":stats-data")

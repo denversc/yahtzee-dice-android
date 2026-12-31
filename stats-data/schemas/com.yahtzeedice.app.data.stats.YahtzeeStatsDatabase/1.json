@@ -1,0 +1,546 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "04ab19f69e9f6d4ecdaa9c3847ca1326",
+    "entities": [
+      {
+        "tableName": "player_profiles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `display_name` TEXT NOT NULL, `player_kind` TEXT NOT NULL, `bot_intelligence` TEXT, `color_index` INTEGER, `is_archived` INTEGER NOT NULL, `created_at` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playerKind",
+            "columnName": "player_kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "botIntelligence",
+            "columnName": "bot_intelligence",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "colorIndex",
+            "columnName": "color_index",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isArchived",
+            "columnName": "is_archived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_player_profiles_is_archived_player_kind_display_name",
+            "unique": false,
+            "columnNames": [
+              "is_archived",
+              "player_kind",
+              "display_name"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_player_profiles_is_archived_player_kind_display_name` ON `${TABLE_NAME}` (`is_archived`, `player_kind`, `display_name`)"
+          },
+          {
+            "name": "index_player_profiles_bot_intelligence",
+            "unique": true,
+            "columnNames": [
+              "bot_intelligence"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_player_profiles_bot_intelligence` ON `${TABLE_NAME}` (`bot_intelligence`)"
+          }
+        ]
+      },
+      {
+        "tableName": "matchups",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `roster_key` TEXT NOT NULL, `custom_name` TEXT, `is_pinned` INTEGER NOT NULL, `created_at` TEXT NOT NULL, `last_played_at` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rosterKey",
+            "columnName": "roster_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customName",
+            "columnName": "custom_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isPinned",
+            "columnName": "is_pinned",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPlayedAt",
+            "columnName": "last_played_at",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_matchups_roster_key",
+            "unique": true,
+            "columnNames": [
+              "roster_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_matchups_roster_key` ON `${TABLE_NAME}` (`roster_key`)"
+          },
+          {
+            "name": "index_matchups_is_pinned_last_played_at_id",
+            "unique": false,
+            "columnNames": [
+              "is_pinned",
+              "last_played_at",
+              "id"
+            ],
+            "orders": [
+              "DESC",
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_matchups_is_pinned_last_played_at_id` ON `${TABLE_NAME}` (`is_pinned` DESC, `last_played_at` DESC, `id` DESC)"
+          }
+        ]
+      },
+      {
+        "tableName": "matchup_players",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`matchup_id` INTEGER NOT NULL, `profile_id` INTEGER NOT NULL, `seat_count` INTEGER NOT NULL, PRIMARY KEY(`matchup_id`, `profile_id`), FOREIGN KEY(`matchup_id`) REFERENCES `matchups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`profile_id`) REFERENCES `player_profiles`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "fields": [
+          {
+            "fieldPath": "matchupId",
+            "columnName": "matchup_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "profileId",
+            "columnName": "profile_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seatCount",
+            "columnName": "seat_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "matchup_id",
+            "profile_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_matchup_players_profile_id_matchup_id",
+            "unique": false,
+            "columnNames": [
+              "profile_id",
+              "matchup_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_matchup_players_profile_id_matchup_id` ON `${TABLE_NAME}` (`profile_id`, `matchup_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "matchups",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "matchup_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "player_profiles",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "profile_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "completed_games",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `game_id` TEXT NOT NULL, `matchup_id` INTEGER, `has_guest_player` INTEGER NOT NULL, `player_count` INTEGER NOT NULL, `order_randomized` INTEGER NOT NULL, `winning_score` INTEGER NOT NULL, `winner_count` INTEGER NOT NULL, `completed_at` TEXT NOT NULL, FOREIGN KEY(`matchup_id`) REFERENCES `matchups`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gameId",
+            "columnName": "game_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "matchupId",
+            "columnName": "matchup_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "hasGuestPlayer",
+            "columnName": "has_guest_player",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playerCount",
+            "columnName": "player_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orderRandomized",
+            "columnName": "order_randomized",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winningScore",
+            "columnName": "winning_score",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winnerCount",
+            "columnName": "winner_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedAt",
+            "columnName": "completed_at",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_completed_games_game_id",
+            "unique": true,
+            "columnNames": [
+              "game_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_completed_games_game_id` ON `${TABLE_NAME}` (`game_id`)"
+          },
+          {
+            "name": "index_completed_games_matchup_id_completed_at_id",
+            "unique": false,
+            "columnNames": [
+              "matchup_id",
+              "completed_at",
+              "id"
+            ],
+            "orders": [
+              "ASC",
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_completed_games_matchup_id_completed_at_id` ON `${TABLE_NAME}` (`matchup_id` ASC, `completed_at` DESC, `id` DESC)"
+          },
+          {
+            "name": "index_completed_games_completed_at_id",
+            "unique": false,
+            "columnNames": [
+              "completed_at",
+              "id"
+            ],
+            "orders": [
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_completed_games_completed_at_id` ON `${TABLE_NAME}` (`completed_at` DESC, `id` DESC)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "matchups",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "matchup_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "game_player_results",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`game_row_id` INTEGER NOT NULL, `seat_index` INTEGER NOT NULL, `profile_id` INTEGER, `display_name_snapshot` TEXT NOT NULL, `player_kind` TEXT NOT NULL, `bot_intelligence` TEXT, `bot_profile_token` TEXT, `color_index` INTEGER NOT NULL, `outcome` TEXT NOT NULL, `ones` INTEGER NOT NULL, `twos` INTEGER NOT NULL, `threes` INTEGER NOT NULL, `fours` INTEGER NOT NULL, `fives` INTEGER NOT NULL, `sixes` INTEGER NOT NULL, `upper_subtotal` INTEGER NOT NULL, `upper_bonus` INTEGER NOT NULL, `lower_subtotal` INTEGER NOT NULL, `grand_total` INTEGER NOT NULL, `three_of_a_kind` INTEGER NOT NULL, `four_of_a_kind` INTEGER NOT NULL, `full_house` INTEGER NOT NULL, `small_straight` INTEGER NOT NULL, `large_straight` INTEGER NOT NULL, `yahtzee` INTEGER NOT NULL, `chance` INTEGER NOT NULL, PRIMARY KEY(`game_row_id`, `seat_index`), FOREIGN KEY(`game_row_id`) REFERENCES `completed_games`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`profile_id`) REFERENCES `player_profiles`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "fields": [
+          {
+            "fieldPath": "gameRowId",
+            "columnName": "game_row_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seatIndex",
+            "columnName": "seat_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "profileId",
+            "columnName": "profile_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "displayNameSnapshot",
+            "columnName": "display_name_snapshot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playerKind",
+            "columnName": "player_kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "botIntelligence",
+            "columnName": "bot_intelligence",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "botProfileToken",
+            "columnName": "bot_profile_token",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "colorIndex",
+            "columnName": "color_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "outcome",
+            "columnName": "outcome",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ones",
+            "columnName": "ones",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "twos",
+            "columnName": "twos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "threes",
+            "columnName": "threes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fours",
+            "columnName": "fours",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fives",
+            "columnName": "fives",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sixes",
+            "columnName": "sixes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "upperSubtotal",
+            "columnName": "upper_subtotal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "upperBonus",
+            "columnName": "upper_bonus",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lowerSubtotal",
+            "columnName": "lower_subtotal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "grandTotal",
+            "columnName": "grand_total",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "threeOfAKind",
+            "columnName": "three_of_a_kind",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fourOfAKind",
+            "columnName": "four_of_a_kind",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fullHouse",
+            "columnName": "full_house",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "smallStraight",
+            "columnName": "small_straight",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "largeStraight",
+            "columnName": "large_straight",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "yahtzee",
+            "columnName": "yahtzee",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chance",
+            "columnName": "chance",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "game_row_id",
+            "seat_index"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_game_player_results_profile_id_game_row_id",
+            "unique": false,
+            "columnNames": [
+              "profile_id",
+              "game_row_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_game_player_results_profile_id_game_row_id` ON `${TABLE_NAME}` (`profile_id`, `game_row_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "completed_games",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "game_row_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "player_profiles",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "profile_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '04ab19f69e9f6d4ecdaa9c3847ca1326')"
+    ]
+  }
+}

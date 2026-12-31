@@ -5,6 +5,7 @@ import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
+import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -54,6 +55,8 @@ data class LastScoredCell(
 )
 
 data class GameSession(
+  val gameId: String = UUID.randomUUID().toString(),
+  val orderRandomized: Boolean = false,
   val state: YahtzeeGameState = YahtzeeGameState(),
   val lastScoredCells: List<LastScoredCell> = emptyList(),
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
