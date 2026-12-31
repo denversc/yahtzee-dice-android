@@ -22,12 +22,10 @@ internal data class IntermediateHoldChoice(
 /**
  * Die-holding policy for [IntermediateBotStrategy] on Rolls 1 and 2.
  *
- * Builds on Beginner's core patterns using [BotHoldMasks] (`Sticky`) and adds:
- * - `GappedStraights`: inside 4-die straight draws in `1..5` or `2..6`.
- * - `PreferHighSingles`: drops weak unheld `1`s/`2`s pairs for open-ended 3-straights or open `6`s.
- * - `UpperOverTwoPair`: keeps high open upper pairs (`5`s/`6`s) over Two Pair on Roll 1 while the
- *   Upper Bonus is alive.
- * - `PaceAware` upper holds and `LateGame` `COMEBACK_SWING` / `PROTECT_LEAD` risk overrides.
+ * Plays intuitive tabletop holds using [BotHoldMasks] (`Sticky`)—multiples, `Two Pair` → `Full
+ * House`, consecutive 3- and 4-straights, `PaceAware` upper holds, and `LateGame` `COMEBACK_SWING`
+ * / `PROTECT_LEAD` risk overrides—while reserving sharper hold tricks (`GappedStraights`,
+ * `PreferHighSingles`, `UpperOverTwoPair`, kicker boosts, and low-quad splits) for Advanced.
  */
 internal class IntermediateHoldPolicy(
   private val profile: IntermediateTemperamentProfile,
@@ -65,25 +63,18 @@ internal class IntermediateHoldPolicy(
       return it
     }
 
-    // 3. 3-of-a-kind (beats gapped 4-straight; can't coexist anyway).
+    // 3. 3-of-a-kind.
     chooseThreeOfAKindHold(context, bonusAlive, behindBonusPace, scoreboard)?.let {
       return it
     }
 
-    // 4. Gapped 4-straight (4 distinct faces in a 5-face window 1..5 or 2..6).
-    chooseGappedFourStraightHold(context, bonusAlive, scoreboard)?.let {
-      return it
-    }
-
-    // 5. Two Pair (with UpperOverTwoPair on Roll 1 when Upper Bonus is alive, and ComebackSwing /
-    //    ProtectLead adjustments).
+    // 4. Two Pair (with ComebackSwing / ProtectLead adjustments).
     val pairFaces = context.faceCounts.entries.filter { it.value == 2 }.map { it.key }
-    chooseTwoPairHold(context, pairFaces, bonusAlive, scoreboard)?.let {
+    chooseTwoPairHold(context, pairFaces, scoreboard)?.let {
       return it
     }
 
-    // 6. Single Pair vs 3-in-a-row Straight vs PreferHighSingles (plus ComebackSwing upside
-    //    override).
+    // 5. Single Pair vs 3-in-a-row Straight (plus ComebackSwing upside override).
     choosePairOrThreeStraightHold(
         context = context,
         pairFaces = pairFaces,
@@ -96,7 +87,7 @@ internal class IntermediateHoldPolicy(
         return it
       }
 
-    // 7. Fallback: open high upper face, Chance high dice, 2-die straight start, or reroll all.
+    // 6. Fallback: open high upper face, Chance high dice, or reroll all.
     return chooseFallbackHold(context, bonusAlive, scoreboard)
   }
 
@@ -361,19 +352,6 @@ internal class IntermediateHoldPolicy(
     val face = context.faceCounts.entries.firstOrNull { it.value == 4 }?.key ?: return null
     val open = context.openCategories
 
-    // Low 4-of-a-kind (1s or 2s) when Yahtzee and its upper box are closed but Full House is open:
-    // keep 3 dice to roll a pair for 25 instead of weak 3oK/4oK points.
-    if (
-      face <= 2 &&
-        YahtzeeCategory.YAHTZEE !in open &&
-        YahtzeeCategory.forFace(face) !in open &&
-        YahtzeeCategory.FULL_HOUSE in open
-    ) {
-      return IntermediateHoldChoice(
-        targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, face, count = 3),
-      )
-    }
-
     if (hasUpperKindOrYahtzee(face, open)) {
       val mask = context.dice.map { it == face }
       val upperBonusHold = bonusAlive && face >= 4 && YahtzeeCategory.forFace(face) in open
@@ -426,39 +404,6 @@ internal class IntermediateHoldPolicy(
     val open = context.openCategories
     if (!hasAnyMultipleCategory(face, open)) return null
 
-    // If ONLY Three of a Kind applies to this triple, keep a 6 kicker (or 5 on Roll 2) too.
-    val onlyThreeKindApplies =
-      YahtzeeCategory.THREE_OF_A_KIND in open &&
-        YahtzeeCategory.forFace(face) !in open &&
-        YahtzeeCategory.FOUR_OF_A_KIND !in open &&
-        YahtzeeCategory.FULL_HOUSE !in open &&
-        YahtzeeCategory.YAHTZEE !in open
-    if (onlyThreeKindApplies) {
-      val minKicker = if (context.rollCount == 2) 5 else 6
-      val kickerIndex =
-        context.dice.indices
-          .filter { context.dice[it] != face && context.dice[it] >= minKicker }
-          .sortedWith(
-            compareByDescending<Int> { context.dice[it] }
-              .thenByDescending { if (context.held[it]) 1 else 0 },
-          )
-          .firstOrNull()
-      if (kickerIndex != null) {
-        val mask = context.dice.indices.map { context.dice[it] == face || it == kickerIndex }
-        if (mask.any { !it }) {
-          return IntermediateHoldChoice(
-            targetHeld = mask,
-            reason =
-              if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-                IntermediateHoldReason.PROTECT_LEAD
-              } else {
-                IntermediateHoldReason.STANDARD
-              },
-          )
-        }
-      }
-    }
-
     val mask = context.dice.map { it == face }
     val isUpperBonusTriple =
       bonusAlive &&
@@ -480,75 +425,9 @@ internal class IntermediateHoldPolicy(
     )
   }
 
-  private fun chooseGappedFourStraightHold(
-    context: BotTurnContext,
-    bonusAlive: Boolean,
-    scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
-    val open = context.openCategories
-    val largeOpen = YahtzeeCategory.LARGE_STRAIGHT in open
-    val smallOpen = YahtzeeCategory.SMALL_STRAIGHT in open
-    if (!largeOpen && !smallOpen) return null
-
-    val gappedFaces = findBestStraightWindow(context, minDistinct = 4, maxSpan = 4) ?: return null
-
-    // Respect Sticky on Roll 2 if a high pair is already held.
-    val pairFace = context.faceCounts.entries.firstOrNull { it.value == 2 }?.key
-    if (pairFace != null && pairFace >= 4 && isPairFullyHeld(context, pairFace)) {
-      return null
-    }
-
-    // BONUS_MINDED keeps an open 5s/6s pair while the Upper Bonus is alive rather than chasing a
-    // 1-out gapped straight.
-    if (
-      profile.upperBonusWeight > 1.0f &&
-        bonusAlive &&
-        pairFace != null &&
-        pairFace >= 5 &&
-        YahtzeeCategory.forFace(pairFace) in open
-    ) {
-      return null
-    }
-
-    // If Large Straight is already closed (only Small Straight open):
-    // - An open-ended 3-straight (2-3-4 or 3-4-5) gives 2 rolled dice × 2 outs (55.6%) instead of
-    //   1 rolled die × 2 outs (33.3%), so let the 3-straight tier handle it.
-    // - Don't abandon an open 5s/6s pair while the Upper Bonus is alive (or while protecting a
-    //   lead with a solid 4s+ pair).
-    if (!largeOpen) {
-      val openEndedRun = findFirstRun(context, THREE_STRAIGHT_RUNS)
-      if (openEndedRun in OPEN_ENDED_THREE_STRAIGHT_RUNS) {
-        return null
-      }
-      if (pairFace != null) {
-        if (bonusAlive && pairFace >= 5 && YahtzeeCategory.forFace(pairFace) in open) {
-          return null
-        }
-        if (
-          scoreboard.mode == ScoreboardMode.PROTECT_LEAD &&
-            pairFace >= 4 &&
-            hasUpperKindOrYahtzee(pairFace, open)
-        ) {
-          return null
-        }
-      }
-    }
-
-    return IntermediateHoldChoice(
-      targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, gappedFaces),
-      reason =
-        if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-          IntermediateHoldReason.COMEBACK_SWING
-        } else {
-          IntermediateHoldReason.STANDARD
-        },
-    )
-  }
-
   private fun chooseTwoPairHold(
     context: BotTurnContext,
     pairFaces: List<Int>,
-    bonusAlive: Boolean,
     scoreboard: ScoreboardAssessment,
   ): IntermediateHoldChoice? {
     if (pairFaces.size != 2 || YahtzeeCategory.FULL_HOUSE !in context.openCategories) return null
@@ -576,24 +455,6 @@ internal class IntermediateHoldPolicy(
       return IntermediateHoldChoice(
         targetHeld = context.dice.map { it == highPair },
         reason = IntermediateHoldReason.COMEBACK_SWING,
-      )
-    }
-
-    // UpperOverTwoPair: on Roll 1 when Upper Bonus is alive (and not defending a lead), prefer
-    // holding just the high open upper pair (6s or 5s; also 4s for BONUS_MINDED) over Two Pair
-    // Full House.
-    val minUpperPairFace = if (profile.upperBonusWeight > 1.0f) 4 else 5
-    if (
-      context.rollCount == 1 &&
-        bonusAlive &&
-        scoreboard.mode != ScoreboardMode.PROTECT_LEAD &&
-        highPair >= minUpperPairFace &&
-        YahtzeeCategory.forFace(highPair) in open
-    ) {
-      return IntermediateHoldChoice(
-        targetHeld = context.dice.map { it == highPair },
-        reason = IntermediateHoldReason.CHASE_UPPER_BONUS,
-        upperBonusFace = highPair,
       )
     }
 
@@ -626,7 +487,6 @@ internal class IntermediateHoldPolicy(
       } else {
         null
       }
-    val isOpenEndedThreeStraight = threeStraightRun in OPEN_ENDED_THREE_STRAIGHT_RUNS
 
     if (bestPairFace != null) {
       val pairHeld = isPairFullyHeld(context, bestPairFace)
@@ -658,57 +518,6 @@ internal class IntermediateHoldPolicy(
           return IntermediateHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 6, count = 1),
             reason = IntermediateHoldReason.COMEBACK_SWING,
-          )
-        }
-      }
-
-      // PreferHighSingles: avoid clinging to weak unheld 1s/2s pairs when an open-ended 3-straight
-      // (2-3-4 / 3-4-5) or an open 6 (especially while chasing Upper Bonus) offers stronger upside.
-      if (bestPairFace <= 2 && !pairHeld) {
-        if (isOpenEndedThreeStraight && threeStraightRun != null) {
-          return IntermediateHoldChoice(
-            targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, threeStraightRun),
-            reason =
-              if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-                IntermediateHoldReason.COMEBACK_SWING
-              } else {
-                IntermediateHoldReason.STANDARD
-              },
-          )
-        }
-
-        val canPivotToOpenSix =
-          6 in context.dice &&
-            YahtzeeCategory.SIXES in open &&
-            scoreboard.mode != ScoreboardMode.PROTECT_LEAD &&
-            (context.rollCount == 1 || (bonusAlive && YahtzeeCategory.FULL_HOUSE !in open))
-        if (canPivotToOpenSix) {
-          val reason =
-            if (bonusAlive) {
-              IntermediateHoldReason.CHASE_UPPER_BONUS
-            } else {
-              IntermediateHoldReason.STANDARD
-            }
-          return IntermediateHoldChoice(
-            targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 6, count = 1),
-            reason = reason,
-            upperBonusFace = if (bonusAlive) 6 else null,
-          )
-        }
-
-        // BONUS_MINDED / behind-pace Roll 1 pivot off 1s to open 5 when 6 is not present.
-        if (
-          bestPairFace == 1 &&
-            context.rollCount == 1 &&
-            behindBonusPace &&
-            scoreboard.mode != ScoreboardMode.PROTECT_LEAD &&
-            5 in context.dice &&
-            YahtzeeCategory.FIVES in open
-        ) {
-          return IntermediateHoldChoice(
-            targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 5, count = 1),
-            reason = IntermediateHoldReason.CHASE_UPPER_BONUS,
-            upperBonusFace = 5,
           )
         }
       }
@@ -756,13 +565,12 @@ internal class IntermediateHoldPolicy(
   ): IntermediateHoldChoice? {
     val open = context.openCategories
 
-    // 1. Highest open upper face (4..6, or 3 while bonus is alive, or any open upper when Chance
-    //    is closed).
+    // 1. Highest open upper face (4..6, or any open upper when Chance is closed).
     val highestOpenUpperFace =
       (6 downTo 1).firstOrNull { face ->
         face in context.dice &&
           YahtzeeCategory.forFace(face) in open &&
-          (face >= 4 || (face == 3 && bonusAlive) || YahtzeeCategory.CHANCE !in open)
+          (face >= 4 || YahtzeeCategory.CHANCE !in open)
       }
     if (highestOpenUpperFace != null) {
       val mask = context.dice.map { it == highestOpenUpperFace }
@@ -784,12 +592,9 @@ internal class IntermediateHoldPolicy(
       }
     }
 
-    // 2. Chance fallback: keep 5s & 6s on Roll 1, and >= 4 on Roll 2 (or PROTECT_LEAD) for higher
-    //    EV.
+    // 2. Chance fallback: keep 5s and 6s.
     if (YahtzeeCategory.CHANCE in open) {
-      val minKeep =
-        if (context.rollCount == 2 || scoreboard.mode == ScoreboardMode.PROTECT_LEAD) 4 else 5
-      val highMask = context.dice.map { it >= minKeep }
+      val highMask = context.dice.map { it >= 5 }
       if (highMask.all { it }) return null
       if (highMask.any { it }) {
         return IntermediateHoldChoice(
@@ -804,16 +609,7 @@ internal class IntermediateHoldPolicy(
       }
     }
 
-    // 3. Straight-only fallback: keep a tight 2-die middle straight seed (3-4, 2-3, 4-5).
-    if (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) {
-      findBestStraightWindow(context, minDistinct = 2, maxSpan = 2)?.let { faces ->
-        return IntermediateHoldChoice(
-          targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, faces),
-        )
-      }
-    }
-
-    // 4. Reroll all 5 dice.
+    // 3. Reroll all 5 dice.
     return IntermediateHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD)
   }
 
@@ -856,8 +652,8 @@ internal class IntermediateHoldPolicy(
   ): Int {
     val upperOpen = YahtzeeCategory.forFace(face) in open
     return when {
-      upperOpen && bonusAlive && face >= 4 -> 30 + face * 3
-      upperOpen -> 15 + face * 2
+      upperOpen && bonusAlive && face >= 4 -> 14 + face * 2
+      upperOpen -> 8 + face
       else -> face
     }
   }
@@ -932,7 +728,6 @@ internal class IntermediateHoldPolicy(
 
     private val FOUR_STRAIGHT_RUNS: List<IntRange> = listOf(3..6, 2..5, 1..4)
     private val THREE_STRAIGHT_RUNS: List<IntRange> = listOf(3..5, 2..4, 4..6, 1..3)
-    private val OPEN_ENDED_THREE_STRAIGHT_RUNS: Set<IntRange> = setOf(3..5, 2..4)
 
     private val FIVE_FACE_WINDOWS: List<IntRange> = listOf(2..6, 1..5)
     private val FOUR_FACE_WINDOWS: List<IntRange> = listOf(2..5, 3..6, 1..4)

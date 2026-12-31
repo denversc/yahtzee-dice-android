@@ -10,30 +10,29 @@ Yahtzee rules in this app use standard 13-category scoring with the `+35` Upper 
 (without `+100` Yahtzee Bonus or Joker rules, where the theoretical 13-box optimum is `~246–248`).
 **Intermediate** is Tier 3 of the 5-tier bot intelligence ladder:
 
-| Tier | Name             | Setup Subtitle                               | Avg Score (Measured / Target)             | Play-Style Identity                                                                                                                            | Implementation Approach                                                               |
-| ---- | ---------------- | -------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_                | Pure random holds and category picks                                                                                                           | Implemented (`MonkeyBotStrategy`)                                                     |
-| 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_              | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))           |
-| 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~225–229` (`Solid`; `BALANCED`: `226.4`) | Smart regular player: tracks the `+35` Upper Bonus, protects `Chance`, spots gapped straights, makes smart Roll 3 dumps, and plays the score   | Implemented (`IntermediateBotStrategy`, pure logic)                                   |
-| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~235–240` (`Strong`, target)             | Seasoned tabletop veteran: sharper odds weighing across every turn, bolder plays (e.g., breaking made Full Houses), deeper tradeoffs           | Future (pure logic; routes to `MonkeyBotStrategy` via `KeepMonkey` until implemented) |
-| 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~245–248` _(13-box optimum, target)_     | Full 13-round mastery                                                                                                                          | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)   |
+| Tier | Name             | Setup Subtitle                               | Avg Score (Measured / Target)         | Play-Style Identity                                                                                                                                     | Implementation Approach                                                               |
+| ---- | ---------------- | -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_            | Pure random holds and category picks                                                                                                                    | Implemented (`MonkeyBotStrategy`)                                                     |
+| 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_          | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard          | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))           |
+| 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_    | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score | Implemented (`IntermediateBotStrategy`, pure logic)                                   |
+| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~235–240` (`Strong`, target)         | Seasoned tabletop veteran: sharper odds weighing across every turn, bolder plays (e.g., breaking made Full Houses), deeper tradeoffs                    | Future (pure logic; routes to `MonkeyBotStrategy` via `KeepMonkey` until implemented) |
+| 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~245–248` _(13-box optimum, target)_ | Full 13-round mastery                                                                                                                                   | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)   |
 
 ### Design Philosophy
 
-- **Calibrated strength (`Solid`, `~225–229` avg)**: Clearly stronger than Beginner (`165.1` avg) by
-  `+60.2` to `+64.3` points, yet rewarding and beatable by experienced human players—leaving clean
-  headroom below the standard 13-box optimum (`~246–248`) for **Advanced** (`~235–240`) and
-  **Expert** (`~245–248`). See
+- **Calibrated strength (`Around200`, `~201–204` avg)**: Clearly stronger than Beginner (`165.1`
+  avg) by `+36.2` to `+38.9` points, matching a realistic regular adult player while leaving a wide,
+  tangible `+32–37` point step up to **Advanced** (`~235–240`) and **Expert** (`~246–248`). See
   [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) for exact
   `BotBenchmarkTest` measurements across all four hidden temperaments and multiplayer tables.
 - **Full-game awareness**: Unlike Beginner's casual single-turn play, Intermediate tracks pace
-  toward the `+35` Upper Bonus, preserves `Chance` as an early/mid-game bailout, avoids
-  self-inflicted Roll 3 damage, and adapts its risk appetite to multiplayer standings late in the
-  game.
+  toward the `+35` Upper Bonus, protects `Chance` through Round 7, avoids catastrophic scratches,
+  never throws away live `Yahtzee` / `Large Straight` shots, and adapts its risk appetite to
+  multiplayer standings late in the game.
 - **Reproducibility**: Given the same `(state, temperament, random)` seed,
-  `IntermediateBotStrategy.decide` is reproducible, using `random` only for light equal-call tie
-  variety so multi-bot games feel distinct while keeping every temperament tightly clustered within
-  `±3.0` points of `BALANCED`.
+  `IntermediateBotStrategy.decide` is reproducible, using `random` only for light close-call tie
+  variety (`NEAR_TIE_BAND = 2.0f`) so multi-bot games feel distinct while keeping every temperament
+  tightly clustered within `±2.0` points of `BALANCED`.
 
 ## Decision Flow
 
@@ -44,19 +43,22 @@ On each decision step (`rollCount` in `1..3`):
    10–13 for `BALANCED`/`BONUS_MINDED`, Rounds 9–13 for `AGGRESSIVE`/`CONSERVATIVE`)—evaluates the
    multiplayer scoreboard posture (`IntermediateScoreboardAnalyzer.analyze`, `LateGame` `BothWays`
    `Realistic`).
-2. **Roll 3**: Always commits a score via `IntermediateScoringPolicy.chooseCategory` using Upper
-   Bonus priorities, `Chance` `SafetyNet` discipline, `SmartDumps` opportunity-cost checks, and
-   `LateGame` mode adjustments.
+2. **Roll 3**: Always commits a score via `IntermediateScoringPolicy.chooseCategory` using
+   `GreedyRoll3` raw-point scoring (`ChaseLowerOverUpper`), `RelaxChanceFloor` `SafetyNet`
+   protection through Round 7, `SimplerScratchOrder` smart zero ordering, and `LateGame` mode
+   adjustments.
 3. **Rolls 1 & 2 — Early Stopping**: Checks `IntermediateScoringPolicy.earlyStop` and commits
-   immediately on completed hands or defensive floors that should not be risked (accounting for the
-   Round 13 `PROTECT_LEAD` first-mover guard, defensive `ProtectLead` banking, `ComebackSwing`
-   upside chasing, and `TemperamentBased` final-turn tie logic).
+   immediately on completed jackpots, `Roll2GoodEnoughStops` (`4oK >= 20` with `Yahtzee` closed,
+   `3oK >= 20` with `Full House` closed, or `3×` of an open `4`s/`5`s/`6`s box on Roll 2—never
+   giving up a live `Yahtzee` 4-of-a-kind chase or a free `Large Straight` upgrade), or defensive
+   `ProtectLead` / final-turn tie locks.
 4. **Rolls 1 & 2 — Die Holding**: Evaluates `IntermediateHoldPolicy.chooseHold` (dedicated
-   single-category logic on Round 13, or standard core patterns—multiples, `Two Pair` →
-   `Full House`, and consecutive `3`- and `4`-die straights—upgraded with `GappedStraights`,
-   `PreferHighSingles`, `UpperOverTwoPair`, `PaceAware` upper nudges, and `LateGame` risk
-   overrides), building hold masks via `BotHoldMasks` (`Sticky`). If every die would be held
-   (`null`), falls back to committing a score immediately.
+   single-category logic on Round 13, or standard intuitive tabletop patterns—multiples, `Two Pair`
+   → `Full House`, consecutive `3`- and `4`-die straights, `PaceAware` upper holds, and `LateGame`
+   risk overrides), building hold masks via `BotHoldMasks` (`Sticky`). Sharper hold tricks
+   (`GappedStraights`, `PreferHighSingles`, `UpperOverTwoPair`, kicker boosts, and low-quad splits)
+   are deferred to **Advanced**. If every die would be held (`null`), falls back to committing a
+   score immediately.
 5. **Enriched Annotation**: Layers Intermediate's 5 semantic cues and `BotDecisionPacing`
    (`EnrichedSuspense`) over `BotDecisionAnnotator` with `HandPriority` precedence for
    `BotTurnRunner` and `BotStatusCard`.
@@ -74,61 +76,45 @@ each open upper face), and **realistic reachability (`ParPlusTopTwoUpside`)**:
 - **Clinch detection (`wouldClinch`)**: Requires
   `!isClinched && category in openUpperCategories && currentUpperSubtotal + points >= 63`, guarding
   against closed-category false positives.
-- **While realistically reachable and not yet clinched (`bonusAlive`)**:
-  - Prefers banking `3+` of `4`s, `5`s, or `6`s in their Upper Section box (`Fours`, `Fives`,
-    `Sixes`) over `Three of a Kind` or `Chance`, rewards par surpluses, penalizes below-par fills,
-    and applies a steep penalty to any score that would kill realistic bonus reachability.
-  - When behind pace (`parDelta < 0` or `BONUS_MINDED`), nudges Roll 1–2 holds toward high open
-    upper faces (`4`s–`6`s, and `3`s on triples/fallback) and avoids damaging low scores or zeroes
-    in `Fours`, `Fives`, or `Sixes`.
-  - Emits `BotIntent.ChaseUpperBonus(face)` when holding dice specifically to push toward `+35`, and
-    `BotIntent.ClinchUpperBonus` when committing the open upper box that crosses `63+`.
+- **While realistically reachable and not yet clinched (`bonusAlive`, `ChaseLowerOverUpper`)**:
+  - Still chases open `4`s/`5`s/`6`s on Roll 1–2 holds (`ChaseUpperBonus`) and commits immediately
+    with `+35` weight whenever an open Upper box clinches `63+` (`ClinchUpperBonus`).
+  - On Roll 3, plays primarily for immediate raw points (so `Three of a Kind = 22` naturally beats
+    `Fives = 15`), while `BONUS_MINDED` retains a mild `+2.0` preference for `3×+` par hits in
+    `4`s/`5`s/`6`s and all temperaments apply a light penalty (`-2.0 × weight`) when a score kills
+    realistic reachability.
 - **Once clinched (`>= 63`) or no longer realistically reachable**:
   - Drops special Upper Bonus weighting and optimizes straightforwardly for total score (or target
     rank in `LateGame`).
-  - Restores `Ones` and `Twos` as cheap dump/scratch targets without upper-pace penalty.
 
-## `Chance` Discipline (`SafetyNet`)
+## `Chance` Discipline (`SafetyNet`, `RelaxChanceFloor`)
 
-Unlike Beginner—which spends `Chance` casually with no conservation (including impatient Rolls 1–2
-stops and plausible-band picks)—Intermediate treats `Chance` as an early/mid-game safety net
-(`turnsRemaining > 3`, i.e., Rounds 1–10):
+Unlike Beginner—which spends `Chance` casually with no conservation—Intermediate protects `Chance`
+through Round 7 (`turnsRemaining > 6`, i.e., Rounds 1–7):
 
-- **Early & mid-game protection**: Penalizes spending `Chance` below the temperament's voluntary
-  threshold (`22` for `BALANCED`/`BONUS_MINDED`, `23` for `AGGRESSIVE`, `20` for `CONSERVATIVE`)
-  whenever any other open box scores positive points or a cheap low-upper dump is available.
-- **Bailout rule**: Spends `Chance` early only for a genuinely strong sum (`>= voluntaryThreshold`)
-  with no better open box, or to rescue a decent junk roll (`>= 15`) when every other open box would
-  score `0`.
-- **Closing turns**: Drops the safety-net penalty during the final 3 turns (`turnsRemaining <= 3`,
-  Rounds 11–13) and uses `Chance` proactively in `PROTECT_LEAD` once a defensive floor is reached
-  (`>= 21` for `CONSERVATIVE`, `>= 23` otherwise).
+- **Early-game protection**: Penalizes spending `Chance` below the temperament's voluntary threshold
+  (`19` for `BALANCED`/`BONUS_MINDED`, `20` for `AGGRESSIVE`, `18` for `CONSERVATIVE`) whenever any
+  other open box scores positive points or a cheap `Ones`/`Twos` dump is available.
+- **Bailout rule**: Spends `Chance` early for a solid sum (`>= voluntaryThreshold`) with no better
+  open box, or to rescue a decent junk roll (`>= 15`) when every other open box would score `0`.
+- **Mid & closing turns**: Drops the safety-net penalty from Round 8 onward (`turnsRemaining <= 6`)
+  and uses `Chance` proactively in `PROTECT_LEAD` once a defensive floor is reached (`>= 21` for
+  `CONSERVATIVE`, `>= 23` otherwise).
 
-## Smarter Holding Patterns (Rolls 1 & 2)
+## Holding Patterns (`DropSharpHolds`, `DropMicroHolds`) & `Roll2GoodEnoughStops`
 
 Intermediate extends Beginner's simple multiple and `4`-in-a-row holds with `Two Pair` →
-`Full House`, consecutive `3`-die straights, dedicated single-category hold logic on Round 13
-(`isFinalTurn`), and three focused tabletop upgrades:
+`Full House`, consecutive `3`-die straights, and dedicated single-category hold logic on Round 13
+(`isFinalTurn`), while intentionally deferring sharper hold optimizations to **Advanced**:
 
-- **`GappedStraights`**: Recognizes inside 4-distinct-face straight draws inside a 5-face window
-  (`1..5` or `2..6`, such as `1-2-4-5`, `2-3-5-6`, `1-3-4-5`, `2-4-5-6`) whenever `Large Straight`
-  or `Small Straight` is open.
-  - **Open-ended 3-straight yield when only `Small Straight` is open**: When `Large Straight` is
-    already closed and the dice also contain an open-ended 3-straight (`2-3-4` or `3-4-5`, e.g.,
-    `1-1-3-4-5` or `2-2-3-4-6`), `GappedStraights` yields to the 3-straight tier—rolling 2 dice for
-    2 outs (`55.6%`) instead of 1 die for 2 outs (`33.3%`). When `Large Straight` is open (or no
-    open-ended 3-straight exists, e.g., `1-2-4-5-2`), Intermediate holds the 4-die gapped straight.
-  - Also respects already-held high pairs (`>= 4`) on Roll 2 (`Sticky`), lets `BONUS_MINDED` keep an
-    open `5`s/`6`s pair while the Upper Bonus is alive, and (when only `Small Straight` is open)
-    preserves an open `5`s/`6`s pair for the bonus or a `4`s+ pair in `PROTECT_LEAD`.
-- **`PreferHighSingles`**: Drops weak unheld pairs of `1`s or `2`s (never disturbing an already-held
-  pair on Roll 2) when an open-ended 3-die straight draw (`2-3-4` or `3-4-5`) or an open `6` (on
-  Roll 1, or on Roll 2 with bonus alive and `Full House` closed, outside `PROTECT_LEAD`) offers
-  stronger upside; when behind bonus pace on Roll 1 without a `6`, also pivots off a pair of `1`s to
-  an open `5`.
-- **`UpperOverTwoPair`**: On Roll 1 Two Pair (e.g., `6-6-2-2-4`), prefers keeping only the high open
-  upper pair (`5-5` or `6-6`; also `4-4` for `BONUS_MINDED`) over chasing `Full House` when that
-  upper box is needed for the `+35` Upper Bonus and the bot is not in `PROTECT_LEAD`.
+- **Deferred to Advanced**: Inside `GappedStraights` (`1-2-4-5`, `2-3-5-6`), `PreferHighSingles`
+  (dropping low pairs for lone `6`s or open-ended 3-straights), `UpperOverTwoPair` (splitting Roll 1
+  Two Pair for Upper pace), low `4-of-a-kind` splits for `Full House`, `Three of a Kind` kicker
+  holds, `2-die` straight seeds, and normal-play `BreakFullHouse`.
+- **`Roll2GoodEnoughStops`**: On Roll 2 (outside `COMEBACK_SWING`), Intermediate never sacrifices a
+  live `Yahtzee` chase on a `4-of-a-kind` or a free `Large Straight` upgrade on a `Small Straight`,
+  but settles early for a solid `Four of a Kind >= 20` (when `Yahtzee` is closed),
+  `Three of a Kind >= 20` (when `Full House` is closed), or `3×+` par in an open `4`s/`5`s/`6`s box.
 
 ### Sticky Holds (`Sticky`, `LeftToRight`, `UnholdFirst`)
 
@@ -154,24 +140,24 @@ play (`NEUTRAL`) and defensive play (`PROTECT_LEAD`), preserving a crisp strateg
   `Full House (25)` cannot tie the target, whereas holding the triple now gives 2 extra immediate
   shots at `Yahtzee (50)` while still preserving next turn's full attempt if it misses.
 
-## Ugly Roll 3 Handling (`SmartDumps`)
+## Roll 3 Selection (`GreedyRoll3`, `SimplerScratchOrder`)
 
-On a busted Roll 3 where every positive option is weak, Intermediate evaluates the **opportunity
-cost** of burning a prime open box rather than blindly taking the highest non-zero score:
+On Roll 3, Intermediate favors straightforward immediate raw points (with a `2.0`-point neutral
+close-call near-tie band) while still protecting `Chance` early and avoiding catastrophic zero
+scratches:
 
-- **Protects prime boxes**: Uses category reservation costs (scaled down in the final 2–3 turns and
-  in `PROTECT_LEAD`) plus Upper Bonus reachability checks so it refuses to ruin open `Fours`,
-  `Fives`, or `Sixes`—or waste `Chance` on a poor sum—just to collect a tiny score (such as a single
-  `6` in `Sixes`).
-- **Cheap dumps first**: Prefers parking ugly rolls in cheap low-upper boxes (`Ones` or `Twos`) when
-  open.
-- **Strategic `0` scratches**: When no cheap dump is open and every positive option damages a prime
-  box or kills an achievable Upper Bonus, Intermediate deliberately scratches a low-odds longshot
-  (`Yahtzee` or `Large Straight`) for `0` instead. In `COMEBACK_SWING`, it avoids scratching a box
-  still required to keep the target rank mathematically reachable when another sacrifice preserves
-  that path.
-- **Post-bonus cleanup**: Once the Upper Bonus is clinched (`>= 63`) or unreachable, `Ones` and
-  `Twos` become low-cost dump/scratch targets again.
+- **Takes positive points naturally (`SimplerScratchOrder`)**: Takes positive scores (such as `6` in
+  `Sixes`) rather than proactively taking `0` in `Yahtzee` to preserve a prime upper box (a sharper
+  sacrifice saved for **Advanced**).
+- **Protects `Chance` via cheap dumps & strategic scratches**: When `Chance` is still protected
+  through Round 7 with a weak total, Intermediate dumps cheaply into `Ones`/`Twos` when available,
+  or deliberately scratches `Yahtzee = 0` (`SmartDump`) when every non-`Chance` box scores `0` and
+  `Chance < 15`.
+- **Smart forced zero ordering**: When forced to take `0`, scratches low-value/longshot boxes
+  (`Ones`, `Twos`, `Yahtzee`, `Threes`, `Four of a Kind`, `Large Straight`) before high-value boxes
+  (`Full House`, `Sixes`, `Small Straight`, `Chance`). In `COMEBACK_SWING`, it avoids scratching a
+  box still required to keep the target rank mathematically reachable when another sacrifice
+  preserves that path.
 
 ### `SmartDump` vs. `ScratchZero` Telegraph Boundary
 
@@ -271,14 +257,14 @@ via `IntermediateTemperamentProfile` (where positive `comebackMarginBias` and
 
 | Temperament    | Late-Game Window | Margin Bias (Comeback / Protect) | `Chance` Voluntary Min | Upper Weight | Final-Turn Tie Attitude                                                      |
 | -------------- | ---------------- | -------------------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------- |
-| `BALANCED`     | Final 4 turns    | `0` / `0`                        | `22`                   | `1.0×`       | Locks in ties unless a safe/high-odds upgrade is immediately available       |
-| `AGGRESSIVE`   | Final 5 turns    | `+3` / `-4`                      | `23`                   | `1.0×`       | Swings for outright `+1` wins on final-turn ties whenever an upgrade is open |
-| `CONSERVATIVE` | Final 5 turns    | `-2` / `+5`                      | `20`                   | `1.0×`       | Locks in guaranteed final-turn ties                                          |
-| `BONUS_MINDED` | Final 4 turns    | `0` / `0`                        | `22`                   | `1.25×`      | Locks in ties unless a safe/high-odds upgrade is immediately available       |
+| `BALANCED`     | Final 4 turns    | `0` / `0`                        | `19`                   | `1.0×`       | Locks in ties unless a safe/high-odds upgrade is immediately available       |
+| `AGGRESSIVE`   | Final 5 turns    | `+3` / `-4`                      | `20`                   | `1.0×`       | Swings for outright `+1` wins on final-turn ties whenever an upgrade is open |
+| `CONSERVATIVE` | Final 5 turns    | `-2` / `+5`                      | `18`                   | `1.0×`       | Locks in guaranteed final-turn ties                                          |
+| `BONUS_MINDED` | Final 4 turns    | `0` / `0`                        | `19`                   | `1.25×`      | Locks in ties unless a safe/high-odds upgrade is immediately available       |
 
-- **Light equal-call tie variety**: Uses `random` to add subtle variety on close equal-call choices
-  while keeping all four temperaments squarely inside the `~225–229` `Solid` band (within `±3.0` pts
-  of `BALANCED`).
+- **Light close-call tie variety**: Uses `random` to add subtle variety on close positive calls
+  (`NEAR_TIE_BAND = 2.0f`) while keeping all four temperaments squarely inside the `~201–204`
+  `Around200` band (within `±2.0` pts of `BALANCED`).
 - **Hidden & persisted via `BotProfile.Intermediate`**:
   - `BotProfile` now holds `BotProfile.Intermediate` exclusively (since `BotProfile.Beginner` was
     retired under `SimplifyToBalanced`; legacy Beginner tokens in `"bot_personalities"` decode
@@ -359,28 +345,28 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematic
 
 ### Solo Benchmarks (`2,000` Games per Strategy, `Random(2026)`)
 
-| Strategy                      | Avg Grand Total | vs. Beginner | Upper Bonus (`+35`) Rate | Notes                                       |
-| ----------------------------- | --------------- | ------------ | ------------------------ | ------------------------------------------- |
-| `Monkey`                      | `97.2`          | `-67.9`      | `0.0%`                   | `17.4` avg `Chance`                         |
-| `Beginner`                    | `165.1`         | `—`          | `0.3%`                   | `17.8` avg `Chance`, `2.02` avg zeroes      |
-| `Intermediate (BALANCED)`     | `226.4`         | `+61.3`      | `41.3%`                  | `21.4` avg `Chance` (reference temperament) |
-| `Intermediate (AGGRESSIVE)`   | `225.3`         | `+60.2`      | `39.4%`                  | `-1.1` vs. `BALANCED`                       |
-| `Intermediate (CONSERVATIVE)` | `229.4`         | `+64.3`      | `43.4%`                  | `+3.0` vs. `BALANCED`                       |
-| `Intermediate (BONUS_MINDED)` | `228.0`         | `+62.9`      | `43.3%`                  | `+1.6` vs. `BALANCED`                       |
+| Strategy                      | Avg Grand Total | vs. Beginner | Upper Bonus (`+35`) Rate | Notes                                  |
+| ----------------------------- | --------------- | ------------ | ------------------------ | -------------------------------------- |
+| `Monkey`                      | `97.2`          | `-67.9`      | `0.0%`                   | `17.4` avg `Chance`                    |
+| `Beginner`                    | `165.1`         | `—`          | `0.3%`                   | `17.8` avg `Chance`, `2.02` avg zeroes |
+| `Intermediate (BALANCED)`     | `202.1`         | `+37.0`      | `4.5%`                   | `21.7` avg `Chance`, `1.47` avg zeroes |
+| `Intermediate (AGGRESSIVE)`   | `201.3`         | `+36.2`      | `4.0%`                   | `-0.7` vs. `BALANCED`                  |
+| `Intermediate (CONSERVATIVE)` | `203.0`         | `+37.9`      | `4.7%`                   | `+0.9` vs. `BALANCED`                  |
+| `Intermediate (BONUS_MINDED)` | `204.0`         | `+38.9`      | `7.6%`                   | `+1.9` vs. `BALANCED`                  |
 
-- Every Intermediate temperament outscores Beginner (`165.1`) by `+60.2` to `+64.3` points, stays
-  tightly grouped within `±3.0` points of `BALANCED`, earns the `+35` Upper Bonus over `130×` more
-  often (`39.4%–43.4%` vs. `0.3%`), and preserves `Chance` (`+3.6` avg on `BALANCED`, verified
-  `> +2.5` across all temperaments).
-- Sitting at `~225–229` leaves clean, distinct headroom below the `~246–248` 13-box ceiling for
-  **Advanced** (`~235–240`) and **Expert** (`~245–248`).
+- Every Intermediate temperament outscores Beginner (`165.1`) by `+36.2` to `+38.9` points, stays
+  tightly grouped within `±2.0` points of `BALANCED`, earns the `+35` Upper Bonus `13×–25×` more
+  often (`4.0%–7.6%` vs. `0.3%`), and preserves `Chance` (`+3.9` avg on `BALANCED`, verified
+  `> +2.0` across all temperaments).
+- Sitting cleanly at `~201–204` gives well-spaced progression across the entire 5-tier ladder:
+  `97 → 165 (+68) → 202 (+37) → ~235–240 (+33–38) → ~246–248`.
 
 ### Multiplayer Head-to-Head Matchups
 
 | Format                                                      | Sample Size    | Seed           | Result                                                             |
 | ----------------------------------------------------------- | -------------- | -------------- | ------------------------------------------------------------------ |
-| 2-Player (`1 Intermediate` vs. `1 Beginner`, alt. 1st turn) | `1,500` games  | `Random(4040)` | **85.6%** Intermediate win rate (`1,284/1,500`)                    |
-| 4-Player 2v2 (`2 Intermediate` vs. `2 Beginner`)            | `1,000` tables | `Random(8080)` | **91.8%** Intermediate 1st-place (or tied 1st-place) (`918/1,000`) |
+| 2-Player (`1 Intermediate` vs. `1 Beginner`, alt. 1st turn) | `1,500` games  | `Random(4040)` | **75.9%** Intermediate win rate (`1,139/1,500`)                    |
+| 4-Player 2v2 (`2 Intermediate` vs. `2 Beginner`)            | `1,000` tables | `Random(8080)` | **82.9%** Intermediate 1st-place (or tied 1st-place) (`829/1,000`) |
 | 2-Player (`1 Beginner` vs. `1 Monkey`, alt. 1st turn)       | `1,500` games  | `Random(3030)` | **94.1%** Beginner win rate (`1,411/1,500`)                        |
 
 ## Tier Routing (`KeepMonkey`)

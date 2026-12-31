@@ -49,7 +49,7 @@ class BotBenchmarkTest {
     val beginnerAvg = simulateAverageGrandTotal(BeginnerBotStrategy, gameCount, Random(2026))
 
     // Weakened Beginner sits cleanly in the midpoint band (~155–170) between Monkey (~97) and
-    // Intermediate (~226).
+    // Intermediate (~203).
     monkeyAvg shouldBeLessThan 110.0
     beginnerAvg shouldBeGreaterThan (monkeyAvg + 50.0)
     beginnerAvg shouldBeGreaterThan 155.0
@@ -67,15 +67,16 @@ class BotBenchmarkTest {
     val balancedIntermediateAvg =
       statsByTemperament.getValue(IntermediateTemperament.BALANCED).avgGrandTotal
 
-    // Every Intermediate temperament decisively outperforms weakened Beginner (+45+ pts above
-    // Beginner, staying below ~235 for Advanced/Expert headroom), hits the +35 Upper Bonus far
-    // more often, protects Chance better, and stays within +-8 pts of BALANCED.
+    // Every recalibrated Intermediate temperament sits cleanly around ~200–205 (+35+ pts above
+    // Beginner, leaving wide headroom for Advanced ~235–240 and Expert ~246–248), hits the +35
+    // Upper Bonus far more often than Beginner, protects Chance better, and stays tightly grouped.
     for ((_, stats) in statsByTemperament) {
-      stats.avgGrandTotal shouldBeGreaterThan (beginnerStats.avgGrandTotal + 45.0)
-      stats.avgGrandTotal shouldBeLessThan 235.0
-      stats.upperBonusRate shouldBeGreaterThan (beginnerStats.upperBonusRate + 0.30)
-      stats.avgChance shouldBeGreaterThan (beginnerStats.avgChance + 2.5)
-      (abs(stats.avgGrandTotal - balancedIntermediateAvg) <= 8.0).shouldBeTrue()
+      stats.avgGrandTotal shouldBeGreaterThan (beginnerStats.avgGrandTotal + 30.0)
+      stats.avgGrandTotal shouldBeGreaterThan 195.0
+      stats.avgGrandTotal shouldBeLessThan 212.0
+      stats.upperBonusRate shouldBeGreaterThan (beginnerStats.upperBonusRate + 0.03)
+      stats.avgChance shouldBeGreaterThan (beginnerStats.avgChance + 2.0)
+      (abs(stats.avgGrandTotal - balancedIntermediateAvg) <= 6.0).shouldBeTrue()
     }
   }
 
@@ -125,7 +126,7 @@ class BotBenchmarkTest {
     }
     val firstPlaceRate4p = intermediateFirsts4p.toDouble() / fourPlayerGames
 
-    winRate2p shouldBeGreaterThan 0.75
-    firstPlaceRate4p shouldBeGreaterThan 0.80
+    winRate2p shouldBeGreaterThan 0.72
+    firstPlaceRate4p shouldBeGreaterThan 0.75
   }
 }

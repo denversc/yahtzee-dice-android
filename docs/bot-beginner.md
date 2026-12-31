@@ -24,8 +24,8 @@ headroom above for future **Advanced** and **Expert** tiers.
 - **Measured strength (`Midpoint`, `~165.1` avg)**: In 2,000-game solo Monte Carlo benchmarks
   (`BotBenchmarkTest`, `Random(2026)`), **Beginner** averages **`165.1`** (`0.3%` Upper Bonus rate,
   `17.8` avg `Chance`, `2.02` avg zeroes)—decisively ahead of **Monkey** (`97.2`; `94.1%` 2-player
-  Beginner win rate) while sitting cleanly below **Intermediate** (`225.3–229.4`; `85.6%` 2-player
-  and `91.8%` 4-player 2v2 Intermediate win rates; see
+  Beginner win rate) while sitting cleanly below **Intermediate** (`201.3–204.0`; `75.9%` 2-player
+  and `82.9%` 4-player 2v2 Intermediate win rates; see
   [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) and
   [bot-intermediate.md](bot-intermediate.md#calibrated-monte-carlo-benchmarks)).
 - **Reproducibility & built-in variety**: Given the same `(state, random)` seed,
@@ -254,14 +254,14 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules):
 | ------------------------------ | --------------- | ------------------------ | --------------------- | ----------------------------------------------------------- |
 | `Monkey`                       | `97.2`          | `0.0%`                   | `17.4`                | Baseline random play (`2,000` games, `Random(2026)`)        |
 | `Beginner`                     | `165.1`         | `0.3%`                   | `17.8`                | `2.02` avg zeroes; `+67.9` pts above Monkey (`2,000` games) |
-| `Intermediate` _(all 4 temp.)_ | `225.3–229.4`   | `39.4%–43.4%`            | `21.4` _(`BALANCED`)_ | `+60.2` to `+64.3` pts above Beginner (`2,000` games each)  |
+| `Intermediate` _(all 4 temp.)_ | `201.3–204.0`   | `4.0%–7.6%`              | `21.7` _(`BALANCED`)_ | `+36.2` to `+38.9` pts above Beginner (`2,000` games each)  |
 
 - **Head-to-head vs. Monkey**: In 1,500 alternating-start 2-player games (`Random(3030)`), Beginner
   beats Monkey **`94.1%`** of the time (`1,411/1,500`).
 - **Head-to-head vs. Intermediate**: In 1,500 alternating-start 2-player games (`Random(4040)`),
-  Intermediate beats Beginner **`85.6%`** of the time (`1,284/1,500`); in 1,000 4-player 2v2 tables
-  (`Random(8080)`), an Intermediate bot finishes 1st (or tied 1st) **`91.8%`** of the time
-  (`918/1,000`).
+  Intermediate beats Beginner **`75.9%`** of the time (`1,139/1,500`); in 1,000 4-player 2v2 tables
+  (`Random(8080)`), an Intermediate bot finishes 1st (or tied 1st) **`82.9%`** of the time
+  (`829/1,000`).
 
 See [bot-intermediate.md](bot-intermediate.md#calibrated-monte-carlo-benchmarks) for the full
 per-temperament benchmark breakdown.

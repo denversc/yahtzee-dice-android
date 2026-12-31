@@ -11,7 +11,6 @@ import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.PlayerType
-import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
@@ -295,8 +294,8 @@ class YahtzeeViewModelIntermediateBotTest {
   fun smartDumpTelegraphsAndWaitsModerateOrHighSuspenseBeforeCommitting() = runTest {
     val timing = BotTurnTiming()
 
-    // Case 1: Cheap Ones = 2 dump instead of ruining Sixes = 6 or Chance = 14 while chasing Upper
-    // Bonus -> SmartDump(ONES) with MODERATE (+250 ms) suspense.
+    // Case 1: Cheap Ones = 2 dump to protect Chance = 13 in early game -> SmartDump(ONES) with
+    // MODERATE (+250 ms) suspense.
     val cheapDumpState =
       YahtzeeGameState(
         phase = GamePhase.PLAYING,
@@ -306,6 +305,9 @@ class YahtzeeViewModelIntermediateBotTest {
               name = "Bot 1",
               scores =
                 mapOf(
+                  YahtzeeCategory.TWOS to 6,
+                  YahtzeeCategory.FOURS to 12,
+                  YahtzeeCategory.FIVES to 15,
                   YahtzeeCategory.SMALL_STRAIGHT to 30,
                   YahtzeeCategory.LARGE_STRAIGHT to 40,
                 ),
@@ -315,7 +317,7 @@ class YahtzeeViewModelIntermediateBotTest {
             PlayerScorecard(name = "Alice", type = PlayerType.Human, colorIndex = 1),
           ),
         currentPlayerIndex = 0,
-        dice = listOf(1, 1, 2, 4, 6),
+        dice = listOf(1, 1, 2, 4, 5),
         rollCount = 3,
         rollSequence = 3,
       )
@@ -360,8 +362,8 @@ class YahtzeeViewModelIntermediateBotTest {
       false
     cheapDumpVm.uiState.value.botStatusText shouldBe null
 
-    // Case 2: Strategic zero scratch on Yahtzee instead of ruining Sixes = 6 or Fours = 4 while
-    // low upper boxes are already filled -> SmartDump(YAHTZEE) with HIGH (+400 ms) suspense.
+    // Case 2: Strategic zero scratch on Yahtzee instead of burning protected Chance = 12 in Round
+    // 7 -> SmartDump(YAHTZEE) with HIGH (+400 ms) suspense.
     val strategicScratchState =
       YahtzeeGameState(
         phase = GamePhase.PLAYING,
@@ -374,8 +376,9 @@ class YahtzeeViewModelIntermediateBotTest {
                   YahtzeeCategory.ONES to 3,
                   YahtzeeCategory.TWOS to 6,
                   YahtzeeCategory.THREES to 9,
-                  YahtzeeCategory.SMALL_STRAIGHT to 30,
-                  YahtzeeCategory.LARGE_STRAIGHT to 40,
+                  YahtzeeCategory.FOURS to 12,
+                  YahtzeeCategory.FIVES to 15,
+                  YahtzeeCategory.FOUR_OF_A_KIND to 20,
                 ),
               type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
               colorIndex = 0,
@@ -383,7 +386,7 @@ class YahtzeeViewModelIntermediateBotTest {
             PlayerScorecard(name = "Alice", type = PlayerType.Human, colorIndex = 1),
           ),
         currentPlayerIndex = 0,
-        dice = listOf(1, 2, 3, 4, 6),
+        dice = listOf(3, 3, 4, 1, 1),
         rollCount = 3,
         rollSequence = 3,
       )
@@ -432,17 +435,31 @@ class YahtzeeViewModelIntermediateBotTest {
   @Test
   fun chaseUpperBonusTelegraphsOnHighPairAndPersistsWhileRollTumbles() = runTest {
     val timing = BotTurnTiming()
-    // Roll 1: [6, 6, 2, 2, 4] -> UpperOverTwoPair holds 6-6 with ChaseUpperBonus(6).
-    // Roll 2 (rerolling indices 2..4): rolls 6, 1, 3 -> [6, 6, 6, 1, 3] -> keeps 6-6-6 and reuses
-    //   the exact same ChaseUpperBonus(6) phrase while Roll 3 tumbles.
-    // Roll 3 (rerolling indices 3..4): rolls 6, 5 -> [6, 6, 6, 6, 5] -> commits Sixes = 24.
-    val rolls = ArrayDeque(listOf(6, 6, 2, 2, 4, 6, 1, 3, 6, 5))
+    // Roll 1: [6, 6, 1, 3, 4] -> holds pair of 6s with ChaseUpperBonus(6).
+    // Roll 2 (rerolling indices 2..4): rolls 1, 2, 5 -> [6, 6, 1, 2, 5] -> keeps 6-6 (0 hold
+    //   changes) and reuses the exact same ChaseUpperBonus(6) phrase while Roll 3 tumbles.
+    // Roll 3 (rerolling indices 2..4): rolls 6, 6, 5 -> [6, 6, 6, 6, 5] -> commits Sixes = 24.
+    val rolls = ArrayDeque(listOf(6, 6, 1, 3, 4, 1, 2, 5, 6, 6, 5))
     val botGame =
-      YahtzeeRules.startNewGame(
-        listOf(
-          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
-          SetupPlayer("Alice", PlayerType.Human),
-        ),
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores =
+                mapOf(
+                  YahtzeeCategory.THREE_OF_A_KIND to 20,
+                  YahtzeeCategory.FOUR_OF_A_KIND to 22,
+                  YahtzeeCategory.CHANCE to 20,
+                ),
+              type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
+              colorIndex = 0,
+            ),
+            PlayerScorecard(name = "Alice", type = PlayerType.Human, colorIndex = 1),
+          ),
+        currentPlayerIndex = 0,
+        rollCount = 0,
       )
     val viewModel =
       createBotViewModel(
@@ -464,10 +481,10 @@ class YahtzeeViewModelIntermediateBotTest {
     advanceTimeBy(timing.turnStartDelayMs)
     runCurrent()
     viewModel.uiState.value.game.rollCount shouldBe 1
-    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 2, 2, 4)
+    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 1, 3, 4)
     viewModel.uiState.value.botStatusText shouldBe null
 
-    // Roll 1 settles -> ChaseUpperBonus(6) published before holding 6-6 (not Two Pair).
+    // Roll 1 settles -> ChaseUpperBonus(6) published before holding 6-6.
     viewModel.onRollAnimationSettled(1)
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()
@@ -484,20 +501,16 @@ class YahtzeeViewModelIntermediateBotTest {
     advanceTimeBy(timing.afterHoldsBeforeRollDelayMs)
     runCurrent()
     viewModel.uiState.value.game.rollCount shouldBe 2
-    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 1, 3)
+    viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 1, 2, 5)
     viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
-    // Roll 2 settles -> holds the third 6 and reuses exact same phrase without flickering.
+    // Roll 2 settles -> keeps 6-6 (0 changed indices -> rolls immediately) and reuses phrase.
     viewModel.onRollAnimationSettled(2)
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()
-    viewModel.uiState.value.game.held shouldBe listOf(true, true, true, false, false)
-    viewModel.uiState.value.botStatusText shouldBe chasePhrase
-
-    advanceTimeBy(timing.afterHoldsBeforeRollDelayMs)
-    runCurrent()
     viewModel.uiState.value.game.rollCount shouldBe 3
     viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 5)
+    viewModel.uiState.value.game.held shouldBe listOf(true, true, false, false, false)
     viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
     // Roll 3 settles -> commits Sixes = 24 and clears commentary on handoff to Alice.

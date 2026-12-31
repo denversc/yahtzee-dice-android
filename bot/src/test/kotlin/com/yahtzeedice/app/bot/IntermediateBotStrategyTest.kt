@@ -114,46 +114,47 @@ class IntermediateBotStrategyTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  fun paceAwareUpperBonusFavorsHighUpperBoxesWhileAliveAndDropsBiasOnceClinchedOrDead() {
-    // Bonus alive (fresh card): 3+ of 4s/5s/6s chosen over Three of a Kind & Chance on Roll 3.
+  fun paceAwareUpperBonusRespectsLowerPointsOnRoll3WhileBonusMindedNudgesCloseUpperPar() {
+    // ChaseLowerOverUpper: BALANCED takes higher raw lower points (Three of a Kind = 27) over
+    // Sixes = 18 on Roll 3 when not clinching +35.
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(scores = emptyMap(), dice = listOf(6, 6, 6, 5, 4), rollCount = 3),
       Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
+
+    // BONUS_MINDED still nudges toward hitting 3x par on Sixes (18 + 2.0 > 19) when Three of a
+    // Kind is close, and drops that bias once the Upper Bonus is clinched or unreachable.
+    val bonusMinded = IntermediateBotStrategy(IntermediateTemperament.BONUS_MINDED)
+    bonusMinded.decide(
+      soloStateWithScores(
+        scores = mapOf(YahtzeeCategory.FULL_HOUSE to 25),
+        dice = listOf(6, 6, 6, 1, 1),
+        rollCount = 3,
+      ),
+      Random(1),
     ) shouldBe BotDecision.Score(YahtzeeCategory.SIXES)
 
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(scores = emptyMap(), dice = listOf(5, 5, 5, 6, 4), rollCount = 3),
-      Random(1),
-    ) shouldBe BotDecision.Score(YahtzeeCategory.FIVES)
-
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(scores = emptyMap(), dice = listOf(4, 4, 4, 6, 5), rollCount = 3),
-      Random(1),
-    ) shouldBe BotDecision.Score(YahtzeeCategory.FOURS)
-
-    // Bonus already clinched (upperSubtotal = 63): 6-6-6-5-4 (27) prefers Three of a Kind over
-    // Sixes (18) — wait: Sixes is open while 1..5 sum to 63? Use 4s=20, 5s=25, 3s=15, 2s=4 -> 64!
     val clinchedScores =
       mapOf(
         YahtzeeCategory.TWOS to 4,
         YahtzeeCategory.THREES to 15,
         YahtzeeCategory.FOURS to 20,
         YahtzeeCategory.FIVES to 25,
+        YahtzeeCategory.FULL_HOUSE to 25,
       )
-    IntermediateBotStrategy.DEFAULT.decide(
+    bonusMinded.decide(
       soloStateWithScores(scores = clinchedScores, dice = listOf(6, 6, 6, 5, 4), rollCount = 3),
       Random(1),
     ) shouldBe BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
 
-    // Bonus dead/unreachable (Fours=0, Fives=0, Threes=0 -> realistic max remaining = 24+2+1 < 63):
-    // 6-6-6-5-4 (27) prefers Three of a Kind over Sixes (18).
     val deadBonusScores =
       mapOf(
         YahtzeeCategory.THREES to 0,
         YahtzeeCategory.FOURS to 0,
         YahtzeeCategory.FIVES to 0,
+        YahtzeeCategory.FULL_HOUSE to 25,
       )
-    IntermediateBotStrategy.DEFAULT.decide(
+    bonusMinded.decide(
       soloStateWithScores(scores = deadBonusScores, dice = listOf(6, 6, 6, 5, 4), rollCount = 3),
       Random(1),
     ) shouldBe BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
@@ -218,19 +219,22 @@ class IntermediateBotStrategyTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  fun chanceSafetyNetProtectsMediocreSumsEarlyRescuesForcedZeroAndPlaysFreelyLate() {
-    // Early game (turnsRemaining = 11): mediocre sum 18 (1-2-4-5-6 with straights closed) saves
-    // Chance and dumps cheaply into Ones (SmartDump).
-    val earlyStraightsClosed =
+  fun chanceSafetyNetProtectsLowSumsEarlyRescuesForcedZeroAndPlaysFreelyAfterRoundSeven() {
+    // Early game (turnsRemaining = 8): weak sum 13 (1-1-2-4-5 with Twos/Fours/Fives/Straights
+    // closed) protects Chance and dumps cheaply into Ones = 2 (SmartDump).
+    val earlyOnlyOnesAndChancePositive =
       mapOf(
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
         YahtzeeCategory.SMALL_STRAIGHT to 30,
         YahtzeeCategory.LARGE_STRAIGHT to 40,
       )
     val mediocreEarly =
       IntermediateBotStrategy.DEFAULT.decide(
         soloStateWithScores(
-          scores = earlyStraightsClosed,
-          dice = listOf(1, 2, 4, 5, 6),
+          scores = earlyOnlyOnesAndChancePositive,
+          dice = listOf(1, 1, 2, 4, 5),
           rollCount = 3,
         ),
         Random(1),
@@ -242,7 +246,7 @@ class IntermediateBotStrategyTest {
         intent = BotIntent.SmartDump(YahtzeeCategory.ONES),
       )
 
-    // Early game strong sum (24 >= 22) when high upper boxes are closed spends Chance voluntarily.
+    // Early game strong sum (20 >= 19) when high upper boxes are closed spends Chance voluntarily.
     val highUpperClosed =
       mapOf(
         YahtzeeCategory.THREES to 9,
@@ -255,37 +259,37 @@ class IntermediateBotStrategyTest {
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(
         scores = highUpperClosed,
-        dice = listOf(6, 6, 5, 4, 3),
+        dice = listOf(6, 5, 4, 3, 2),
         rollCount = 3,
       ),
       Random(1),
     ) shouldBe BotDecision.Score(YahtzeeCategory.CHANCE)
 
-    // Early/mid-game forced 0 bailout: every other open box scores 0; sum = 17 (>= 15) rescues in
-    // Chance.
-    val onlyNonMatchingOpen =
-      (YahtzeeCategory.entries.toSet() -
-          setOf(
-            YahtzeeCategory.TWOS,
-            YahtzeeCategory.SIXES,
-            YahtzeeCategory.YAHTZEE,
-            YahtzeeCategory.CHANCE,
-          ))
-        .associateWith { 10 }
+    // Round 7 forced 0 bailout (turnsRemaining = 7 > 6): every other open box scores 0; sum = 17
+    // (>= 15) rescues in Chance.
+    val earlyForcedZeroBoard =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+      )
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(
-        scores = onlyNonMatchingOpen,
+        scores = earlyForcedZeroBoard,
         dice = listOf(4, 4, 5, 3, 1),
         rollCount = 3,
       ),
       Random(1),
     ) shouldBe BotDecision.Score(YahtzeeCategory.CHANCE)
 
-    // Same forced 0 board with weak sum = 12 (< 15): preserves Chance and strategically scratches
-    // Yahtzee = 0 (SmartDump with HIGH pacing).
+    // Same Round 7 forced 0 board with weak sum = 12 (< 15): preserves Chance and strategically
+    // scratches Yahtzee = 0 (SmartDump with HIGH pacing).
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(
-        scores = onlyNonMatchingOpen,
+        scores = earlyForcedZeroBoard,
         dice = listOf(3, 3, 4, 1, 1),
         rollCount = 3,
       ),
@@ -297,15 +301,22 @@ class IntermediateBotStrategyTest {
         intent = BotIntent.SmartDump(YahtzeeCategory.YAHTZEE),
       )
 
-    // Closing turns (turnsRemaining = 3): Chance is used freely even for sum = 18.
-    val lateClosing =
+    // Round 8 onward (turnsRemaining = 6): Chance is used freely even for sum = 16.
+    val midLateBoard =
       (YahtzeeCategory.entries.toSet() -
-          setOf(YahtzeeCategory.ONES, YahtzeeCategory.SIXES, YahtzeeCategory.CHANCE))
+          setOf(
+            YahtzeeCategory.ONES,
+            YahtzeeCategory.TWOS,
+            YahtzeeCategory.SIXES,
+            YahtzeeCategory.FULL_HOUSE,
+            YahtzeeCategory.YAHTZEE,
+            YahtzeeCategory.CHANCE,
+          ))
         .associateWith { 10 }
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(
-        scores = lateClosing,
-        dice = listOf(1, 2, 4, 5, 6),
+        scores = midLateBoard,
+        dice = listOf(1, 2, 3, 4, 6),
         rollCount = 3,
       ),
       Random(1),
@@ -313,36 +324,25 @@ class IntermediateBotStrategyTest {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Smarter Holds: GappedStraights, PreferHighSingles, UpperOverTwoPair, No BreakFullHouse
+  // 3. Recalibrated Holds (DropSharpHolds + DropMicroHolds) & Roll2GoodEnoughStops
   // ---------------------------------------------------------------------------
 
   @Test
-  fun gappedStraightsRecognizesAllInsideFourDieDrawsWhenStraightsAreOpen() {
-    // 1-2-4-5-1 -> holds 1, 2, 4, 5 (ChaseLargeStraight, HIGH on Roll 1).
+  fun holdsStandardMultiplesAndConsecutiveStraightsWithoutGappedDraws() {
+    // Gapped 4-straight [1, 2, 4, 5, 1] is deferred to Advanced: Intermediate holds pair of 1s.
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(emptyMap(), dice = listOf(1, 2, 4, 5, 1), rollCount = 1),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, true, true, false),
-        pacing = BotDecisionPacing.HIGH,
-        intent = BotIntent.ChaseLargeStraight,
+        targetHeld = listOf(true, false, false, false, true),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.KeepFace(1),
       )
 
-    // 2-3-5-6-2 -> holds 2, 3, 5, 6 (ChaseLargeStraight, PEAK on Roll 2).
+    // Consecutive 4-straight [2, 3, 4, 5, 2] still chases Large Straight.
     IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(emptyMap(), dice = listOf(2, 3, 5, 6, 2), rollCount = 2),
-      Random(1),
-    ) shouldBe
-      BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, true, true, false),
-        pacing = BotDecisionPacing.PEAK,
-        intent = BotIntent.ChaseLargeStraight,
-      )
-
-    // 1-3-4-5-1 -> holds 1, 3, 4, 5.
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(emptyMap(), dice = listOf(1, 3, 4, 5, 1), rollCount = 1),
+      soloStateWithScores(emptyMap(), dice = listOf(2, 3, 4, 5, 2), rollCount = 1),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
@@ -351,80 +351,27 @@ class IntermediateBotStrategyTest {
         intent = BotIntent.ChaseLargeStraight,
       )
 
-    // 2-4-5-6-2 -> holds 2, 4, 5, 6.
+    // Consecutive 3-straight [1, 3, 4, 5, 1] with Ones/Multiples closed chases the straight.
+    val onlyStraightsOpen =
+      (YahtzeeCategory.entries.toSet() -
+          setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT))
+        .associateWith { 10 }
     IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(emptyMap(), dice = listOf(2, 4, 5, 6, 2), rollCount = 1),
+      soloStateWithScores(onlyStraightsOpen, dice = listOf(1, 3, 4, 5, 1), rollCount = 1),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, true, true, false),
-        pacing = BotDecisionPacing.HIGH,
-        intent = BotIntent.ChaseLargeStraight,
-      )
-
-    // Only Small Straight open (Large Straight closed): 1-2-4-5-2 holds 1, 2, 4, 5 (ChaseStraight).
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(
-        scores = mapOf(YahtzeeCategory.LARGE_STRAIGHT to 40),
-        dice = listOf(1, 2, 4, 5, 2),
-        rollCount = 1,
-      ),
-      Random(1),
-    ) shouldBe
-      BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, true, true, false),
+        targetHeld = listOf(false, true, true, true, false),
         pacing = BotDecisionPacing.ROUTINE,
         intent = BotIntent.ChaseStraight,
       )
   }
 
   @Test
-  fun preferHighSinglesDropsWeakUnheldLowPairsForOpenEndedStraightsOrOpenSix() {
-    // 1-1-3-4-5 on Roll 1 when Large Straight is closed (Small Straight open): drops pair of 1s
-    // for open-ended 3-4-5 straight draw (55.6% per roll vs 33.3% for 1-3-4-5).
-    val largeClosed = mapOf(YahtzeeCategory.LARGE_STRAIGHT to 40)
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(largeClosed, dice = listOf(1, 1, 3, 4, 5), rollCount = 1),
-      Random(1),
-    ) shouldBe
-      BotDecision.HoldAndRoll(
-        targetHeld = listOf(false, false, true, true, true),
-        pacing = BotDecisionPacing.ROUTINE,
-        intent = BotIntent.ChaseStraight,
-      )
-
-    // 2-2-3-4-6 on Roll 1 when Large Straight is closed (Small Straight open): drops pair of 2s
-    // for open-ended 2-3-4 straight draw.
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(largeClosed, dice = listOf(2, 2, 3, 4, 6), rollCount = 1),
-      Random(1),
-    ) shouldBe
-      BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, false, true, true, false),
-        pacing = BotDecisionPacing.ROUTINE,
-        intent = BotIntent.ChaseStraight,
-      )
-
-    // 2-2-1-4-6 on Roll 1 (no 3-straight and no gapped 4-straight): drops pair of 2s to hold open
-    // 6 for Upper Bonus!
+  fun keepsLowPairsInsteadOfPivotingToHighSingles() {
+    // PreferHighSingles is deferred to Advanced: Intermediate keeps unheld pair of 2s.
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(emptyMap(), dice = listOf(2, 2, 1, 4, 6), rollCount = 1),
-      Random(1),
-    ) shouldBe
-      BotDecision.HoldAndRoll(
-        targetHeld = listOf(false, false, false, false, true),
-        pacing = BotDecisionPacing.ROUTINE,
-        intent = BotIntent.ChaseUpperBonus(6),
-      )
-
-    // Sticky on Roll 2: if pair of 2s was already held, keeps 2-2 instead of dropping them!
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(
-        emptyMap(),
-        dice = listOf(2, 2, 1, 4, 6),
-        rollCount = 2,
-        held = listOf(true, true, false, false, false),
-      ),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
@@ -432,34 +379,22 @@ class IntermediateBotStrategyTest {
         pacing = BotDecisionPacing.ROUTINE,
         intent = BotIntent.KeepFace(2),
       )
-
-    // When ONLY Ones is open, keeps pair of 1s.
-    val onlyOnesOpen = (YahtzeeCategory.entries.toSet() - YahtzeeCategory.ONES).associateWith { 5 }
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(onlyOnesOpen, dice = listOf(1, 1, 3, 4, 6), rollCount = 1),
-      Random(1),
-    ) shouldBe
-      BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, false, false, false),
-        pacing = BotDecisionPacing.ROUTINE,
-        intent = BotIntent.KeepFace(1),
-      )
   }
 
   @Test
-  fun upperOverTwoPairKeepsHighOpenUpperPairOnRoll1OnlyWhenBonusAlive() {
-    // Roll 1, bonus alive, Sixes & Full House open: 6-6-2-2-4 keeps 6-6 with ChaseUpperBonus(6).
+  fun holdsTwoPairForFullHouseOnRoll1RatherThanSplittingForUpper() {
+    // UpperOverTwoPair is deferred to Advanced: Roll 1 Two Pair holds all 4 dice for Full House.
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(emptyMap(), dice = listOf(6, 6, 2, 2, 4), rollCount = 1),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, false, false, false),
-        pacing = BotDecisionPacing.ROUTINE,
-        intent = BotIntent.ChaseUpperBonus(6),
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.MODERATE,
+        intent = BotIntent.ChaseFullHouse,
       )
 
-    // Roll 2 on same dice: keeps Two Pair for Full House (ChaseFullHouse, HIGH on final roll).
+    // Roll 2 on same dice keeps Two Pair for Full House (HIGH on final roll).
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(emptyMap(), dice = listOf(6, 6, 2, 2, 4), rollCount = 2),
       Random(1),
@@ -469,24 +404,76 @@ class IntermediateBotStrategyTest {
         pacing = BotDecisionPacing.HIGH,
         intent = BotIntent.ChaseFullHouse,
       )
+  }
 
-    // Roll 1 when Upper Bonus is already clinched: keeps Two Pair for Full House (MODERATE).
-    val clinchedScores =
-      mapOf(
-        YahtzeeCategory.TWOS to 4,
-        YahtzeeCategory.THREES to 15,
-        YahtzeeCategory.FOURS to 20,
-        YahtzeeCategory.FIVES to 25,
-      )
+  @Test
+  fun roll2GoodEnoughStopsSettleSolidHandsWithoutSacrificingLiveJackpots() {
+    // Roll 2 Four of a Kind (>= 20) with Yahtzee closed settles early.
     IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(clinchedScores, dice = listOf(6, 6, 2, 2, 4), rollCount = 1),
+      soloStateWithScores(
+        scores =
+          mapOf(
+            YahtzeeCategory.YAHTZEE to 0,
+            YahtzeeCategory.FIVES to 15,
+            YahtzeeCategory.THREE_OF_A_KIND to 20,
+            YahtzeeCategory.CHANCE to 20,
+          ),
+        dice = listOf(5, 5, 5, 5, 2),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+
+    // Roll 2 Four of a Kind with Yahtzee OPEN does NOT stop early (keeps chasing Yahtzee!).
+    IntermediateBotStrategy.DEFAULT.decide(
+      soloStateWithScores(
+        scores = mapOf(YahtzeeCategory.FIVES to 15),
+        dice = listOf(5, 5, 5, 5, 2),
+        rollCount = 2,
+      ),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
         targetHeld = listOf(true, true, true, true, false),
-        pacing = BotDecisionPacing.MODERATE,
-        intent = BotIntent.ChaseFullHouse,
+        pacing = BotDecisionPacing.PEAK,
+        intent = BotIntent.ChaseYahtzee,
       )
+
+    // Roll 2 Small Straight with Large Straight OPEN does NOT stop early (never sacrifices free
+    // Large Straight upgrade!).
+    IntermediateBotStrategy.DEFAULT.decide(
+      soloStateWithScores(
+        scores = emptyMap(),
+        dice = listOf(2, 3, 4, 5, 2),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.PEAK,
+        intent = BotIntent.ChaseLargeStraight,
+      )
+
+    // Roll 2 3x Sixes (18) settles early on Roll 2 instead of pushing Roll 3.
+    IntermediateBotStrategy.DEFAULT.decide(
+      soloStateWithScores(
+        scores = mapOf(YahtzeeCategory.THREE_OF_A_KIND to 20, YahtzeeCategory.CHANCE to 20),
+        dice = listOf(6, 6, 6, 2, 1),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.SIXES)
+
+    // Roll 2 Three of a Kind (>= 20) with Full House closed settles early.
+    IntermediateBotStrategy.DEFAULT.decide(
+      soloStateWithScores(
+        scores = mapOf(YahtzeeCategory.FULL_HOUSE to 25, YahtzeeCategory.FIVES to 15),
+        dice = listOf(5, 5, 5, 6, 2),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
   }
 
   @Test
@@ -518,26 +505,9 @@ class IntermediateBotStrategyTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  fun smartDumpsProtectsPrimeBoxesAndDistinguishesFromForcedAllZeroScratches() {
-    // Ugly Roll 3 with Ones open and bonus alive: dumps into Ones=2 (SmartDump, MODERATE) instead
-    // of ruining Sixes=6 or burning Chance=14.
-    val straightsClosed =
-      mapOf(
-        YahtzeeCategory.SMALL_STRAIGHT to 30,
-        YahtzeeCategory.LARGE_STRAIGHT to 40,
-      )
-    IntermediateBotStrategy.DEFAULT.decide(
-      soloStateWithScores(straightsClosed, dice = listOf(1, 1, 2, 4, 6), rollCount = 3),
-      Random(1),
-    ) shouldBe
-      BotDecision.Score(
-        category = YahtzeeCategory.ONES,
-        pacing = BotDecisionPacing.MODERATE,
-        intent = BotIntent.SmartDump(YahtzeeCategory.ONES),
-      )
-
-    // Ugly Roll 3 when Ones/Twos/Threes are closed and bonus is alive: strategically scratches
-    // Yahtzee=0 (SmartDump, HIGH) instead of ruining Sixes=6 or Fours=4!
+  fun smartDumpsProtectsChanceAndDistinguishesFromForcedAllZeroScratches() {
+    // SimplerScratchOrder: takes positive Sixes = 6 on 1-2-2-3-6 instead of proactively zeroing
+    // Yahtzee.
     val lowUpperAndStraightsClosed =
       mapOf(
         YahtzeeCategory.ONES to 3,
@@ -549,9 +519,44 @@ class IntermediateBotStrategyTest {
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(
         lowUpperAndStraightsClosed,
-        dice = listOf(1, 2, 3, 4, 6),
+        dice = listOf(1, 2, 2, 3, 6),
         rollCount = 3,
       ),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.SIXES)
+
+    // Cheap Ones = 2 dump to protect Chance (sum = 13) in early game -> SmartDump(ONES, MODERATE).
+    val onlyOnesAndChancePositive =
+      mapOf(
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+      )
+    IntermediateBotStrategy.DEFAULT.decide(
+      soloStateWithScores(onlyOnesAndChancePositive, dice = listOf(1, 1, 2, 4, 5), rollCount = 3),
+      Random(1),
+    ) shouldBe
+      BotDecision.Score(
+        category = YahtzeeCategory.ONES,
+        pacing = BotDecisionPacing.MODERATE,
+        intent = BotIntent.SmartDump(YahtzeeCategory.ONES),
+      )
+
+    // Strategic Yahtzee = 0 scratch to protect Chance (sum = 12 < 15) in Round 7 ->
+    // SmartDump(HIGH).
+    val earlyForcedZeroBoard =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+      )
+    IntermediateBotStrategy.DEFAULT.decide(
+      soloStateWithScores(earlyForcedZeroBoard, dice = listOf(3, 3, 4, 1, 1), rollCount = 3),
       Random(1),
     ) shouldBe
       BotDecision.Score(
@@ -963,7 +968,7 @@ class IntermediateBotStrategyTest {
     IntermediateBotStrategy.DEFAULT.decide(
       multiplayerState(
         players = listOf(protectMe, comebackLeader),
-        dice = listOf(1, 2, 4, 5, 1),
+        dice = listOf(2, 3, 4, 5, 2),
         rollCount = 2,
       ),
       Random(1),
@@ -977,21 +982,25 @@ class IntermediateBotStrategyTest {
 
   @Test
   fun stickyHoldsPreserveAlreadyHeldDuplicateIndicesWithoutPointlessChurn() {
-    // Gapped 4-straight [1, 2, 4, 5, 5] where index 4 (second 5) is already held: keeps index 4
-    // instead of toggling index 3 on and index 4 off!
+    // Consecutive 3-straight [2, 3, 4, 6, 4] where index 4 (second 4) is already held and only
+    // straights are open: keeps index 4 instead of toggling index 2 on and index 4 off!
+    val onlyStraights =
+      (YahtzeeCategory.entries.toSet() -
+          setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT))
+        .associateWith { 10 }
     IntermediateBotStrategy.DEFAULT.decide(
       soloStateWithScores(
-        emptyMap(),
-        dice = listOf(1, 2, 4, 5, 5),
+        onlyStraights,
+        dice = listOf(2, 3, 4, 6, 4),
         rollCount = 2,
-        held = listOf(true, true, true, false, true),
+        held = listOf(true, true, false, false, true),
       ),
       Random(1),
     ) shouldBe
       BotDecision.HoldAndRoll(
-        targetHeld = listOf(true, true, true, false, true),
-        pacing = BotDecisionPacing.PEAK,
-        intent = BotIntent.ChaseLargeStraight,
+        targetHeld = listOf(true, true, false, false, true),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
       )
 
     // Consecutive 4-straight [2, 3, 4, 5, 2] where index 4 (second 2) is already held: keeps
