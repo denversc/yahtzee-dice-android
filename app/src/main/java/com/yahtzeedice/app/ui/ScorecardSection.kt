@@ -186,16 +186,17 @@ internal fun ScorecardSection(
     if (isPendingTransition) trackedContainerColor else fromContainerColor
   val effectiveIsWrap =
     if (isPendingTransition) {
-      (trackedActiveIndex == playerCount - 1 && activePlayerIndex == 0) ||
-        (trackedActiveIndex == 0 && activePlayerIndex == playerCount - 1)
+      playerCount > 2 &&
+        ((trackedActiveIndex == playerCount - 1 && activePlayerIndex == 0) ||
+          (trackedActiveIndex == 0 && activePlayerIndex == playerCount - 1))
     } else {
       transitionIsWrap
     }
   val effectiveIsForward =
     if (isPendingTransition) {
       when {
-        trackedActiveIndex == playerCount - 1 && activePlayerIndex == 0 -> true
-        trackedActiveIndex == 0 && activePlayerIndex == playerCount - 1 -> false
+        playerCount > 2 && trackedActiveIndex == playerCount - 1 && activePlayerIndex == 0 -> true
+        playerCount > 2 && trackedActiveIndex == 0 && activePlayerIndex == playerCount - 1 -> false
         else -> activePlayerIndex > trackedActiveIndex
       }
     } else {
@@ -242,8 +243,8 @@ internal fun ScorecardSection(
       return@LaunchedEffect
     }
 
-    val isWrapForward = prev == playerCount - 1 && activePlayerIndex == 0
-    val isWrapBackward = prev == 0 && activePlayerIndex == playerCount - 1
+    val isWrapForward = playerCount > 2 && prev == playerCount - 1 && activePlayerIndex == 0
+    val isWrapBackward = playerCount > 2 && prev == 0 && activePlayerIndex == playerCount - 1
     fromPlayerIndex = prev
     fromAccentColor = prevColor
     fromOnAccentColor = prevOnAccent
