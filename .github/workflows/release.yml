@@ -88,7 +88,7 @@ jobs:
     with:
       ref: ${{ inputs.commit }}
       cache-mode: "none"
-      sign-with-debug: false
+      sign-release-apk: false
       forbid-dev: true
 
   android-sign:
@@ -170,9 +170,26 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
-      - name: verify signature and print certificate digest
+      - name: verify signature and certificate digest
+        env:
+          EXPECTED_CERT_SHA256: "aa36f41f4c164de8d4f10c5e8c962a30c04778dd535494e132e419a6c55ca508"
         run: |
-          "$APKSIGNER_BIN" verify --print-certs "dist/$RELEASE_APK_NAME"
+          certs_output="$("$APKSIGNER_BIN" verify --print-certs "dist/$RELEASE_APK_NAME")"
+          echo "$certs_output"
+          digests="$(printf '%s\n' "$certs_output" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F]+).*/\1/p')"
+          if [[ -z "$digests" ]]; then
+            echo "::error::No certificate SHA-256 digest found in apksigner output"
+            exit 1
+          fi
+          expected_lower="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]')"
+          while IFS= read -r digest; do
+            digest_lower="$(printf '%s' "$digest" | tr '[:upper:]' '[:lower:]')"
+            if [[ "$digest_lower" != "$expected_lower" ]]; then
+              echo "::error::Unexpected release APK certificate SHA-256 digest: $digest (expected $EXPECTED_CERT_SHA256)"
+              exit 1
+            fi
+          done <<< "$digests"
+          echo "Verified release APK certificate SHA-256 digest matches $EXPECTED_CERT_SHA256."
 
       - name: compute sha-256 checksums
         working-directory: dist

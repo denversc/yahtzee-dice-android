@@ -12,11 +12,10 @@ on:
         description: "Gradle cache mode: restore, save, or none"
         type: string
         required: true
-      sign-with-debug:
+      sign-release-apk:
         description: "Sign the release APK with the debug key"
         type: boolean
-        required: false
-        default: false
+        required: true
       forbid-dev:
         description: "Pass --release-metadata-forbid-dev to :app:exportReleaseMetadata"
         type: boolean
@@ -102,12 +101,14 @@ jobs:
         id: build
         env:
           FORBID_DEV: ${{ inputs.forbid-dev }}
-          SIGN_WITH_DEBUG: ${{ inputs.sign-with-debug }}
+          SIGN_RELEASE_APK: ${{ inputs.sign-release-apk }}
         run: |
-          gradle_args=(./gradlew --no-daemon "-PyahtzeeDiceBuildTime=${BUILD_TIME_SOURCE}")
-          if [[ "$SIGN_WITH_DEBUG" == "true" ]]; then
-            gradle_args+=(--init-script "${PWD}/scripts/sign_release_with_debug.gradle")
-          fi
+          gradle_args=(
+            ./gradlew
+            --no-daemon
+            "-PyahtzeeDiceBuildTime=${BUILD_TIME_SOURCE}"
+            "-PyahtzeeDiceReleaseApkSigningEnabled=${SIGN_RELEASE_APK}"
+          )
           gradle_args+=(:app:exportReleaseMetadata --release-metadata-output-file="$GITHUB_OUTPUT")
           if [[ "$FORBID_DEV" == "true" ]]; then
             gradle_args+=(--release-metadata-forbid-dev)
@@ -115,7 +116,7 @@ jobs:
           gradle_args+=(check assembleDebug assembleRelease)
           echo "${gradle_args[*]}"
           "${gradle_args[@]}"
-          if [[ "$SIGN_WITH_DEBUG" == "true" ]]; then
+          if [[ "$SIGN_RELEASE_APK" == "true" ]]; then
             release_apk_path="app/build/outputs/apk/release/app-release.apk"
           else
             release_apk_path="app/build/outputs/apk/release/app-release-unsigned.apk"

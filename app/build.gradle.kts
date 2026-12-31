@@ -29,6 +29,24 @@ android {
 
   buildTypes {
     release {
+      val releaseApkSigningEnabled =
+        providers
+          .gradleProperty("yahtzeeDiceReleaseApkSigningEnabled")
+          .map { raw ->
+            when (val trimmed = raw.trim()) {
+              "true" -> true
+              "false" -> false
+              else ->
+                throw GradleException(
+                  "Invalid yahtzeeDiceReleaseApkSigningEnabled '$trimmed'; expected 'true' or 'false'",
+                )
+            }
+          }
+          .orElse(true)
+          .get()
+      if (releaseApkSigningEnabled) {
+        signingConfig = signingConfigs.getByName("debug")
+      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(
