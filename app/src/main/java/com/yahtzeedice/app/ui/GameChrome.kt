@@ -1,7 +1,7 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -264,13 +264,11 @@ internal fun RollButton(
       sheenProgress.snapTo(0f)
       sheenProgress.animateTo(
         targetValue = 1f,
-        animationSpec =
-          tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = EaseOutCubic),
       )
       sheenProgress.animateTo(
         targetValue = 0f,
-        animationSpec =
-          tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = EaseOutCubic),
       )
       delay(ROLL_SHEEN_PAUSE_DURATION_MS)
     }
