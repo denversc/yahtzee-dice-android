@@ -188,10 +188,11 @@ class YahtzeeViewModelMatchupsTest {
   @Test
   fun soloGameRecordsOrderRandomizedFalseEvenWhenToggleIsOn() = runTest {
     val repo = FakeYahtzeeRepository()
+    val persistence = FakeGamePersistence()
     val alice = repo.createHumanProfile("Alice", colorIndex = 0)
     val viewModel =
       YahtzeeViewModel(
-        persistence = FakeGamePersistence(),
+        persistence = persistence,
         repository = repo,
         nowProvider = { "2026-12-31T18:10:00.000Z" },
       )
@@ -203,45 +204,16 @@ class YahtzeeViewModelMatchupsTest {
     viewModel.startGameFromSetup()
     advanceUntilIdle()
 
-    val scoresMissingChance =
-      YahtzeeCategory.entries.filterNot { it == YahtzeeCategory.CHANCE }.associateWith { 5 }
-    val almostDone =
-      viewModel.uiState.value.game.copy(
-        players =
-          listOf(
-            viewModel.uiState.value.game.players.single().copy(scores = scoresMissingChance),
-          ),
-        dice = listOf(1, 2, 3, 4, 5),
-        rollCount = 1,
-      )
-    val finishingViewModel =
-      YahtzeeViewModel(
-        persistence =
-          FakeGamePersistence(
-            PersistedData(
-              session =
-                GameSession(
-                  gameId = "solo-1",
-                  orderRandomized = false,
-                  state = almostDone,
-                ),
-            ),
-          ),
-        repository = repo,
-        nowProvider = { "2026-12-31T18:10:00.000Z" },
-      )
+    persistence.savedSessions.last().orderRandomized shouldBe false
+
+    YahtzeeCategory.entries.forEach { category ->
+      viewModel.roll()
+      viewModel.scoreCategory(category)
+    }
     advanceUntilIdle()
 
-    // Start a fresh 1-player game with orderRandomized ON and check session flag.
-    viewModel.openNewGameSetup()
-    viewModel.setOrderRandomized(true)
-    viewModel.startGameFromSetup()
-    advanceUntilIdle()
-
-    finishingViewModel.scoreCategory(YahtzeeCategory.CHANCE)
-    advanceUntilIdle()
-
-    repo.upsertedGames.last().orderRandomized shouldBe false
+    viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
+    repo.upsertedGames.single().orderRandomized shouldBe false
   }
 
   @Test

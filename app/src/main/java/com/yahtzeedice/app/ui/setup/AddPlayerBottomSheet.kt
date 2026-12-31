@@ -356,7 +356,7 @@ internal fun CreateProfileDialog(
   onCreate: (String, Int) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var name by remember { mutableStateOf(initialName) }
+  var name by rememberSaveable { mutableStateOf(initialName) }
   var selectedColor by remember {
     mutableIntStateOf(Math.floorMod(initialColorIndex, SetupPlayers.COLOR_SLOT_COUNT))
   }

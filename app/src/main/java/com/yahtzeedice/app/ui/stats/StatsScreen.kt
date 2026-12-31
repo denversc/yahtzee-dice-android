@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -487,7 +488,7 @@ private fun MatchupDetailView(
       .observeRecentGames(matchupId = matchupId, limit = 30)
       .collectAsStateWithLifecycle(emptyList())
   var menuExpanded by remember { mutableStateOf(false) }
-  var showRenameDialog by remember { mutableStateOf(false) }
+  var showRenameDialog by rememberSaveable { mutableStateOf(false) }
 
   val current = matchup
   val title = current?.let(::matchupDisplayTitle) ?: stringResource(R.string.stats_title)
@@ -500,7 +501,11 @@ private fun MatchupDetailView(
         if (current != null) {
           IconButton(
             onClick = {
-              scope.launch { repository.setMatchupPinned(matchupId, !current.isPinned) }
+              scope.launch {
+                withContext(NonCancellable) {
+                  runCatching { repository.setMatchupPinned(matchupId, !current.isPinned) }
+                }
+              }
             },
           ) {
             Icon(
@@ -736,7 +741,9 @@ private fun MatchupDetailView(
       initialName = current.customName.orEmpty(),
       onSave = { name ->
         showRenameDialog = false
-        scope.launch { repository.renameMatchup(matchupId, name) }
+        scope.launch {
+          withContext(NonCancellable) { runCatching { repository.renameMatchup(matchupId, name) } }
+        }
       },
       onDismiss = { showRenameDialog = false },
     )
@@ -749,7 +756,7 @@ private fun RenameMatchupDialog(
   onSave: (String?) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var name by remember { mutableStateOf(initialName) }
+  var name by rememberSaveable { mutableStateOf(initialName) }
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.stats_rename_matchup_title)) },
@@ -781,8 +788,8 @@ private fun PlayersTabContent(
   val scope = rememberCoroutineScope()
   val allProfiles by
     repository.observeAllProfiles(includeArchived = true).collectAsStateWithLifecycle(emptyList())
-  var showCreateDialog by remember { mutableStateOf(false) }
-  var showArchived by remember { mutableStateOf(false) }
+  var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+  var showArchived by rememberSaveable { mutableStateOf(false) }
 
   val activeHumans =
     remember(allProfiles) {
@@ -864,7 +871,15 @@ private fun PlayersTabContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
               )
-              TextButton(onClick = { scope.launch { repository.unarchiveProfile(profile.id) } }) {
+              TextButton(
+                onClick = {
+                  scope.launch {
+                    withContext(NonCancellable) {
+                      runCatching { repository.unarchiveProfile(profile.id) }
+                    }
+                  }
+                },
+              ) {
                 Text(stringResource(R.string.stats_unarchive))
               }
             }
@@ -1038,8 +1053,8 @@ private fun PlayerDetailView(
   val profile = remember(allProfiles, profileId) { allProfiles.firstOrNull { it.id == profileId } }
 
   var menuExpanded by remember { mutableStateOf(false) }
-  var showEditDialog by remember { mutableStateOf(false) }
-  var showDeleteConfirm by remember { mutableStateOf(false) }
+  var showEditDialog by rememberSaveable { mutableStateOf(false) }
+  var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
 
   Column(modifier = Modifier.fillMaxSize()) {
     StatsTopBar(
@@ -1073,7 +1088,11 @@ private fun PlayerDetailView(
                   text = { Text(stringResource(R.string.stats_unarchive)) },
                   onClick = {
                     menuExpanded = false
-                    scope.launch { repository.unarchiveProfile(profile.id) }
+                    scope.launch {
+                      withContext(NonCancellable) {
+                        runCatching { repository.unarchiveProfile(profile.id) }
+                      }
+                    }
                   },
                 )
               } else {
@@ -1290,7 +1309,7 @@ private fun GameDetailView(
 ) {
   val scope = rememberCoroutineScope()
   val game by repository.observeGameDetail(gameId).collectAsStateWithLifecycle(null)
-  var showDeleteConfirm by remember { mutableStateOf(false) }
+  var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
 
   val current = game
   Column(modifier = Modifier.fillMaxSize()) {
@@ -1410,13 +1429,18 @@ private fun GameDetailView(
 private fun ScorecardInspectionTable(game: CompletedGameRecord) {
   val categoryWidth = 116.dp
   val seatWidth = 76.dp
+  val minTableWidth = categoryWidth + seatWidth * game.players.size
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     shape = RoundedCornerShape(14.dp),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .horizontalScroll(rememberScrollState())
+          .widthIn(min = minTableWidth)
+          .padding(10.dp),
     ) {
       // Header row
       Row(
