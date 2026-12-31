@@ -1874,4 +1874,223 @@ class AdvancedBotStrategyTest {
         intent = BotIntent.ComebackSwing,
       )
   }
+
+  // ---------------------------------------------------------------------------
+  // 7. Round 2 High Regression Tests (PROTECT_LEAD guarded off Round 13)
+  // ---------------------------------------------------------------------------
+
+  @Test
+  fun finalTurnProtectLeadNeverDelegatesToMultiTurnProtectLeadEarlyStop() {
+    val myFinalSixesClinch =
+      scorecard(
+        "Advanced 1",
+        mapOf(
+          YahtzeeCategory.ONES to 1,
+          YahtzeeCategory.TWOS to 6,
+          YahtzeeCategory.THREES to 9,
+          YahtzeeCategory.FOURS to 16,
+          YahtzeeCategory.FIVES to 20, // upperSubtotal = 52
+          YahtzeeCategory.THREE_OF_A_KIND to 15,
+          YahtzeeCategory.FOUR_OF_A_KIND to 0,
+          YahtzeeCategory.FULL_HOUSE to 25,
+          YahtzeeCategory.SMALL_STRAIGHT to 30,
+          YahtzeeCategory.LARGE_STRAIGHT to 40,
+          YahtzeeCategory.YAHTZEE to 0,
+          YahtzeeCategory.CHANCE to 18,
+        ),
+      ) // grandTotal = 180, open = {SIXES}, projected = 180 + 17 + 35 = 232
+    myFinalSixesClinch.upperSubtotal shouldBe 52
+    myFinalSixesClinch.grandTotal shouldBe 180
+
+    // 1. Finished opponent at 230: Roll 1 [6, 6, 2, 3, 4] clinches +35 for 227 < 230 in
+    //    PROTECT_LEAD. Must hold [6, 6] and take two 0%-risk rerolls instead of forfeiting on
+    //    Roll 1!
+    val finishedOpp230 = fullCardWithTotal("Intermediate 1", targetTotal = 230)
+    val trailingClinchState =
+      multiplayerState(
+        players = listOf(myFinalSixesClinch, finishedOpp230),
+        dice = listOf(6, 6, 2, 3, 4),
+        rollCount = 1,
+      )
+    for (temperament in BotTemperament.entries) {
+      BotScoreboardAnalyzer.analyze(
+          trailingClinchState,
+          AdvancedTemperamentProfile.forAdvanced(temperament),
+        )
+        .mode shouldBe ScoreboardMode.PROTECT_LEAD
+      AdvancedBotStrategy(temperament).decide(trailingClinchState, Random(1)) shouldBe
+        BotDecision.HoldAndRoll(
+          targetHeld = listOf(true, true, false, false, false),
+          pacing = BotDecisionPacing.ROUTINE,
+          intent = BotIntent.ChaseUpperBonus(6),
+        )
+    }
+
+    // 2. Finished opponent at 227 (exact tie 47 == 47 on Roll 1 [6, 6, 2, 3, 4]):
+    //    CONSERVATIVE locks the guaranteed tie; BALANCED, BONUS_MINDED, and AGGRESSIVE roll
+    //    zero-risk [2, 3, 4] to push for an outright win!
+    val finishedOpp227 = fullCardWithTotal("Intermediate 1", targetTotal = 227)
+    val exactTieClinchState =
+      multiplayerState(
+        players = listOf(myFinalSixesClinch, finishedOpp227),
+        dice = listOf(6, 6, 2, 3, 4),
+        rollCount = 1,
+      )
+    for (temperament in BotTemperament.entries) {
+      BotScoreboardAnalyzer.analyze(
+          exactTieClinchState,
+          AdvancedTemperamentProfile.forAdvanced(temperament),
+        )
+        .mode shouldBe ScoreboardMode.PROTECT_LEAD
+    }
+    AdvancedBotStrategy(BotTemperament.CONSERVATIVE).decide(exactTieClinchState, Random(1)) shouldBe
+      BotDecision.Score(
+        category = YahtzeeCategory.SIXES,
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ClinchUpperBonus,
+      )
+    for (temperament in
+      listOf(BotTemperament.BALANCED, BotTemperament.BONUS_MINDED, BotTemperament.AGGRESSIVE)) {
+      AdvancedBotStrategy(temperament).decide(exactTieClinchState, Random(1)) shouldBe
+        BotDecision.HoldAndRoll(
+          targetHeld = listOf(true, true, false, false, false),
+          pacing = BotDecisionPacing.ROUTINE,
+          intent = BotIntent.ChaseUpperBonus(6),
+        )
+    }
+
+    // 3. Unfinished opponent (open = {CHANCE}, current = 205, projected = 225,
+    //    !allOpponentsComplete) in PROTECT_LEAD: Roll 1 [6, 6, 2, 3, 4] and [6, 6, 6, 6, 1]
+    //    keep rolling non-6s instead of stopping on Roll 1!
+    val unfinishedOpp205 =
+      partialCardWithTotal(
+        "Intermediate 1",
+        open = setOf(YahtzeeCategory.CHANCE),
+        targetTotal = 205,
+      )
+    val unfinishedTwoSixesState =
+      multiplayerState(
+        players = listOf(myFinalSixesClinch, unfinishedOpp205),
+        dice = listOf(6, 6, 2, 3, 4),
+        rollCount = 1,
+      )
+    val unfinishedFourSixesState =
+      multiplayerState(
+        players = listOf(myFinalSixesClinch, unfinishedOpp205),
+        dice = listOf(6, 6, 6, 6, 1),
+        rollCount = 1,
+      )
+    for (temperament in BotTemperament.entries) {
+      BotScoreboardAnalyzer.analyze(
+          unfinishedTwoSixesState,
+          AdvancedTemperamentProfile.forAdvanced(temperament),
+        )
+        .mode shouldBe ScoreboardMode.PROTECT_LEAD
+      AdvancedBotStrategy(temperament).decide(unfinishedTwoSixesState, Random(1)) shouldBe
+        BotDecision.HoldAndRoll(
+          targetHeld = listOf(true, true, false, false, false),
+          pacing = BotDecisionPacing.ROUTINE,
+          intent = BotIntent.ChaseUpperBonus(6),
+        )
+      AdvancedBotStrategy(temperament).decide(unfinishedFourSixesState, Random(1)) shouldBe
+        BotDecision.HoldAndRoll(
+          targetHeld = listOf(true, true, true, true, false),
+          pacing = BotDecisionPacing.ROUTINE,
+          intent = BotIntent.ChaseUpperBonus(6),
+        )
+    }
+
+    // 4. Unfinished opponent in open = {CHANCE} (myCurrentScore = 200, opp open = {CHANCE}
+    //    current = 200, projected = 220, PROTECT_LEAD): Roll 1 [6, 6, 5, 5, 1] (23) holds
+    //    [6, 6, 5, 5] and rerolls the 1 instead of stopping on Roll 1! Same first-mover
+    //    discipline holds for open = {FOUR_OF_A_KIND} [5, 5, 5, 5, 2] and
+    //    open = {THREE_OF_A_KIND} [6, 6, 6, 6, 1].
+    val myFinalChance =
+      partialCardWithTotal("Advanced 1", open = setOf(YahtzeeCategory.CHANCE), targetTotal = 200)
+    val unfinishedOppChance =
+      partialCardWithTotal(
+        "Intermediate 1",
+        open = setOf(YahtzeeCategory.CHANCE),
+        targetTotal = 200,
+      )
+    val unfinishedChanceState =
+      multiplayerState(
+        players = listOf(myFinalChance, unfinishedOppChance),
+        dice = listOf(6, 6, 5, 5, 1),
+        rollCount = 1,
+      )
+    for (temperament in BotTemperament.entries) {
+      BotScoreboardAnalyzer.analyze(
+          unfinishedChanceState,
+          AdvancedTemperamentProfile.forAdvanced(temperament),
+        )
+        .mode shouldBe ScoreboardMode.PROTECT_LEAD
+      AdvancedBotStrategy(temperament).decide(unfinishedChanceState, Random(1)) shouldBe
+        BotDecision.HoldAndRoll(
+          targetHeld = listOf(true, true, true, true, false),
+          pacing = BotDecisionPacing.ROUTINE,
+          intent = BotIntent.ProtectLead,
+        )
+    }
+
+    val myFinal4oK =
+      partialCardWithTotal(
+        "Advanced 1",
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND),
+        targetTotal = 200,
+      )
+    val unfinishedOpp4oK =
+      partialCardWithTotal(
+        "Intermediate 1",
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND),
+        targetTotal = 200,
+      )
+    val unfinished4oKState =
+      multiplayerState(
+        players = listOf(myFinal4oK, unfinishedOpp4oK),
+        dice = listOf(5, 5, 5, 5, 2),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        unfinished4oKState,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.PROTECT_LEAD
+    AdvancedBotStrategy.DEFAULT.decide(unfinished4oKState, Random(1)) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ProtectLead,
+      )
+
+    val myFinal3oK =
+      partialCardWithTotal(
+        "Advanced 1",
+        open = setOf(YahtzeeCategory.THREE_OF_A_KIND),
+        targetTotal = 200,
+      )
+    val unfinishedOpp3oK =
+      partialCardWithTotal(
+        "Intermediate 1",
+        open = setOf(YahtzeeCategory.THREE_OF_A_KIND),
+        targetTotal = 200,
+      )
+    val unfinished3oKState =
+      multiplayerState(
+        players = listOf(myFinal3oK, unfinishedOpp3oK),
+        dice = listOf(6, 6, 6, 6, 1),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        unfinished3oKState,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.PROTECT_LEAD
+    AdvancedBotStrategy.DEFAULT.decide(unfinished3oKState, Random(1)) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ProtectLead,
+      )
+  }
 }

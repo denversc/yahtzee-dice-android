@@ -23,8 +23,8 @@ internal data class AdvancedScoreChoice(
  * Implements:
  * - `SqueezeEveryRoll`: no Roll 2 "good enough" stops; early-stops only on jackpots, final-turn
  *   locks, made Full Houses not broken by `CalculatedBreak`, closed-Large Small Straights,
- *   unimprovable five-of-a-kinds, late-game `PROTECT_LEAD` floors, and single-remaining-`Chance`
- *   all-`5`s/`6`s guards.
+ *   unimprovable five-of-a-kinds, multi-turn late-game `PROTECT_LEAD` floors, and
+ *   single-remaining-`Chance` all-`5`s/`6`s guards.
  * - `CalculatedBreak`: breaks made high Full Houses (`5`s/`6`s on Roll 1, `6`s on Roll 2 when
  *   justified) and any comeback Full House when banking `25` still leaves the bot's projected
  *   finish short of its target and a non-mandatory higher-upside box is live from holding the
@@ -106,8 +106,10 @@ internal class AdvancedScoringPolicy(
       }
     }
 
-    // 7. Late-game PROTECT_LEAD defensive early stops on guaranteed high-floor scores.
-    if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
+    // 7. Multi-turn late-game PROTECT_LEAD defensive early stops on guaranteed high-floor scores.
+    //    Final-turn (Round 13) lock/tie/first-mover decisions are owned exclusively by
+    //    finalTurnEarlyStop, chooseFinalTurnHold, and Step 8.
+    if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD && !scoreboard.isFinalTurn) {
       protectLeadEarlyStop(context, pace, scoreboard)?.let {
         return it
       }
@@ -520,6 +522,12 @@ internal class AdvancedScoringPolicy(
     return null
   }
 
+  /**
+   * Late-game `PROTECT_LEAD` defensive early stops for multi-turn hands
+   * (`!scoreboard.isFinalTurn`). Round 13 single-category lock, tie, and first-mover decisions are
+   * handled by [finalTurnEarlyStop], `AdvancedHoldPolicy.chooseFinalTurnHold`, and the Step 8
+   * `Chance` guard.
+   */
   private fun protectLeadEarlyStop(
     context: BotTurnContext,
     pace: UpperBonusPace,

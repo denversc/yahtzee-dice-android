@@ -54,7 +54,7 @@ On each decision step (`rollCount` in `1..3`):
    `AdvancedScoringPolicy.earlyStop`. Commits immediately only on completed jackpots (`Yahtzee 50`,
    `Large Straight 40`), Round 13 (`isFinalTurn`) exact-max/pass/tie locks, made `Full House (25)`
    not broken by `CalculatedBreak`, made `Small Straight (30)` when `Large Straight` is closed or in
-   `PROTECT_LEAD`, unimprovable/high five-of-a-kinds when `Yahtzee` is closed, late-game
+   `PROTECT_LEAD`, unimprovable/high five-of-a-kinds when `Yahtzee` is closed, multi-turn late-game
    `PROTECT_LEAD` defensive high-floor stops, or the single-remaining-`Chance` all-`5`s/`6`s guard.
    Unlike Intermediate, **no Roll 2 "good enough" stops exist**.
 4. **Rolls 1 & 2 — Die Holding (`ReclaimSharpHolds`, `RerollAllWeakPairs`)**: Evaluates
@@ -298,13 +298,16 @@ stronger kickers, `Full House`, `Large Straight`, or `Yahtzee`, stopping early *
 5. Unimprovable / high five-of-a-kinds when `Yahtzee` is closed (`4`s/`5`s/`6`s matching upper, any
    upper `+35` clinch, matching upper with `Full House`/`4oK`/`3oK` closed, or five `6`s = `30` with
    `4oK`/`3oK`/`Chance` open);
-6. Late-game `PROTECT_LEAD` defensive high-floor stops: any open Upper `+35` clinch takes priority
-   over `Chance`/`3oK`/`4oK` (locking `4×+` clinches when `Yahtzee` is closed, rolling zero-risk
-   `3+`-die clinches for free upgrades, and locking `< 3`-die clinches immediately), followed by
-   `4oK >= 22` (`Yahtzee` closed, no bonus-alive matching `4`s–`6`s upper open), `3oK >= 25`
-   (`4oK`/`Yahtzee` closed, no bonus-alive `5`s–`6`s upper open), or safe `Chance >= 21` for
-   `CONSERVATIVE` / `>= 23` otherwise (preferring equal `Four of a Kind` with `Yahtzee` closed or
-   equal `Three of a Kind` over burning `Chance` when no live `Yahtzee` quad chase exists);
+6. Multi-turn late-game `PROTECT_LEAD` defensive high-floor stops (`!isFinalTurn`; Round 13 lock,
+   tie, and first-mover decisions are governed exclusively by `finalTurnEarlyStop`,
+   `chooseFinalTurnHold`, and the single-remaining-`Chance` guard below): any open Upper `+35`
+   clinch takes priority over `Chance`/`3oK`/`4oK` (locking `4×+` clinches when `Yahtzee` is closed,
+   rolling zero-risk `3+`-die clinches for free upgrades, and locking `< 3`-die clinches
+   immediately), followed by `4oK >= 22` (`Yahtzee` closed, no bonus-alive matching `4`s–`6`s upper
+   open), `3oK >= 25` (`4oK`/`Yahtzee` closed, no bonus-alive `5`s–`6`s upper open), or safe
+   `Chance >= 21` for `CONSERVATIVE` / `>= 23` otherwise (preferring equal `Four of a Kind` with
+   `Yahtzee` closed or equal `Three of a Kind` over burning `Chance` when no live `Yahtzee` quad
+   chase exists);
 7. Single-remaining-`Chance` all-`5`s/`6`s guard (unless `COMEBACK_SWING` still needs more points
    and at least one `5` can be rerolled); or
 8. A type-safe `AdvancedHoldOutcome.ScoreImmediate` commit from `AdvancedHoldPolicy.chooseHold`
@@ -424,8 +427,8 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematic
 
 | Format                                                      | Sample Size    | Seed           | Result                                                         |
 | ----------------------------------------------------------- | -------------- | -------------- | -------------------------------------------------------------- |
-| 2-Player (`1 Advanced` vs. `1 Intermediate`, alt. 1st turn) | `1,500` games  | `Random(5050)` | **70.9%** Advanced win rate (`1,063/1,500`, `14` ties)         |
-| 4-Player 2v2 (`2 Advanced` vs. `2 Intermediate`)            | `1,000` tables | `Random(9090)` | **75.6%** Advanced 1st-place (or tied 1st-place) (`756/1,000`) |
+| 2-Player (`1 Advanced` vs. `1 Intermediate`, alt. 1st turn) | `1,500` games  | `Random(5050)` | **71.8%** Advanced win rate (`1,077/1,500`, `13` ties)         |
+| 4-Player 2v2 (`2 Advanced` vs. `2 Intermediate`)            | `1,000` tables | `Random(9090)` | **74.2%** Advanced 1st-place (or tied 1st-place) (`742/1,000`) |
 
 ## Tier Routing (`KeepMonkey`)
 
