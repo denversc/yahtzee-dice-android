@@ -163,7 +163,7 @@ class DiePhysicsTest {
   }
 
   @Test
-  fun createTrayPlanAllHeldProducesEmptyMaxFinish() {
+  fun createTrayPlanAllHeldReturnsAllNullTrajectories() {
     val plan =
       DieRollTrajectory.createTrayPlan(
         diceValues = listOf(3, 3, 3, 3, 3),
@@ -171,8 +171,11 @@ class DiePhysicsTest {
         rollSequence = 7,
       )
     plan shouldBe listOf(null, null, null, null, null)
-    val maxFinish = plan.filterNotNull().maxOfOrNull { it.finishTimeSec } ?: 0f
-    maxFinish shouldBe 0f
+  }
+
+  @Test
+  fun fromAxisAngleReturnsIdentityForDegenerateZeroAxis() {
+    Quat.fromAxisAngle(0f, 0f, 0f, 1.25f) shouldBe Quat.IDENTITY
   }
 
   @Test

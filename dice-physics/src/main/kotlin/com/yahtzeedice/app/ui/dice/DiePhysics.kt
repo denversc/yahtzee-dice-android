@@ -10,6 +10,30 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
+private class Vec3(
+  val x: Float,
+  val y: Float,
+  val z: Float,
+) {
+  fun normalized(): Vec3? {
+    val len = hypot(hypot(x, y), z)
+    if (len < 1e-6f) return null
+    return Vec3(x / len, y / len, z / len)
+  }
+
+  companion object {
+    val UNIT_X = Vec3(1f, 0f, 0f)
+    val UNIT_Z = Vec3(0f, 0f, 1f)
+  }
+}
+
+/** Fast axis-angle quaternion for a pre-normalized unit [axis]. */
+private fun Quat.Companion.fromUnitAxisAngle(axis: Vec3, angleRad: Float): Quat {
+  val half = angleRad * 0.5f
+  val s = sin(half)
+  return Quat(axis.x * s, axis.y * s, axis.z * s, cos(half))
+}
+
 /** Unit quaternion representing a 3D orientation (x, y, z, w). */
 data class Quat(
   val x: Float,
@@ -81,16 +105,8 @@ data class Quat(
     private const val SQRT1_2 = 0.70710677f
 
     fun fromAxisAngle(ax: Float, ay: Float, az: Float, angleRad: Float): Quat {
-      val len = hypot(hypot(ax, ay), az)
-      if (len < 1e-6f) return IDENTITY
-      return fromUnitAxisAngle(ax / len, ay / len, az / len, angleRad)
-    }
-
-    /** Fast axis-angle quaternion for a pre-normalized unit axis `(ux, uy, uz)`. */
-    internal fun fromUnitAxisAngle(ux: Float, uy: Float, uz: Float, angleRad: Float): Quat {
-      val half = angleRad * 0.5f
-      val s = sin(half)
-      return Quat(ux * s, uy * s, uz * s, cos(half))
+      val axis = Vec3(ax, ay, az).normalized() ?: return IDENTITY
+      return fromUnitAxisAngle(axis, angleRad)
     }
 
     /**
@@ -110,7 +126,7 @@ data class Quat(
           else -> throw IllegalArgumentException("Die face must be in 1..6, got $face")
         }
       if (yawRad == 0f) return base
-      return (fromUnitAxisAngle(0f, 0f, 1f, yawRad) * base).normalized()
+      return (fromUnitAxisAngle(Vec3.UNIT_Z, yawRad) * base).normalized()
     }
   }
 }
@@ -134,12 +150,8 @@ private constructor(
   private val totalDurationSec: Float,
   private val airDurationSec: Float,
   private val rockDurationSec: Float,
-  private val axis1X: Float,
-  private val axis1Y: Float,
-  private val axis1Z: Float,
-  private val axis2X: Float,
-  private val axis2Y: Float,
-  private val axis2Z: Float,
+  private val axis1: Vec3,
+  private val axis2: Vec3,
   private val totalAngle1: Float,
   private val totalAngle2: Float,
   private val rockAmplitudeRad: Float,
@@ -150,17 +162,11 @@ private constructor(
     get() = delaySec + totalDurationSec
 
   fun evaluate(elapsedSec: Float): DiePose {
-    if (totalDurationSec <= 0f) {
-      return DiePose(rotation = targetRotation)
-    }
     val t = elapsedSec - delaySec
-    if (t >= totalDurationSec) {
+    if (totalDurationSec <= 0f || t >= totalDurationSec) {
       return DiePose(rotation = targetRotation)
     }
-    if (t <= 0f) {
-      return evaluateAtLocalTime(0f)
-    }
-    return evaluateAtLocalTime(t)
+    return evaluateAtLocalTime(t.coerceAtLeast(0f))
   }
 
   private fun evaluateAtLocalTime(t: Float): DiePose {
@@ -188,21 +194,15 @@ private constructor(
     // 3. Continuous decelerating quaternion tumble converging exactly to targetRotation.
     val u = sampleAngularProgress(t)
     val rem = 1f - u
-    val q1 = Quat.fromUnitAxisAngle(axis1X, axis1Y, axis1Z, -rem * totalAngle1)
-    val q2 =
-      Quat.fromUnitAxisAngle(
-        axis2X,
-        axis2Y,
-        axis2Z,
-        -rem.toDouble().pow(1.75).toFloat() * totalAngle2,
-      )
+    val q1 = Quat.fromUnitAxisAngle(axis1, -rem * totalAngle1)
+    val q2 = Quat.fromUnitAxisAngle(axis2, -rem.toDouble().pow(1.75).toFloat() * totalAngle2)
     var q = q2 * (q1 * targetRotation)
 
     // 4. Short damped final rock on felt after last touchdown.
     if (t >= airDurationSec && rockDurationSec > 0.001f) {
       val rt = ((t - airDurationSec) / rockDurationSec).coerceIn(0f, 1f)
       val rockAngle = rockAmplitudeRad * exp(-rt * 4.2f) * sin(rt * PI.toFloat() * 2.1f)
-      q = Quat.fromUnitAxisAngle(axis1X, axis1Y, axis1Z, rockAngle) * q
+      q = Quat.fromUnitAxisAngle(axis1, rockAngle) * q
     }
 
     return DiePose(offsetXNorm = dx, offsetYNorm = dy, heightNorm = z, rotation = q)
@@ -280,18 +280,12 @@ private constructor(
       val airTotal = totalDurationSec * (1f - ROCK_FRACTION)
       val rockDur = totalDurationSec - airTotal
 
-      val ax1X = rng.nextFloat() * 1.4f - 0.7f
+      val rawAx1X = rng.nextFloat() * 1.4f - 0.7f
       val ax1Y = rng.nextFloat() * 1.4f - 0.7f
       val ax1Z = (rng.nextFloat() - 0.5f) * 0.4f
-      val rawAx1X = if (hypot(ax1X, ax1Y) < 0.35f) 0.85f else ax1X
-      val rawAx1Y = ax1Y
-      val rawAx1Z = ax1Z
-      val len1 = hypot(hypot(rawAx1X, rawAx1Y), rawAx1Z)
-
-      val rawAx2X = -rawAx1Y
-      val rawAx2Y = rawAx1X
-      val rawAx2Z = 0.3f
-      val len2 = hypot(hypot(rawAx2X, rawAx2Y), rawAx2Z)
+      val ax1X = if (hypot(rawAx1X, ax1Y) < 0.35f) 0.85f else rawAx1X
+      val axis1 = Vec3(ax1X, ax1Y, ax1Z).normalized() ?: Vec3.UNIT_X
+      val axis2 = Vec3(-ax1Y, ax1X, 0.3f).normalized() ?: Vec3.UNIT_Z
 
       val fullTurns = 2 + rng.nextInt(2) // 2 or 3 full revolutions
       val dir = if (rng.nextBoolean()) 1f else -1f
@@ -306,12 +300,8 @@ private constructor(
         totalDurationSec = totalDurationSec,
         airDurationSec = airTotal,
         rockDurationSec = rockDur,
-        axis1X = rawAx1X / len1,
-        axis1Y = rawAx1Y / len1,
-        axis1Z = rawAx1Z / len1,
-        axis2X = rawAx2X / len2,
-        axis2Y = rawAx2Y / len2,
-        axis2Z = rawAx2Z / len2,
+        axis1 = axis1,
+        axis2 = axis2,
         totalAngle1 = totalAngle1,
         totalAngle2 = totalAngle2,
         rockAmplitudeRad = rockAmp,
