@@ -5,7 +5,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -250,76 +252,77 @@ private fun PlayerSetupCard(
             val dragHandleModifier =
               if (canReorder) {
                 Modifier.pointerInput(index) {
-                  detectVerticalDragGestures(
-                    onDragStart = {
-                      focusManager.clearFocus()
-                      draggingIndex = index
-                      dragOffsetY = 0f
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    onDragEnd = {
-                      draggingIndex = null
-                      dragOffsetY = 0f
-                    },
-                    onDragCancel = {
-                      draggingIndex = null
-                      dragOffsetY = 0f
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                      change.consume()
-                      var currentIdx = draggingIndex ?: return@detectVerticalDragGestures
-                      dragOffsetY += dragAmount
-                      while (currentIdx < latestPlayers.lastIndex) {
-                        val nextHeight =
-                          rowHeightsPx[currentIdx + 1]?.toFloat()
-                            ?: rowHeightsPx[currentIdx]?.toFloat()
-                            ?: break
-                        val stride = nextHeight + rowGapPx
-                        if (dragOffsetY >= stride * DRAG_SWAP_THRESHOLD_FRACTION) {
-                          val displacedSlot = currentIdx
-                          latestOnMovePlayer(currentIdx, currentIdx + 1)
-                          scope.launch {
-                            val anim = neighborOffsets.getOrPut(displacedSlot) { Animatable(0f) }
-                            anim.snapTo(stride)
-                            anim.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                  awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    focusManager.clearFocus()
+                    draggingIndex = index
+                    dragOffsetY = 0f
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    try {
+                      while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val dragAmount = change.positionChange().y
+                        if (dragAmount == 0f) continue
+                        change.consume()
+                        var currentIdx = draggingIndex ?: break
+                        dragOffsetY += dragAmount
+                        while (currentIdx < latestPlayers.lastIndex) {
+                          val nextHeight =
+                            rowHeightsPx[currentIdx + 1]?.toFloat()
+                              ?: rowHeightsPx[currentIdx]?.toFloat()
+                              ?: break
+                          val stride = nextHeight + rowGapPx
+                          if (dragOffsetY >= stride * DRAG_SWAP_THRESHOLD_FRACTION) {
+                            val displacedSlot = currentIdx
+                            latestOnMovePlayer(currentIdx, currentIdx + 1)
+                            scope.launch {
+                              val anim = neighborOffsets.getOrPut(displacedSlot) { Animatable(0f) }
+                              anim.snapTo(stride)
+                              anim.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                            }
+                            currentIdx++
+                            draggingIndex = currentIdx
+                            dragOffsetY -= stride
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                          } else {
+                            break
                           }
-                          currentIdx++
-                          draggingIndex = currentIdx
-                          dragOffsetY -= stride
-                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        } else {
-                          break
+                        }
+                        while (currentIdx > 0) {
+                          val prevHeight =
+                            rowHeightsPx[currentIdx - 1]?.toFloat()
+                              ?: rowHeightsPx[currentIdx]?.toFloat()
+                              ?: break
+                          val stride = prevHeight + rowGapPx
+                          if (dragOffsetY <= -stride * DRAG_SWAP_THRESHOLD_FRACTION) {
+                            val displacedSlot = currentIdx
+                            latestOnMovePlayer(currentIdx, currentIdx - 1)
+                            scope.launch {
+                              val anim = neighborOffsets.getOrPut(displacedSlot) { Animatable(0f) }
+                              anim.snapTo(-stride)
+                              anim.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                            }
+                            currentIdx--
+                            draggingIndex = currentIdx
+                            dragOffsetY += stride
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                          } else {
+                            break
+                          }
+                        }
+                        if (currentIdx == 0 && dragOffsetY < 0f) {
+                          dragOffsetY = 0f
+                        } else if (currentIdx == latestPlayers.lastIndex && dragOffsetY > 0f) {
+                          dragOffsetY = 0f
                         }
                       }
-                      while (currentIdx > 0) {
-                        val prevHeight =
-                          rowHeightsPx[currentIdx - 1]?.toFloat()
-                            ?: rowHeightsPx[currentIdx]?.toFloat()
-                            ?: break
-                        val stride = prevHeight + rowGapPx
-                        if (dragOffsetY <= -stride * DRAG_SWAP_THRESHOLD_FRACTION) {
-                          val displacedSlot = currentIdx
-                          latestOnMovePlayer(currentIdx, currentIdx - 1)
-                          scope.launch {
-                            val anim = neighborOffsets.getOrPut(displacedSlot) { Animatable(0f) }
-                            anim.snapTo(-stride)
-                            anim.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                          }
-                          currentIdx--
-                          draggingIndex = currentIdx
-                          dragOffsetY += stride
-                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        } else {
-                          break
-                        }
-                      }
-                      if (currentIdx == 0 && dragOffsetY < 0f) {
-                        dragOffsetY = 0f
-                      } else if (currentIdx == latestPlayers.lastIndex && dragOffsetY > 0f) {
-                        dragOffsetY = 0f
-                      }
-                    },
-                  )
+                    } finally {
+                      draggingIndex = null
+                      dragOffsetY = 0f
+                    }
+                  }
                 }
               } else {
                 Modifier
