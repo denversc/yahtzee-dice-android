@@ -26,8 +26,9 @@ internal data class AdvancedScoreChoice(
  *   unimprovable five-of-a-kinds, late-game `PROTECT_LEAD` floors, and single-remaining-`Chance`
  *   all-`5`s/`6`s guards.
  * - `CalculatedBreak`: breaks made high Full Houses (`5`s/`6`s on Roll 1, `6`s on Roll 2 when
- *   justified) and any comeback Full House when banking `25` leaves the bot short of its target and
- *   a higher-upside box is live from holding the triple.
+ *   justified) and any comeback Full House when banking `25` still leaves the bot's projected
+ *   finish short of its target and a non-mandatory higher-upside box is live from holding the
+ *   triple.
  * - `ClinicalRoll3AndBonus`: full opportunity-cost reservation costs, strong `PaceAware` Upper
  *   Bonus accounting, tight `Chance` `SafetyNet` through Round 10, ruthless `SmartDumps`, and
  *   `LateGame` scoreboard posture adjustments.
@@ -164,22 +165,34 @@ internal class AdvancedScoringPolicy(
     val tripleFace = context.faceCounts.entries.firstOrNull { it.value == 3 }?.key ?: return false
     val bonusAlive = pace.isRealisticallyReachable && !pace.isClinched
 
-    // COMEBACK_SWING: break ANY made Full House (even 1s-4s) whenever banking 25 leaves the bot
-    // short of pointsNeededToTieTarget (needed > 25) AND an open higher-upside box capable of
-    // advancing toward the target is live from holding the triple.
+    // COMEBACK_SWING: check post-bank projection first; if banking 25 still leaves our projected
+    // finish short of targetScore, apply the non-mandatory-leg theorem so we only break when a
+    // live higher-upside box can reach needed WITHOUT Full House (25) AND banking 25 cannot reach
+    // needed without that box. If banking 25 already catches/passes targetScore on projection,
+    // fall through to normal NEUTRAL CalculatedBreak rules.
     if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
       val needed = scoreboard.pointsNeededToTieTarget ?: return false
+      val targetScore = scoreboard.targetProjectedScore ?: return false
       if (needed <= YahtzeeRules.FULL_HOUSE_POINTS) return false
-      return hasComebackFullHouseUpside(
-        tripleFace = tripleFace,
-        open = open,
-        pace = pace,
-        needed = needed,
-      )
+
+      val cardAfterFullHouse =
+        context.player.copy(
+          scores =
+            context.player.scores + (YahtzeeCategory.FULL_HOUSE to YahtzeeRules.FULL_HOUSE_POINTS),
+        )
+      if (BotScoreboardAnalyzer.projectTypicalFinish(cardAfterFullHouse) < targetScore) {
+        return hasComebackFullHouseUpside(
+          tripleFace = tripleFace,
+          open = open,
+          pace = pace,
+          needed = needed,
+        )
+      }
     }
 
-    // Normal play (NEUTRAL): never break 1s-4s Full Houses, and require >= 4 turns remaining so
-    // Full House stays readily re-hittable across the rest of the game.
+    // Normal play (NEUTRAL, or COMEBACK_SWING where banking 25 already catches target projection):
+    // never break 1s-4s Full Houses, and require >= 4 turns remaining so Full House stays readily
+    // re-hittable across the rest of the game.
     if (tripleFace < 5 || scoreboard.turnsRemaining < BREAK_FULL_HOUSE_MIN_TURNS_REMAINING) {
       return false
     }
@@ -215,30 +228,94 @@ internal class AdvancedScoringPolicy(
   ): Boolean {
     // 1. Yahtzee (50 > 25) is live from any triple (1s-6s).
     if (YahtzeeCategory.YAHTZEE in open) {
-      val maxTotal =
-        YahtzeeRules.YAHTZEE_POINTS + maxRemainingGainWithout(YahtzeeCategory.YAHTZEE, open, pace)
-      if (maxTotal >= needed) return true
+      val otherWithoutFhAndYahtzee =
+        maxRemainingGainExcluding(
+          excluded = setOf(YahtzeeCategory.FULL_HOUSE, YahtzeeCategory.YAHTZEE),
+          openCategories = open,
+          pace = pace,
+        )
+      if (
+        YahtzeeRules.YAHTZEE_POINTS + otherWithoutFhAndYahtzee >= needed &&
+          YahtzeeRules.FULL_HOUSE_POINTS + otherWithoutFhAndYahtzee < needed
+      ) {
+        return true
+      }
     }
 
     // 2. Four of a Kind (> 25 requires 5s or 6s triple: 4*5+6=26, 5*6=30).
     if (YahtzeeCategory.FOUR_OF_A_KIND in open) {
       val fourKindMax = if (tripleFace == 6) 30 else 4 * tripleFace + 6
       if (fourKindMax > YahtzeeRules.FULL_HOUSE_POINTS) {
-        val otherMax = maxRemainingGainWithout(YahtzeeCategory.FOUR_OF_A_KIND, open, pace)
-        if (fourKindMax + otherMax >= needed) return true
+        val otherWithoutFhAnd4oK =
+          maxRemainingGainExcluding(
+            excluded = setOf(YahtzeeCategory.FULL_HOUSE, YahtzeeCategory.FOUR_OF_A_KIND),
+            openCategories = open,
+            pace = pace,
+          )
+        if (
+          fourKindMax + otherWithoutFhAnd4oK >= needed &&
+            YahtzeeRules.FULL_HOUSE_POINTS + otherWithoutFhAnd4oK < needed
+        ) {
+          return true
+        }
       }
     }
 
-    // 3. Matching Upper box with raw points + potential +35 bonus clinch exceeding 25.
+    // 3. Matching Upper box with realistic 4-of-a-kind (+ possible +35 clinch) exceeding 25;
+    //    only allow 5-of-a-kind clinch when even banking Full House (25) + 4-of-a-kind in that
+    //    upper box cannot reach needed.
     val matchingUpper = YahtzeeCategory.forFace(tripleFace)
     if (matchingUpper in open) {
-      val maxUpper = YahtzeeRules.DICE_COUNT * tripleFace
-      val clinch =
-        if (pace.wouldClinch(matchingUpper, maxUpper)) YahtzeeRules.UPPER_BONUS_POINTS else 0
-      val upperPotential = maxUpper + clinch
-      if (upperPotential > YahtzeeRules.FULL_HOUSE_POINTS) {
-        val otherMax = maxRemainingGainWithout(matchingUpper, open, pace)
-        if (upperPotential + otherMax >= needed) return true
+      val otherWithoutFhAndUpper =
+        maxRemainingGainExcluding(
+          excluded = setOf(YahtzeeCategory.FULL_HOUSE, matchingUpper),
+          openCategories = open,
+          pace = pace,
+        )
+      if (YahtzeeRules.FULL_HOUSE_POINTS + otherWithoutFhAndUpper < needed) {
+        val fourKindUpper = 4 * tripleFace
+        val fourKindClinch =
+          if (pace.wouldClinch(matchingUpper, fourKindUpper)) YahtzeeRules.UPPER_BONUS_POINTS else 0
+        val fourKindPotential = fourKindUpper + fourKindClinch
+        val otherAfterFourKind =
+          maxRemainingGainExcluding(
+            excluded = setOf(YahtzeeCategory.FULL_HOUSE, matchingUpper),
+            openCategories = open,
+            currentUpperSubtotal = pace.currentUpperSubtotal + fourKindUpper,
+            bonusAlreadyClinched = pace.isClinched || fourKindClinch > 0,
+          )
+        if (
+          fourKindPotential > YahtzeeRules.FULL_HOUSE_POINTS &&
+            fourKindPotential + otherAfterFourKind >= needed
+        ) {
+          return true
+        }
+
+        val maxWithBankAndFourKind =
+          YahtzeeRules.FULL_HOUSE_POINTS + fourKindPotential + otherAfterFourKind
+        if (maxWithBankAndFourKind < needed) {
+          val fiveKindUpper = YahtzeeRules.DICE_COUNT * tripleFace
+          val fiveKindClinch =
+            if (pace.wouldClinch(matchingUpper, fiveKindUpper)) {
+              YahtzeeRules.UPPER_BONUS_POINTS
+            } else {
+              0
+            }
+          val fiveKindPotential = fiveKindUpper + fiveKindClinch
+          val otherAfterFiveKind =
+            maxRemainingGainExcluding(
+              excluded = setOf(YahtzeeCategory.FULL_HOUSE, matchingUpper),
+              openCategories = open,
+              currentUpperSubtotal = pace.currentUpperSubtotal + fiveKindUpper,
+              bonusAlreadyClinched = pace.isClinched || fiveKindClinch > 0,
+            )
+          if (
+            fiveKindPotential > YahtzeeRules.FULL_HOUSE_POINTS &&
+              fiveKindPotential + otherAfterFiveKind >= needed
+          ) {
+            return true
+          }
+        }
       }
     }
 
@@ -305,7 +382,7 @@ internal class AdvancedScoringPolicy(
     val immediateGain = points + bonusDelta
 
     // Always stop when the single remaining category is already at its maximum possible score.
-    val maxPoints = maxPossibleCategoryPoints(lastCategory)
+    val maxPoints = maxCategoryPoints(lastCategory)
     if (points >= maxPoints) {
       val reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD && points > 0) {
@@ -316,19 +393,20 @@ internal class AdvancedScoringPolicy(
       return AdvancedScoreChoice(lastCategory, reason)
     }
 
-    // Multiplayer exact-tie / outright-pass evaluation on the final turn.
+    // Multiplayer exact-tie / outright-pass evaluation on the final turn (only when all opponents
+    // have completed Round 13 so we never stop early against an unfinalized projection).
     val targetNeededToTie =
-      when (scoreboard.mode) {
-        ScoreboardMode.COMEBACK_SWING -> scoreboard.pointsNeededToTieTarget
-        ScoreboardMode.PROTECT_LEAD ->
-          if (allOpponentsComplete) {
+      if (!allOpponentsComplete) {
+        null
+      } else {
+        when (scoreboard.mode) {
+          ScoreboardMode.COMEBACK_SWING -> scoreboard.pointsNeededToTieTarget
+          ScoreboardMode.PROTECT_LEAD ->
             scoreboard.closestChallengerProjected?.let {
               (it - scoreboard.myCurrentScore).coerceAtLeast(0)
             }
-          } else {
-            null
-          }
-        ScoreboardMode.NEUTRAL -> null
+          ScoreboardMode.NEUTRAL -> null
+        }
       }
 
     if (targetNeededToTie != null) {
@@ -381,7 +459,7 @@ internal class AdvancedScoringPolicy(
     if (category.isUpper) {
       val face = requireNotNull(category.faceValue)
       val count = context.faceCounts[face] ?: 0
-      if (count == 4) {
+      if (count in 1..4) {
         val floorPoints = count * face
         val floorGain =
           floorPoints +
@@ -390,13 +468,16 @@ internal class AdvancedScoringPolicy(
       }
     }
 
-    if (
-      category == YahtzeeCategory.FOUR_OF_A_KIND ||
-        category == YahtzeeCategory.THREE_OF_A_KIND ||
-        category == YahtzeeCategory.CHANCE
-    ) {
+    if (category == YahtzeeCategory.FOUR_OF_A_KIND) {
       val quadFace = context.faceCounts.entries.firstOrNull { it.value == 4 }?.key
       if (quadFace != null && 1 in context.dice && quadFace != 1) {
+        return true
+      }
+    }
+
+    if (category == YahtzeeCategory.THREE_OF_A_KIND || category == YahtzeeCategory.CHANCE) {
+      val quadFace = context.faceCounts.entries.firstOrNull { it.value == 4 }?.key
+      if (quadFace != null && quadFace >= 5 && 1 in context.dice) {
         return true
       }
     }
@@ -448,14 +529,32 @@ internal class AdvancedScoringPolicy(
     val scores = context.eligibleScores
     val yahtzeeClosed = YahtzeeCategory.YAHTZEE !in open
 
-    if (yahtzeeClosed) {
-      for (face in 6 downTo 4) {
+    // Any open Upper category that immediately clinches the +35 Upper Bonus takes priority over
+    // burning Chance, 3oK, or 4oK: lock 4-of-a-kind clinches immediately when Yahtzee is closed,
+    // roll zero-risk 3+ matching dice for free upgrades, and lock < 3-die clinches right away so
+    // holdPolicy never drops the clinching die or burns Chance.
+    val clinchingUpperFaces =
+      (6 downTo 1).mapNotNull { face ->
         val cat = YahtzeeCategory.forFace(face)
-        val pts = scores[cat] ?: continue
-        if (pts >= 4 * face && pace.wouldClinch(cat, pts)) {
-          return AdvancedScoreChoice(cat, AdvancedScoreReason.PROTECT_LEAD)
-        }
+        val pts = scores[cat] ?: return@mapNotNull null
+        if (pace.wouldClinch(cat, pts)) Triple(face, cat, pts) else null
       }
+    if (clinchingUpperFaces.isNotEmpty()) {
+      if (yahtzeeClosed) {
+        clinchingUpperFaces
+          .firstOrNull { (face, _, pts) -> pts >= 4 * face }
+          ?.let { (_, cat, _) ->
+            return AdvancedScoreChoice(cat, AdvancedScoreReason.PROTECT_LEAD)
+          }
+      }
+      if (clinchingUpperFaces.any { (face, _, _) -> (context.faceCounts[face] ?: 0) >= 3 }) {
+        return null
+      }
+      val bestClinch =
+        clinchingUpperFaces.maxWith(
+          compareBy<Triple<Int, YahtzeeCategory, Int>> { it.third }.thenBy { it.first },
+        )
+      return AdvancedScoreChoice(bestClinch.second, AdvancedScoreReason.PROTECT_LEAD)
     }
 
     val fourKind = scores[YahtzeeCategory.FOUR_OF_A_KIND] ?: 0
@@ -508,6 +607,18 @@ internal class AdvancedScoringPolicy(
           (scoreboard.closestChallengerProjected != null &&
             scoreboard.myCurrentScore + chanceScore >= scoreboard.closestChallengerProjected))
     ) {
+      if (fourKind >= chanceScore && yahtzeeClosed) {
+        return AdvancedScoreChoice(
+          category = YahtzeeCategory.FOUR_OF_A_KIND,
+          reason = AdvancedScoreReason.PROTECT_LEAD,
+        )
+      }
+      if (threeKind >= chanceScore) {
+        return AdvancedScoreChoice(
+          category = YahtzeeCategory.THREE_OF_A_KIND,
+          reason = AdvancedScoreReason.PROTECT_LEAD,
+        )
+      }
       return AdvancedScoreChoice(
         category = YahtzeeCategory.CHANCE,
         reason = AdvancedScoreReason.PROTECT_LEAD,
@@ -572,7 +683,7 @@ internal class AdvancedScoringPolicy(
         turnsRemaining >= 2 &&
         scoreboard.pointsNeededToTieTarget != null
     ) {
-      val remainingMax = maxRemainingGainWithout(category, context.openCategories, pace)
+      val remainingMax = maxRemainingGainExcluding(setOf(category), context.openCategories, pace)
       if (remainingMax < scoreboard.pointsNeededToTieTarget) {
         utility -= COMEBACK_NEEDED_OUT_PENALTY
       }
@@ -646,29 +757,6 @@ internal class AdvancedScoringPolicy(
       otherOpenUpper.map { requireNotNull(it.faceValue) }.sortedDescending().take(2).sum()
     return pace.currentUpperSubtotal + points + parSum + upsideSum <
       YahtzeeRules.UPPER_BONUS_THRESHOLD
-  }
-
-  private fun maxRemainingGainWithout(
-    excluded: YahtzeeCategory,
-    openCategories: Set<YahtzeeCategory>,
-    pace: UpperBonusPace,
-  ): Int {
-    val remaining = openCategories.filter { it != excluded }
-    val boxMax = remaining.sumOf(::maxPossibleCategoryPoints)
-    val maxUpperAdded =
-      remaining
-        .filter { it.isUpper }
-        .sumOf { YahtzeeRules.DICE_COUNT * requireNotNull(it.faceValue) }
-    val bonus =
-      if (
-        !pace.isClinched &&
-          pace.currentUpperSubtotal + maxUpperAdded >= YahtzeeRules.UPPER_BONUS_THRESHOLD
-      ) {
-        YahtzeeRules.UPPER_BONUS_POINTS
-      } else {
-        0
-      }
-    return boxMax + bonus
   }
 
   private fun breakUtilityTie(
@@ -765,23 +853,6 @@ internal class AdvancedScoringPolicy(
       else -> 0.04f
     }
 
-  private fun maxPossibleCategoryPoints(category: YahtzeeCategory): Int =
-    when (category) {
-      YahtzeeCategory.ONES -> 5
-      YahtzeeCategory.TWOS -> 10
-      YahtzeeCategory.THREES -> 15
-      YahtzeeCategory.FOURS -> 20
-      YahtzeeCategory.FIVES -> 25
-      YahtzeeCategory.SIXES -> 30
-      YahtzeeCategory.THREE_OF_A_KIND -> 30
-      YahtzeeCategory.FOUR_OF_A_KIND -> 30
-      YahtzeeCategory.FULL_HOUSE -> YahtzeeRules.FULL_HOUSE_POINTS
-      YahtzeeCategory.SMALL_STRAIGHT -> YahtzeeRules.SMALL_STRAIGHT_POINTS
-      YahtzeeCategory.LARGE_STRAIGHT -> YahtzeeRules.LARGE_STRAIGHT_POINTS
-      YahtzeeCategory.YAHTZEE -> YahtzeeRules.YAHTZEE_POINTS
-      YahtzeeCategory.CHANCE -> 30
-    }
-
   companion object {
     private const val PAR_DICE_COUNT = 3
     private const val BREAK_FULL_HOUSE_MIN_TURNS_REMAINING = 4
@@ -800,4 +871,55 @@ internal class AdvancedScoringPolicy(
     private const val COMEBACK_NEEDED_OUT_PENALTY = 25.0f
     private const val TIE_EPSILON = 0.05f
   }
+}
+
+internal fun maxCategoryPoints(category: YahtzeeCategory): Int =
+  when (category) {
+    YahtzeeCategory.ONES -> 5
+    YahtzeeCategory.TWOS -> 10
+    YahtzeeCategory.THREES -> 15
+    YahtzeeCategory.FOURS -> 20
+    YahtzeeCategory.FIVES -> 25
+    YahtzeeCategory.SIXES -> 30
+    YahtzeeCategory.THREE_OF_A_KIND -> 30
+    YahtzeeCategory.FOUR_OF_A_KIND -> 30
+    YahtzeeCategory.FULL_HOUSE -> YahtzeeRules.FULL_HOUSE_POINTS
+    YahtzeeCategory.SMALL_STRAIGHT -> YahtzeeRules.SMALL_STRAIGHT_POINTS
+    YahtzeeCategory.LARGE_STRAIGHT -> YahtzeeRules.LARGE_STRAIGHT_POINTS
+    YahtzeeCategory.YAHTZEE -> YahtzeeRules.YAHTZEE_POINTS
+    YahtzeeCategory.CHANCE -> 30
+  }
+
+internal fun maxRemainingGainExcluding(
+  excluded: Set<YahtzeeCategory>,
+  openCategories: Set<YahtzeeCategory>,
+  pace: UpperBonusPace,
+): Int =
+  maxRemainingGainExcluding(
+    excluded = excluded,
+    openCategories = openCategories,
+    currentUpperSubtotal = pace.currentUpperSubtotal,
+    bonusAlreadyClinched = pace.isClinched,
+  )
+
+internal fun maxRemainingGainExcluding(
+  excluded: Set<YahtzeeCategory>,
+  openCategories: Set<YahtzeeCategory>,
+  currentUpperSubtotal: Int,
+  bonusAlreadyClinched: Boolean,
+): Int {
+  val remaining = openCategories.filter { it !in excluded }
+  val boxMax = remaining.sumOf(::maxCategoryPoints)
+  val maxUpperAdded =
+    remaining.filter { it.isUpper }.sumOf { YahtzeeRules.DICE_COUNT * requireNotNull(it.faceValue) }
+  val bonus =
+    if (
+      !bonusAlreadyClinched &&
+        currentUpperSubtotal + maxUpperAdded >= YahtzeeRules.UPPER_BONUS_THRESHOLD
+    ) {
+      YahtzeeRules.UPPER_BONUS_POINTS
+    } else {
+      0
+    }
+  return boxMax + bonus
 }

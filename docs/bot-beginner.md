@@ -256,7 +256,7 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules):
 | `Monkey`                       | `97.2`          | `0.0%`                   | `17.4`                | Baseline random play (`2,000` games, `Random(2026)`)                      |
 | `Beginner`                     | `165.1`         | `0.3%`                   | `17.8`                | `2.02` avg zeroes; `+67.9` pts above Monkey (`2,000` games)               |
 | `Intermediate` _(all 4 temp.)_ | `201.3–204.0`   | `4.0%–7.6%`              | `21.7` _(`BALANCED`)_ | `+36.2` to `+38.9` pts above Beginner (`2,000` games each)                |
-| `Advanced` _(all 4 temp.)_     | `230.6–231.9`   | `53.1%–58.2%`            | `21.5` _(`BALANCED`)_ | `+28.5` to `+29.8` pts above Intermediate `BALANCED` (`2,000` games each) |
+| `Advanced` _(all 4 temp.)_     | `232.0–232.5`   | `54.3%–58.2%`            | `21.4` _(`BALANCED`)_ | `+29.9` to `+30.4` pts above Intermediate `BALANCED` (`2,000` games each) |
 
 - **Head-to-head vs. Monkey**: In 1,500 alternating-start 2-player games (`Random(3030)`), Beginner
   beats Monkey **`94.1%`** of the time (`1,411/1,500`).

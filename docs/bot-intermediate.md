@@ -15,14 +15,14 @@ Yahtzee rules in this app use standard 13-category scoring with the `+35` Upper 
 | 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_             | Pure random holds and category picks                                                                                                                                         | Implemented (`MonkeyBotStrategy`)                                                       |
 | 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_           | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard                               | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))             |
 | 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_     | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score                      | Implemented (`IntermediateBotStrategy`, pure logic)                                     |
-| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~230.6–231.9` _(`BALANCED`: `231.9`)_ | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic; see [bot-advanced.md](bot-advanced.md)) |
+| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~232.0–232.5` _(`BALANCED`: `232.5`)_ | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic; see [bot-advanced.md](bot-advanced.md)) |
 | 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~246–248` _(13-box optimum, target)_  | Full 13-round mastery                                                                                                                                                        | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)     |
 
 ### Design Philosophy
 
 - **Calibrated strength (`Around200`, `~201–204` avg)**: Clearly stronger than Beginner (`165.1`
   avg) by `+36.2` to `+38.9` points, matching a realistic regular adult player while leaving a wide,
-  tangible `+29.8`-point step up to **Advanced** (`231.9` `BALANCED`; see
+  tangible `+30.4`-point step up to **Advanced** (`232.5` `BALANCED`; see
   [bot-advanced.md](bot-advanced.md)) and **Expert** (`~246–248`). See
   [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) for exact
   `BotBenchmarkTest` measurements across all four hidden temperaments and multiplayer tables.
@@ -133,7 +133,7 @@ Intermediate inherits Beginner's `Sticky` hold-mask behavior through `BotHoldMas
 Breaking a completed `Full House` (such as holding `6-6-6` from `6-6-6-2-2` to hunt
 `Four of a Kind`, `Yahtzee`, or a massive `Sixes` total) is intentionally **excluded** from normal
 play (`NEUTRAL`) and defensive play (`PROTECT_LEAD`), preserving a crisp strategic boundary below
-**Advanced** (`~230.6–231.9`; see [bot-advanced.md](bot-advanced.md)).
+**Advanced** (`~232.0–232.5`; see [bot-advanced.md](bot-advanced.md)).
 
 - **Sole `COMEBACK_SWING` exception**: Intermediate refuses the early stop on a made `Full House`
   only in `COMEBACK_SWING` when `{FULL_HOUSE, YAHTZEE}` are the final 2 open boxes (`open.size == 2`

@@ -12,8 +12,9 @@ import kotlin.random.Random
  * Behavior:
  * - **`SqueezeEveryRoll` & `CalculatedBreak`**: Never settles on Roll 2 "good enough" stops;
  *   intentionally breaks made high Full Houses (`5`s/`6`s on Roll 1, `6`s on Roll 2 when justified)
- *   and any comeback Full House when banking `25` leaves the bot short of its target and a
- *   higher-upside box is live, emitting [BotIntent.BreakFullHouse] with [BotDecisionPacing.HIGH].
+ *   and any comeback Full House when banking `25` leaves the bot's projected finish short of its
+ *   target and a non-mandatory higher-upside box is live, emitting [BotIntent.BreakFullHouse] with
+ *   [BotDecisionPacing.HIGH].
  * - **`ReclaimSharpHolds` & `RerollAllWeakPairs`**: Reclaims sharp Roll 1–2 holds
  *   (`GappedStraights`, `PreferHighSingles`, `UpperOverTwoPair`, low-quad Full House splits, `Three
  *   of a Kind` kicker holds, `2-die` straight seeds) and tosses dead low Roll 1 pairs when `Full
@@ -57,12 +58,9 @@ class AdvancedBotStrategy(
       return annotateScore(context, pace, choice)
     }
 
-    val holdChoice = holdPolicy.chooseHold(context, pace, scoreboard, random)
-    return if (holdChoice != null) {
-      annotateHold(context, scoreboard, holdChoice)
-    } else {
-      val fallbackChoice = scoringPolicy.chooseCategory(context, pace, scoreboard, random)
-      annotateScore(context, pace, fallbackChoice)
+    return when (val outcome = holdPolicy.chooseHold(context, pace, scoreboard, random)) {
+      is AdvancedHoldOutcome.Hold -> annotateHold(context, scoreboard, outcome.choice)
+      is AdvancedHoldOutcome.ScoreImmediate -> annotateScore(context, pace, outcome.choice)
     }
   }
 
