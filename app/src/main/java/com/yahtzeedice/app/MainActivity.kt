@@ -127,13 +127,20 @@ private fun YahtzeeApp(
               GamePhase.SETUP ->
                 SetupScreen(
                   players = uiState.setupPlayers,
+                  activeProfiles = uiState.activeProfiles,
+                  orderRandomized = uiState.orderRandomized,
                   defaultBotIntelligence = uiState.defaultBotIntelligence,
                   canCancel = uiState.canCancelSetup,
+                  onOrderRandomizedChange = viewModel::setOrderRandomized,
                   onNameChange = viewModel::updateSetupPlayerName,
                   onBotIntelligenceChange = viewModel::updateSetupBotIntelligence,
                   onColorChange = viewModel::updateSetupPlayerColor,
                   onMovePlayer = viewModel::moveSetupPlayer,
-                  onAddHuman = viewModel::addSetupHuman,
+                  onAddGuest = viewModel::addSetupGuest,
+                  onAddProfile = viewModel::addSetupProfile,
+                  onCreateAndAddProfile = { name, colorIndex ->
+                    viewModel.createAndAddHumanProfile(name = name, colorIndex = colorIndex)
+                  },
                   onAddBot = viewModel::addSetupBot,
                   onRemovePlayer = viewModel::removeSetupPlayer,
                   onStartGame = viewModel::startGameFromSetup,
