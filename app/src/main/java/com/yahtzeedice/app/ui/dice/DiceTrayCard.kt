@@ -185,8 +185,7 @@ internal fun DiceTrayCard(
   val onSurfaceColor = MaterialTheme.colorScheme.onSurface
 
   // Keep the compiled AGSL shader alive across turns (outside `if (game.rollCount > 0)`).
-  val shaderController = remember { DiceTrayShaderController() }
-  val shaderBrush = remember(shaderController) { ShaderBrush(shaderController.shader) }
+  val shaderHandle = rememberDiceTrayShader()
 
   var trayRootOffset by remember { mutableStateOf(Offset.Zero) }
   val slotCentersInRoot = remember {
@@ -289,8 +288,8 @@ internal fun DiceTrayCard(
       DiceTrayShaderCanvas(
         isDark = isDark,
         onSurfaceColor = onSurfaceColor,
-        shaderController = shaderController,
-        shaderBrush = shaderBrush,
+        shaderController = shaderHandle.controller,
+        shaderBrush = shaderHandle.brush,
         diePoses = animState.poses,
         slotCentersInRoot = slotCentersInRoot,
         frameTickProvider = { frameTick },
@@ -482,12 +481,7 @@ private fun DiceTrayShaderCanvas(
     // stay at the exact same 1.0x size inside their OuterRing.
     shaderController.setDieHalfPx(slotSize * 0.50f)
     shaderController.setCameraZ(9.0f)
-    shaderController.applyTheme(
-      isDark = isDark,
-      onSurfaceRed = onSurfaceColor.red,
-      onSurfaceGreen = onSurfaceColor.green,
-      onSurfaceBlue = onSurfaceColor.blue,
-    )
+    shaderController.applyTheme(isDark = isDark, onSurface = onSurfaceColor)
 
     for (i in 0 until YahtzeeRules.DICE_COUNT) {
       val center = slotCentersInRoot[i]
