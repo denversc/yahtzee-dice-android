@@ -201,11 +201,8 @@ private fun HumanSetupField(
     singleLine = true,
     colors =
       OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = activePalette.accent,
-        unfocusedBorderColor = activePalette.accent.copy(alpha = 0.85f),
         focusedContainerColor = activePalette.accent.copy(alpha = 0.08f),
         unfocusedContainerColor = activePalette.accent.copy(alpha = 0.06f),
-        cursorColor = activePalette.accent,
       ),
     trailingIcon = {
       PlayerColorSwatchButton(
@@ -252,7 +249,7 @@ private fun BotSetupCard(
     onClick = { onExpandChange(true) },
     shape = RoundedCornerShape(4.dp),
     color = activePalette.accent.copy(alpha = 0.06f),
-    border = BorderStroke(width = 1.5.dp, color = activePalette.accent.copy(alpha = 0.85f)),
+    border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
     modifier =
       modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
         contentDescription = clickDescription
