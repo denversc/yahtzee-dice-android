@@ -5,10 +5,13 @@ object SetupPlayers {
   const val MAX_PLAYER_NAME_LENGTH = 100
   val DEFAULT_BOT_INTELLIGENCE: BotIntelligence = BotIntelligence.MONKEY
   val DEFAULT_PLAYERS: List<SetupPlayer> =
-    listOf(SetupPlayer(name = "Player 1", type = PlayerType.Human))
+    listOf(SetupPlayer(name = defaultName(PlayerType.Human, 1), type = PlayerType.Human))
 
   private val DEFAULT_HUMAN_NAME_REGEX = Regex("^Player [1-9]\\d*$")
   private val DEFAULT_BOT_NAME_REGEX = Regex("^Bot [1-9]\\d*$")
+
+  fun defaultName(type: PlayerType, number: Int): String =
+    "${if (type.isBot) "Bot" else "Player"} $number"
 
   fun canAdd(players: List<SetupPlayer>): Boolean = players.size < YahtzeeRules.MAX_PLAYERS
 
@@ -21,20 +24,12 @@ object SetupPlayers {
     return players.toMutableList().apply { this[index] = this[index].copy(name = clamped) }
   }
 
-  fun addHuman(players: List<SetupPlayer>): List<SetupPlayer> {
-    if (!canAdd(players)) return players
-    val nextName = nextDefaultName(players, prefix = "Player")
-    return players + SetupPlayer(name = nextName, type = PlayerType.Human)
-  }
+  fun addHuman(players: List<SetupPlayer>): List<SetupPlayer> = addPlayer(players, PlayerType.Human)
 
   fun addBot(
     players: List<SetupPlayer>,
     intelligence: BotIntelligence = DEFAULT_BOT_INTELLIGENCE,
-  ): List<SetupPlayer> {
-    if (!canAdd(players)) return players
-    val nextName = nextDefaultName(players, prefix = "Bot")
-    return players + SetupPlayer(name = nextName, type = PlayerType.Bot(intelligence))
-  }
+  ): List<SetupPlayer> = addPlayer(players, PlayerType.Bot(intelligence))
 
   fun updateType(players: List<SetupPlayer>, index: Int, type: PlayerType): List<SetupPlayer> {
     if (index !in players.indices) return players
@@ -43,20 +38,15 @@ object SetupPlayers {
 
     val trimmed = current.name.trim()
     val nextName =
-      when {
-        !current.isBot && type.isBot ->
-          if (trimmed.isEmpty() || DEFAULT_HUMAN_NAME_REGEX.matches(trimmed)) {
-            nextDefaultName(players, prefix = "Bot", excludeIndex = index)
-          } else {
-            current.name
-          }
-        current.isBot && !type.isBot ->
-          if (trimmed.isEmpty() || DEFAULT_BOT_NAME_REGEX.matches(trimmed)) {
-            nextDefaultName(players, prefix = "Player", excludeIndex = index)
-          } else {
-            current.name
-          }
-        else -> current.name
+      if (current.isBot != type.isBot) {
+        val defaultPattern = if (current.isBot) DEFAULT_BOT_NAME_REGEX else DEFAULT_HUMAN_NAME_REGEX
+        if (trimmed.isEmpty() || defaultPattern.matches(trimmed)) {
+          nextDefaultName(players, type = type, excludeIndex = index)
+        } else {
+          current.name
+        }
+      } else {
+        current.name
       }
 
     return players.toMutableList().apply {
@@ -69,16 +59,21 @@ object SetupPlayers {
     return players.toMutableList().apply { removeAt(index) }
   }
 
+  private fun addPlayer(players: List<SetupPlayer>, type: PlayerType): List<SetupPlayer> {
+    if (!canAdd(players)) return players
+    val nextName = nextDefaultName(players, type = type)
+    return players + SetupPlayer(name = nextName, type = type)
+  }
+
   private fun nextDefaultName(
     players: List<SetupPlayer>,
-    prefix: String,
+    type: PlayerType,
     excludeIndex: Int = -1,
   ): String {
     val existing =
       players
         .mapIndexedNotNull { idx, player -> if (idx == excludeIndex) null else player.name.trim() }
         .toSet()
-    val nextNumber = generateSequence(1) { it + 1 }.first { "$prefix $it" !in existing }
-    return "$prefix $nextNumber"
+    return generateSequence(1) { it + 1 }.map { defaultName(type, it) }.first { it !in existing }
   }
 }

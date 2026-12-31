@@ -114,10 +114,9 @@ object YahtzeeRules {
     val clamped = players.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
     val scorecards = clamped.mapIndexed { index, raw ->
-      val trimmed = raw.name.trim()
-      val fallback = if (raw.isBot) "Bot ${index + 1}" else "Player ${index + 1}"
+      val trimmed = raw.name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
       PlayerScorecard(
-        name = trimmed.ifEmpty { fallback },
+        name = trimmed.ifEmpty { SetupPlayers.defaultName(raw.type, index + 1) },
         type = raw.type,
       )
     }
