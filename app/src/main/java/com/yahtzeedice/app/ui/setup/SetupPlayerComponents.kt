@@ -94,20 +94,21 @@ internal fun PlayerSetupRow(
     verticalAlignment = Alignment.CenterVertically,
     modifier = modifier.fillMaxWidth(),
   ) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = Modifier.size(width = 24.dp, height = 44.dp).then(dragHandleModifier),
-    ) {
-      Icon(
-        imageVector = Icons.Rounded.DragIndicator,
-        contentDescription = stringResource(R.string.cd_setup_reorder_player, index + 1),
-        tint =
-          MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canReorder) 1f else 0.35f),
-        modifier = Modifier.size(20.dp),
-      )
-    }
+    if (canReorder) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(width = 24.dp, height = 44.dp).then(dragHandleModifier),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.DragIndicator,
+          contentDescription = stringResource(R.string.cd_setup_reorder_player, index + 1),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(20.dp),
+        )
+      }
 
-    Spacer(modifier = Modifier.width(4.dp))
+      Spacer(modifier = Modifier.width(4.dp))
+    }
 
     if (tier != null) {
       BotSetupCard(

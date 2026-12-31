@@ -1,6 +1,10 @@
 package com.yahtzeedice.app.ui.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,11 +38,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +63,7 @@ import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.dice.StaticDicePreviewRow
+import kotlinx.coroutines.launch
 
 @Composable
 fun SetupScreen(
@@ -176,6 +183,10 @@ private fun PlayerSetupCard(
   var draggingIndex by remember { mutableStateOf<Int?>(null) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
   val rowHeightsPx = remember { mutableStateMapOf<Int, Int>() }
+  val neighborOffsets = remember { mutableStateMapOf<Int, Animatable<Float, *>>() }
+  val scope = rememberCoroutineScope()
+  val dragCardColor = MaterialTheme.colorScheme.surfaceContainerLow
+  val dragCardShape = RoundedCornerShape(12.dp)
   val latestPlayers by rememberUpdatedState(players)
   val latestOnMovePlayer by rememberUpdatedState(onMovePlayer)
 
@@ -256,7 +267,13 @@ private fun PlayerSetupCard(
                             ?: break
                         val stride = nextHeight + rowGapPx
                         if (dragOffsetY >= stride / 2f) {
+                          val displacedSlot = currentIdx
                           latestOnMovePlayer(currentIdx, currentIdx + 1)
+                          scope.launch {
+                            val anim = neighborOffsets.getOrPut(displacedSlot) { Animatable(0f) }
+                            anim.snapTo(stride)
+                            anim.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                          }
                           currentIdx++
                           draggingIndex = currentIdx
                           dragOffsetY -= stride
@@ -272,7 +289,13 @@ private fun PlayerSetupCard(
                             ?: break
                         val stride = prevHeight + rowGapPx
                         if (dragOffsetY <= -stride / 2f) {
+                          val displacedSlot = currentIdx
                           latestOnMovePlayer(currentIdx, currentIdx - 1)
+                          scope.launch {
+                            val anim = neighborOffsets.getOrPut(displacedSlot) { Animatable(0f) }
+                            anim.snapTo(-stride)
+                            anim.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                          }
                           currentIdx--
                           draggingIndex = currentIdx
                           dragOffsetY += stride
@@ -288,18 +311,25 @@ private fun PlayerSetupCard(
                 Modifier
               }
 
+            val rowTranslationY =
+              if (isDragging) dragOffsetY else (neighborOffsets[index]?.value ?: 0f)
             Box(
               modifier =
                 Modifier.fillMaxWidth()
                   .zIndex(if (isDragging) 1f else 0f)
                   .onSizeChanged { rowHeightsPx[index] = it.height }
                   .graphicsLayer {
-                    translationY = if (isDragging) dragOffsetY else 0f
+                    translationY = rowTranslationY
                     val scale = if (isDragging) 1.02f else 1f
                     scaleX = scale
                     scaleY = scale
-                    shadowElevation = if (isDragging) 10f else 0f
-                  },
+                    shape = dragCardShape
+                    shadowElevation = if (isDragging) 14f else 0f
+                  }
+                  .background(
+                    color = if (isDragging) dragCardColor else Color.Transparent,
+                    shape = dragCardShape,
+                  ),
             ) {
               PlayerSetupRow(
                 index = index,
