@@ -78,4 +78,10 @@
   <string name="bot_status_playing">%1$s is playing…</string>
   <string name="bot_status_playing_default">Bot is playing…</string>
   <string name="bot_tier_change_description">Bot intelligence: %1$s. Tap to change</string>
+  <string name="cd_bot_column">Bot</string>
+  <string name="cd_scoring_help_upper_bonus">Scoring help for Upper Bonus</string>
+  <string name="cd_scoring_help_category">Scoring help for %1$s</string>
+  <string name="scorecard_bonus_progress">%1$d/%2$d</string>
+  <string name="cd_scorecard_bonus">Bonus (+35)</string>
+  <string name="cd_scorecard_total">Grand Total</string>
 </resources>

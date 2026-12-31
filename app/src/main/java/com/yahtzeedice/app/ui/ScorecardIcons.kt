@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import kotlin.math.PI
 import kotlin.math.cos
@@ -112,9 +114,10 @@ fun ScorecardBonusLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
+  val description = stringResource(R.string.cd_scorecard_bonus)
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.clearAndSetSemantics { contentDescription = "Bonus (+35)" },
+    modifier = modifier.clearAndSetSemantics { contentDescription = description },
   ) {
     Text(
       text = "+35",
@@ -135,9 +138,10 @@ fun ScorecardTotalLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
+  val description = stringResource(R.string.cd_scorecard_total)
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.clearAndSetSemantics { contentDescription = "Grand Total" },
+    modifier = modifier.clearAndSetSemantics { contentDescription = description },
   ) {
     Text(
       text = "TOT",
