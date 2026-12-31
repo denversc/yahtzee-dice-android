@@ -28,7 +28,7 @@ internal data class IntermediateHoldChoice(
  * `PreferHighSingles`, `UpperOverTwoPair`, kicker boosts, and low-quad splits) for Advanced.
  */
 internal class IntermediateHoldPolicy(
-  private val profile: IntermediateTemperamentProfile,
+  private val profile: BotTemperamentProfile,
 ) {
   /**
    * Returns an [IntermediateHoldChoice] with at least one unheld die, or `null` if every die would

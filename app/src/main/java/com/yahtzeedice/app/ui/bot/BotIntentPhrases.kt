@@ -469,5 +469,6 @@ internal object BotIntentPhrases {
       }
       BotIntent.ComebackSwing -> COMEBACK_SWING
       BotIntent.ProtectLead -> PROTECT_LEAD
+      is BotIntent.BreakFullHouse -> listOf("Breaking Full House!")
     }
 }

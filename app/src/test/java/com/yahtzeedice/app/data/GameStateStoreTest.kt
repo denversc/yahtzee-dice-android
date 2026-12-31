@@ -4,7 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.yahtzeedice.app.bot.BotProfile
-import com.yahtzeedice.app.bot.IntermediateTemperament
+import com.yahtzeedice.app.bot.BotTemperament
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -83,7 +83,7 @@ class GameStateStoreTest {
         state = gameState,
         lastScoredCells = lastScoredCells,
         lastPlayers = lastPlayers,
-        botProfiles = mapOf(1 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED)),
+        botProfiles = mapOf(1 to BotProfile.Temperament(BotTemperament.BONUS_MINDED)),
       )
 
     store.saveSettings(settings)
@@ -97,7 +97,7 @@ class GameStateStoreTest {
   }
 
   @Test
-  fun saveAndLoadSessionRoundTripsIntermediateProfilesAndAdvancedTier() = runTest {
+  fun saveAndLoadSessionRoundTripsIntermediateAndAdvancedProfiles() = runTest {
     val file = File(tempFolder.newFolder(), "test_yahtzee_intermediate.preferences_pb")
     val dataStore =
       PreferenceDataStoreFactory.create(
@@ -144,10 +144,11 @@ class GameStateStoreTest {
       )
     val botProfiles =
       mapOf(
-        1 to BotProfile.Intermediate(IntermediateTemperament.BALANCED),
-        2 to BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE),
-        3 to BotProfile.Intermediate(IntermediateTemperament.CONSERVATIVE),
-        4 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED),
+        1 to BotProfile.Temperament(BotTemperament.BALANCED),
+        2 to BotProfile.Temperament(BotTemperament.AGGRESSIVE),
+        3 to BotProfile.Temperament(BotTemperament.CONSERVATIVE),
+        4 to BotProfile.Temperament(BotTemperament.BONUS_MINDED),
+        5 to BotProfile.Temperament(BotTemperament.AGGRESSIVE),
       )
     val session =
       GameSession(
@@ -186,7 +187,7 @@ class GameStateStoreTest {
         settings = AppSettings(),
       )
     loaded.session.botProfiles[0] shouldBe null
-    loaded.session.botProfiles[5] shouldBe null
+    loaded.session.botProfiles[5] shouldBe BotProfile.Temperament(BotTemperament.AGGRESSIVE)
     loaded.session.state.players[5].botIntelligence shouldBe BotIntelligence.ADVANCED
   }
 

@@ -1,7 +1,7 @@
 package com.yahtzeedice.app.data
 
 import com.yahtzeedice.app.bot.BotProfile
-import com.yahtzeedice.app.bot.IntermediateTemperament
+import com.yahtzeedice.app.bot.BotTemperament
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -171,7 +171,7 @@ class GameStateCodecTest {
   }
 
   @Test
-  fun sessionRoundTripsBotProfilesUsingBotPersonalitiesWireKey() {
+  fun sessionRoundTripsBotProfilesUsingBotProfilesWireKey() {
     val state =
       YahtzeeGameState(
         phase = GamePhase.PLAYING,
@@ -181,7 +181,7 @@ class GameStateCodecTest {
             PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
             PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
             PlayerScorecard(name = "Bot 3", type = PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
-            PlayerScorecard(name = "Bot 4", type = PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+            PlayerScorecard(name = "Bot 4", type = PlayerType.Bot(BotIntelligence.ADVANCED)),
           ),
         currentPlayerIndex = 1,
         dice = listOf(1, 2, 3, 4, 5),
@@ -191,8 +191,8 @@ class GameStateCodecTest {
       )
     val profiles =
       mapOf(
-        3 to BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE),
-        4 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED),
+        3 to BotProfile.Temperament(BotTemperament.AGGRESSIVE),
+        4 to BotProfile.Temperament(BotTemperament.BONUS_MINDED),
       )
     val session =
       GameSession(
@@ -203,7 +203,7 @@ class GameStateCodecTest {
       )
 
     val encoded = GameStateCodec.encodeSession(session)
-    encoded shouldContain """"bot_personalities":{"3":"AGGRESSIVE","4":"BONUS_MINDED"}"""
+    encoded shouldContain """"bot_profiles":{"3":"AGGRESSIVE","4":"BONUS_MINDED"}"""
     GameStateCodec.decodeSession(encoded) shouldBe session
   }
 
@@ -485,54 +485,46 @@ class GameStateCodecTest {
             {"name": "Bot 1", "type": "BOT", "bot_intelligence": "BEGINNER"},
             {"name": "Bot 2", "type": "BOT", "bot_intelligence": "MONKEY"},
             {"name": "Bot 3", "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
-            {"name": "Bot 4", "type": "BOT", "bot_intelligence": "EXPERT"},
-            {"name": "Bot 5", "type": "BOT", "bot_intelligence": "BEGINNER"}
+            {"name": "Bot 4", "type": "BOT", "bot_intelligence": "ADVANCED"},
+            {"name": "Bot 5", "type": "BOT", "bot_intelligence": "EXPERT"}
           ]
           """
             .trimIndent(),
         currentPlayerIndex = 1,
-        botPersonalitiesJson =
+        botProfilesJson =
           """
           {
             "0": "BALANCED",
-            "1": "SAFE_SCORER",
-            "2": "UPPER_HUNTER",
+            "1": "BALANCED",
+            "2": "AGGRESSIVE",
             "3": "BALANCED",
-            "4": "HIGH_ROLLER",
-            "5": "UNKNOWN_TOKEN",
-            "9": "HIGH_ROLLER",
-            "not_an_int": "STRAIGHT_FAN"
+            "4": "CONSERVATIVE",
+            "5": "BONUS_MINDED",
+            "9": "AGGRESSIVE",
+            "not_an_int": "BALANCED"
           }
           """
             .trimIndent(),
       )
-    // Legacy persisted Beginner personality tokens ("SAFE_SCORER", "BALANCED", etc.) cleanly
-    // decode to null and are dropped while valid Intermediate profiles survive intact.
     GameStateCodec.decodeSession(mixedRaw).botProfiles shouldBe
       mapOf(
-        3 to BotProfile.Intermediate(IntermediateTemperament.BALANCED),
+        3 to BotProfile.Temperament(BotTemperament.BALANCED),
+        4 to BotProfile.Temperament(BotTemperament.CONSERVATIVE),
       )
 
-    val legacyBeginnerTokensRaw =
+    val invalidTokenRaw =
       sessionJson(
         playersJson =
           """
           [
-            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "BEGINNER"},
-            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "BEGINNER"}
+            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
+            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "ADVANCED"}
           ]
           """
             .trimIndent(),
-        botPersonalitiesJson = """{"0": "SAFE_SCORER", "1": "BALANCED"}""",
+        botProfilesJson = """{"0": "UNKNOWN_TOKEN", "1": "balanced"}""",
       )
-    GameStateCodec.decodeSession(legacyBeginnerTokensRaw).botProfiles shouldBe emptyMap()
-
-    val invalidIntermediateTokenRaw =
-      sessionJson(
-        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"}]""",
-        botPersonalitiesJson = """{"0": "SAFE_SCORER"}""",
-      )
-    GameStateCodec.decodeSession(invalidIntermediateTokenRaw).botProfiles shouldBe emptyMap()
+    GameStateCodec.decodeSession(invalidTokenRaw).botProfiles shouldBe emptyMap()
 
     val mixedTypeValueRaw =
       sessionJson(
@@ -540,26 +532,19 @@ class GameStateCodecTest {
           """
           [
             {"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
-            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "INTERMEDIATE"}
+            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "ADVANCED"}
           ]
           """
             .trimIndent(),
-        botPersonalitiesJson = """{"0": 123, "1": "BALANCED"}""",
+        botProfilesJson = """{"0": 123, "1": "BALANCED"}""",
       )
     GameStateCodec.decodeSession(mixedTypeValueRaw).botProfiles shouldBe
-      mapOf(1 to BotProfile.Intermediate(IntermediateTemperament.BALANCED))
-
-    val advancedProfileRaw =
-      sessionJson(
-        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "ADVANCED"}]""",
-        botPersonalitiesJson = """{"0": "BALANCED"}""",
-      )
-    GameStateCodec.decodeSession(advancedProfileRaw).botProfiles shouldBe emptyMap()
+      mapOf(1 to BotProfile.Temperament(BotTemperament.BALANCED))
 
     val corruptContainerRaw =
       sessionJson(
-        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "BEGINNER"}]""",
-        botPersonalitiesJson = """"corrupt"""",
+        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"}]""",
+        botProfilesJson = """"corrupt"""",
       )
     val recovered = GameStateCodec.decodeSession(corruptContainerRaw)
     recovered.state.phase shouldBe GamePhase.PLAYING
@@ -578,7 +563,7 @@ class GameStateCodecTest {
     lastScoreSnapshotJson: String? = null,
     lastScoredCellsJson: String? = null,
     lastPlayersJson: String? = null,
-    botPersonalitiesJson: String? = null,
+    botProfilesJson: String? = null,
   ): String {
     val stateFields = buildList {
       add(""""phase": "$phase"""")
@@ -601,8 +586,8 @@ class GameStateCodecTest {
       if (lastPlayersJson != null) {
         add(""""last_players": $lastPlayersJson""")
       }
-      if (botPersonalitiesJson != null) {
-        add(""""bot_personalities": $botPersonalitiesJson""")
+      if (botProfilesJson != null) {
+        add(""""bot_profiles": $botProfilesJson""")
       }
     }
     return "{${topFields.joinToString(", ")}}"

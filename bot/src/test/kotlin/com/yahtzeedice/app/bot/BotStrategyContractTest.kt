@@ -18,7 +18,7 @@ class BotStrategyContractTest {
 
   private val allStrategies: List<BotStrategy> =
     listOf(MonkeyBotStrategy, BeginnerBotStrategy, IntermediateBotStrategy.DEFAULT) +
-      IntermediateTemperament.entries.map(::IntermediateBotStrategy)
+      BotTemperament.entries.map(::IntermediateBotStrategy)
 
   @Test
   fun decideValidatesGamePhaseRollCountPlayerAndOpenCategoriesForEveryStrategy() {

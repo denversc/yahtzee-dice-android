@@ -52,6 +52,17 @@ class BotDecisionTest {
   }
 
   @Test
+  fun breakFullHouseValidatesDieFaceBounds() {
+    for (face in 1..6) {
+      BotIntent.BreakFullHouse(face).face shouldBe face
+    }
+
+    shouldThrow<IllegalArgumentException> { BotIntent.BreakFullHouse(0) }
+    shouldThrow<IllegalArgumentException> { BotIntent.BreakFullHouse(-1) }
+    shouldThrow<IllegalArgumentException> { BotIntent.BreakFullHouse(7) }
+  }
+
+  @Test
   fun stickyHoldMaskPrefersAlreadyHeldLeftToRightThenUnheldLeftToRight() {
     // Desired 2 threes: index 3 is held -> keep index 3 and pick leftmost unheld 3 (index 0).
     BotHoldMasks.stickyHoldMask(

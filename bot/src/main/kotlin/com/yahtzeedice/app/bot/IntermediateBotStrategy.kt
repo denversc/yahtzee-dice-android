@@ -27,16 +27,15 @@ import kotlin.random.Random
  *   strategic longshot `0` scratches, and uses smart zero-scratch ordering on forced `0` rolls.
  * - **Multiplayer Scoreboard (`LateGame`, `BothWays`, `Realistic`, `TemperamentBased`)**: Adapts to
  *   projected standings in the final 4–5 rounds—swinging for realistic rank climbs, tightening to
- *   protect close leads, and applying hidden [IntermediateTemperament] final-turn tie attitudes.
+ *   protect close leads, and applying hidden [BotTemperament] final-turn tie attitudes.
  * - **Telegraph & Suspense (`Enriched`, `HandPriority`, `EnrichedSuspense`)**: Layers the 5
  *   Intermediate cues over [BotDecisionAnnotator] while keeping jackpot and high-drama hand cues on
  *   top whenever modes overlap.
  */
 class IntermediateBotStrategy(
-  val temperament: IntermediateTemperament = IntermediateTemperament.BALANCED,
+  val temperament: BotTemperament = BotTemperament.BALANCED,
 ) : BotStrategy {
-  private val profile: IntermediateTemperamentProfile =
-    IntermediateTemperamentProfile.forTemperament(temperament)
+  private val profile: BotTemperamentProfile = BotTemperamentProfile.forIntermediate(temperament)
   private val scoringPolicy: IntermediateScoringPolicy = IntermediateScoringPolicy(profile)
   private val holdPolicy: IntermediateHoldPolicy = IntermediateHoldPolicy(profile)
 
@@ -46,7 +45,7 @@ class IntermediateBotStrategy(
   ): BotDecision {
     val context = validateTurnContext(state)
     val pace = UpperBonusPace.analyze(context.player)
-    val scoreboard = IntermediateScoreboardAnalyzer.analyze(state, profile)
+    val scoreboard = BotScoreboardAnalyzer.analyze(state, profile)
 
     if (context.rollCount >= YahtzeeRules.MAX_ROLLS_PER_TURN) {
       val choice = scoringPolicy.chooseCategory(context, pace, scoreboard, random)
@@ -190,7 +189,7 @@ class IntermediateBotStrategy(
   }
 
   companion object {
-    /** Default [IntermediateTemperament.BALANCED] strategy instance. */
-    val DEFAULT: IntermediateBotStrategy = IntermediateBotStrategy(IntermediateTemperament.BALANCED)
+    /** Default [BotTemperament.BALANCED] strategy instance. */
+    val DEFAULT: IntermediateBotStrategy = IntermediateBotStrategy(BotTemperament.BALANCED)
   }
 }

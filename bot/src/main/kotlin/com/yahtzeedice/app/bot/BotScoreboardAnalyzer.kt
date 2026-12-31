@@ -6,7 +6,7 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.math.roundToInt
 
-/** Late-game multiplayer risk posture chosen by [IntermediateScoreboardAnalyzer]. */
+/** Late-game multiplayer risk posture chosen by [BotScoreboardAnalyzer]. */
 internal enum class ScoreboardMode {
   /** Solo play, early/mid-game, or stranded with no reachable target above and no live threat. */
   NEUTRAL,
@@ -19,7 +19,7 @@ internal enum class ScoreboardMode {
 }
 
 /**
- * Late-game multiplayer scoreboard snapshot used by Intermediate decision-making.
+ * Late-game multiplayer scoreboard snapshot used by scoreboard-aware bot strategies.
  *
  * When [mode] is [ScoreboardMode.COMEBACK_SWING], [targetRank], [targetProjectedScore],
  * [pointsNeededToTieTarget], and [pointsNeededToPassTarget] identify the highest realistically
@@ -47,7 +47,7 @@ internal data class ScoreboardAssessment(
  * player's realistic upside ceiling, and selects [ScoreboardMode.COMEBACK_SWING],
  * [ScoreboardMode.PROTECT_LEAD], or [ScoreboardMode.NEUTRAL].
  */
-internal object IntermediateScoreboardAnalyzer {
+internal object BotScoreboardAnalyzer {
   internal const val BASE_COMEBACK_DEFICIT = 6
   internal const val BASE_PROTECT_LEAD_MARGIN = 15
 
@@ -62,8 +62,7 @@ internal object IntermediateScoreboardAnalyzer {
 
   fun analyze(
     state: YahtzeeGameState,
-    profile: IntermediateTemperamentProfile =
-      IntermediateTemperamentProfile.forTemperament(IntermediateTemperament.BALANCED),
+    config: BotScoreboardConfig = BotTemperamentProfile.forIntermediate(BotTemperament.BALANCED),
   ): ScoreboardAssessment {
     val myCard =
       requireNotNull(state.currentPlayer) {
@@ -75,7 +74,7 @@ internal object IntermediateScoreboardAnalyzer {
     val myProjectedFinish = projectTypicalFinish(myCard)
     val myUpsideCeiling = projectUpsideCeiling(myCard)
 
-    if (state.players.size <= 1 || turnsRemaining !in 1..profile.lateGameActivationTurns) {
+    if (state.players.size <= 1 || turnsRemaining !in 1..config.lateGameActivationTurns) {
       return ScoreboardAssessment(
         mode = ScoreboardMode.NEUTRAL,
         turnsRemaining = turnsRemaining,
@@ -113,7 +112,7 @@ internal object IntermediateScoreboardAnalyzer {
         .filter { it.projectedFinish > myProjectedFinish && it.projectedFinish <= myUpsideCeiling }
         .maxByOrNull { it.projectedFinish }
 
-    val comebackThreshold = (BASE_COMEBACK_DEFICIT - profile.comebackMarginBias).coerceAtLeast(1)
+    val comebackThreshold = (BASE_COMEBACK_DEFICIT - config.comebackMarginBias).coerceAtLeast(1)
     if (
       reachableAbove != null &&
         (reachableAbove.projectedFinish - myProjectedFinish >= comebackThreshold ||
@@ -138,7 +137,7 @@ internal object IntermediateScoreboardAnalyzer {
 
     // Defend our rank only against live challengers who can still tie or pass our current score.
     val protectThreshold =
-      (BASE_PROTECT_LEAD_MARGIN + profile.protectLeadMarginBias).coerceAtLeast(0)
+      (BASE_PROTECT_LEAD_MARGIN + config.protectLeadMarginBias).coerceAtLeast(0)
     val closestLiveChallenger =
       behindOrTied.filter { it.upsideCeiling >= myCurrentScore }.maxByOrNull { it.projectedFinish }
     if (
@@ -179,8 +178,8 @@ internal object IntermediateScoreboardAnalyzer {
    * Projects a realistic typical final grand total for [card].
    *
    * Returns exact [PlayerScorecard.grandTotal] when [card] is complete; otherwise adds expected
-   * Intermediate-level points for every open category plus a smooth probability-weighted Upper
-   * Bonus contribution when the bonus is unclinched and still realistically reachable.
+   * points for every open category plus a smooth probability-weighted Upper Bonus contribution when
+   * the bonus is unclinched and still realistically reachable.
    */
   fun projectTypicalFinish(card: PlayerScorecard): Int {
     if (card.isComplete) return card.grandTotal

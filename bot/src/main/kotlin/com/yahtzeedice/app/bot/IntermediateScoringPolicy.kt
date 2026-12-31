@@ -26,7 +26,7 @@ internal data class IntermediateScoreChoice(
  * exact-tie handling.
  */
 internal class IntermediateScoringPolicy(
-  private val profile: IntermediateTemperamentProfile,
+  private val profile: BotTemperamentProfile,
 ) {
   /**
    * Returns an [IntermediateScoreChoice] to commit immediately on Rolls 1 and 2, or `null` to

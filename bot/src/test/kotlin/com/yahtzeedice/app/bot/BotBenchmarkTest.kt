@@ -61,11 +61,10 @@ class BotBenchmarkTest {
     val gameCount = 2_000
     val beginnerStats = simulateSoloStats(BeginnerBotStrategy, gameCount, Random(2026))
     val statsByTemperament =
-      IntermediateTemperament.entries.associateWith { temperament ->
+      BotTemperament.entries.associateWith { temperament ->
         simulateSoloStats(IntermediateBotStrategy(temperament), gameCount, Random(2026))
       }
-    val balancedIntermediateAvg =
-      statsByTemperament.getValue(IntermediateTemperament.BALANCED).avgGrandTotal
+    val balancedIntermediateAvg = statsByTemperament.getValue(BotTemperament.BALANCED).avgGrandTotal
 
     // Every recalibrated Intermediate temperament sits cleanly around ~200–205 (+35+ pts above
     // Beginner, leaving wide headroom for Advanced ~235–240 and Expert ~246–248), hits the +35
