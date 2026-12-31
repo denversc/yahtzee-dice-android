@@ -139,12 +139,12 @@ fun SettingsScreen(
         SettingsSubpage.APPEARANCE ->
           AppearanceSettingsPage(
             themeMode = settings.themeMode,
-            fullScreenEnabled = settings.fullScreenEnabled,
+            hideStatusBar = settings.hideStatusBar,
             rollAnimationEnabled = settings.rollAnimationEnabled,
             innerPadding = innerPadding,
             onThemeModeSelected = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
-            onFullScreenChanged = { enabled ->
-              onUpdateSettings { it.copy(fullScreenEnabled = enabled) }
+            onHideStatusBarChanged = { enabled ->
+              onUpdateSettings { it.copy(hideStatusBar = enabled) }
             },
             onRollAnimationChanged = { enabled ->
               onUpdateSettings { it.copy(rollAnimationEnabled = enabled) }
@@ -152,32 +152,38 @@ fun SettingsScreen(
           )
         SettingsSubpage.BOTS ->
           BotsSettingsPage(
-            botCommentaryEnabled = settings.botCommentaryEnabled,
-            botTurnAnimationEnabled = settings.botTurnAnimationEnabled,
+            botCommentaryEnabled = settings.bots.commentaryEnabled,
+            botTurnAnimationEnabled = settings.bots.turnAnimationEnabled,
             innerPadding = innerPadding,
             onBotCommentaryChanged = { enabled ->
-              onUpdateSettings { it.copy(botCommentaryEnabled = enabled) }
+              onUpdateSettings { it.copy(bots = it.bots.copy(commentaryEnabled = enabled)) }
             },
             onBotTurnAnimationChanged = { enabled ->
-              onUpdateSettings { it.copy(botTurnAnimationEnabled = enabled) }
+              onUpdateSettings { it.copy(bots = it.bots.copy(turnAnimationEnabled = enabled)) }
             },
           )
         SettingsSubpage.VIBRATION ->
           FeedbackSettingsPage(
-            settings = settings.vibration,
+            settings = settings.vibration.actions,
             items = VIBRATION_FEEDBACK_ITEMS,
             innerPadding = innerPadding,
             onSettingsChanged = { transform ->
-              onUpdateSettings { it.copy(vibration = transform(it.vibration)) }
+              onUpdateSettings {
+                it.copy(vibration = it.vibration.copy(actions = transform(it.vibration.actions)))
+              }
             },
             extraToggles =
               listOf(
                 ExtraFeedbackToggle(
                   titleRes = R.string.settings_vibrate_after_bot_label,
                   subtitleRes = R.string.settings_vibrate_after_bot_subtitle,
-                  checked = settings.vibrateAfterBotTurn,
+                  checked = settings.vibration.afterBotTurn,
                   onToggle = {
-                    onUpdateSettings { it.copy(vibrateAfterBotTurn = !it.vibrateAfterBotTurn) }
+                    onUpdateSettings {
+                      it.copy(
+                        vibration = it.vibration.copy(afterBotTurn = !it.vibration.afterBotTurn),
+                      )
+                    }
                   },
                 ),
               ),

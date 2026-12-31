@@ -26,7 +26,7 @@ import com.yahtzeedice.app.ui.applyHideStatusBar
 @Composable
 fun ScoringHelpBottomSheet(
   target: ScoringHelpTarget,
-  fullScreenEnabled: Boolean,
+  hideStatusBar: Boolean,
   onDismiss: () -> Unit,
 ) {
   val spec = ScoringHelpCatalog.specFor(target)
@@ -42,7 +42,7 @@ fun ScoringHelpBottomSheet(
     contentWindowInsets = { WindowInsets.navigationBars },
   ) {
     // Keep status bar hidden on the sheet window when Hide Status Bar mode is active.
-    if (fullScreenEnabled) {
+    if (hideStatusBar) {
       val sheetView = LocalView.current
       SideEffect {
         val window = (sheetView.parent as? DialogWindowProvider)?.window ?: return@SideEffect

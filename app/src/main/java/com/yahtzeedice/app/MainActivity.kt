@@ -36,15 +36,15 @@ import com.yahtzeedice.app.ui.theme.YahtzeeTheme
 import com.yahtzeedice.app.ui.theme.isDarkTheme
 
 class MainActivity : ComponentActivity() {
-  private var keepFullScreen: Boolean = false
+  private var shouldHideStatusBar: Boolean = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     setContent {
       YahtzeeApp(
-        onFullScreenChanged = { enabled ->
-          keepFullScreen = enabled
+        onHideStatusBarChanged = { enabled ->
+          shouldHideStatusBar = enabled
           window.applyHideStatusBar(enabled)
         },
         onDarkThemeChanged = { darkTheme ->
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) {
-      window.applyHideStatusBar(enabled = keepFullScreen)
+      window.applyHideStatusBar(enabled = shouldHideStatusBar)
     }
   }
 }
@@ -71,7 +71,7 @@ private enum class AppOverlay {
 
 @Composable
 private fun YahtzeeApp(
-  onFullScreenChanged: (Boolean) -> Unit,
+  onHideStatusBarChanged: (Boolean) -> Unit,
   onDarkThemeChanged: (Boolean) -> Unit,
   viewModel: YahtzeeViewModel =
     viewModel(factory = YahtzeeViewModel.factory(LocalContext.current.applicationContext)),
@@ -87,19 +87,14 @@ private fun YahtzeeApp(
   }
 
   val darkTheme = uiState.settings.themeMode.isDarkTheme()
-  val useImmersive =
+  val shouldHideStatusBar =
     uiState.isLoaded &&
-      uiState.settings.fullScreenEnabled &&
+      uiState.settings.hideStatusBar &&
       activeOverlay == AppOverlay.NONE &&
       uiState.game.phase != GamePhase.SETUP
-  val botExecutionActive =
-    uiState.isLoaded &&
-      isAppResumed &&
-      activeOverlay == AppOverlay.NONE &&
-      !isHelpSheetOpen &&
-      uiState.game.phase == GamePhase.PLAYING
+  val botExecutionActive = isAppResumed && activeOverlay == AppOverlay.NONE && !isHelpSheetOpen
 
-  LaunchedEffect(useImmersive) { onFullScreenChanged(useImmersive) }
+  LaunchedEffect(shouldHideStatusBar) { onHideStatusBarChanged(shouldHideStatusBar) }
   LaunchedEffect(darkTheme) { onDarkThemeChanged(darkTheme) }
   LaunchedEffect(botExecutionActive) { viewModel.setBotExecutionActive(botExecutionActive) }
 

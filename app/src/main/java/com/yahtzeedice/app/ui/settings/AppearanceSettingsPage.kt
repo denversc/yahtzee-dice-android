@@ -53,11 +53,11 @@ private val THEME_OPTIONS =
 @Composable
 internal fun AppearanceSettingsPage(
   themeMode: ThemeMode,
-  fullScreenEnabled: Boolean,
+  hideStatusBar: Boolean,
   rollAnimationEnabled: Boolean,
   innerPadding: PaddingValues,
   onThemeModeSelected: (ThemeMode) -> Unit,
-  onFullScreenChanged: (Boolean) -> Unit,
+  onHideStatusBarChanged: (Boolean) -> Unit,
   onRollAnimationChanged: (Boolean) -> Unit,
 ) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
@@ -103,8 +103,8 @@ internal fun AppearanceSettingsPage(
       ToggleSwitchRow(
         title = stringResource(R.string.settings_full_screen_label),
         subtitle = stringResource(R.string.settings_full_screen_subtitle),
-        checked = fullScreenEnabled,
-        onToggle = { onFullScreenChanged(!fullScreenEnabled) },
+        checked = hideStatusBar,
+        onToggle = { onHideStatusBarChanged(!hideStatusBar) },
       )
       HorizontalDivider()
       ToggleSwitchRow(

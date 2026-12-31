@@ -5,11 +5,13 @@ import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.data.ActionFeedbackSettings
 import com.yahtzeedice.app.data.AppSettings
+import com.yahtzeedice.app.data.BotSettings
 import com.yahtzeedice.app.data.GamePersistence
 import com.yahtzeedice.app.data.GameSession
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.data.PersistedData
 import com.yahtzeedice.app.data.ThemeMode
+import com.yahtzeedice.app.data.VibrationSettings
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -115,9 +117,9 @@ class YahtzeeViewModelTest {
     val persistedSettings =
       AppSettings(
         themeMode = ThemeMode.DARK,
-        fullScreenEnabled = false,
+        hideStatusBar = false,
         rollAnimationEnabled = false,
-        vibration = ActionFeedbackSettings(rollDice = false),
+        vibration = VibrationSettings(actions = ActionFeedbackSettings(rollDice = false)),
         sound = ActionFeedbackSettings(undoScore = false),
       )
     val lastScored = LastScoredCell(playerIndex = 0, category = YahtzeeCategory.ONES)
@@ -189,8 +191,8 @@ class YahtzeeViewModelTest {
     viewModel.updateSettings {
       it.copy(
         themeMode = ThemeMode.LIGHT,
-        fullScreenEnabled = false,
-        vibration = it.vibration.copy(holdDie = false),
+        hideStatusBar = false,
+        vibration = it.vibration.copy(actions = it.vibration.actions.copy(holdDie = false)),
       )
     }
     advanceUntilIdle()
@@ -198,8 +200,8 @@ class YahtzeeViewModelTest {
     val expected =
       AppSettings(
         themeMode = ThemeMode.LIGHT,
-        fullScreenEnabled = false,
-        vibration = ActionFeedbackSettings(holdDie = false),
+        hideStatusBar = false,
+        vibration = VibrationSettings(actions = ActionFeedbackSettings(holdDie = false)),
       )
     viewModel.uiState.value.settings shouldBe expected
     persistence.savedSettings shouldBe listOf(expected)
@@ -1379,7 +1381,11 @@ class YahtzeeViewModelTest {
       FakeGamePersistence(
         PersistedData(
           session = GameSession(state = botGame),
-          settings = AppSettings(rollAnimationEnabled = true, botCommentaryEnabled = true),
+          settings =
+            AppSettings(
+              rollAnimationEnabled = true,
+              bots = BotSettings(commentaryEnabled = true),
+            ),
         ),
       )
     val viewModel =
@@ -1455,7 +1461,11 @@ class YahtzeeViewModelTest {
       FakeGamePersistence(
         PersistedData(
           session = GameSession(state = botGame),
-          settings = AppSettings(rollAnimationEnabled = true, botCommentaryEnabled = false),
+          settings =
+            AppSettings(
+              rollAnimationEnabled = true,
+              bots = BotSettings(commentaryEnabled = false),
+            ),
         ),
       )
     val viewModel =
@@ -1476,7 +1486,7 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.botStatusText shouldBe null
 
     // Enabling commentary mid-turn populates on next decision; disabling clears immediately.
-    viewModel.updateSettings { it.copy(botCommentaryEnabled = true) }
+    viewModel.updateSettings { it.copy(bots = it.bots.copy(commentaryEnabled = true)) }
     advanceTimeBy(
       timing.betweenHoldTogglesDelayMs * 3 +
         timing.afterHoldsBeforeRollDelayMs +
@@ -1488,7 +1498,7 @@ class YahtzeeViewModelTest {
     runCurrent()
     (viewModel.uiState.value.botStatusText != null) shouldBe true
 
-    viewModel.updateSettings { it.copy(botCommentaryEnabled = false) }
+    viewModel.updateSettings { it.copy(bots = it.bots.copy(commentaryEnabled = false)) }
     viewModel.uiState.value.botStatusText shouldBe null
   }
 

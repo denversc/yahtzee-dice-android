@@ -158,14 +158,14 @@ class YahtzeeViewModel(
         if (nextSettings == current.settings) {
           false
         } else {
-          if (!nextSettings.botCommentaryEnabled) {
+          if (!nextSettings.bots.commentaryEnabled) {
             activeBotIntent = null
           }
           _uiState.value =
             current.copy(
               settings = nextSettings,
               botStatusText =
-                if (nextSettings.botCommentaryEnabled) current.botStatusText else null,
+                if (nextSettings.bots.commentaryEnabled) current.botStatusText else null,
             )
           latestSettings = nextSettings
           true
@@ -566,7 +566,7 @@ class YahtzeeViewModel(
     synchronized(stateLock) {
       val current = _uiState.value
       if (!shouldRunBotsLocked(current)) return
-      if (intent == null || !current.settings.botCommentaryEnabled) {
+      if (intent == null || !current.settings.bots.commentaryEnabled) {
         activeBotIntent = null
         if (current.botStatusText != null) {
           _uiState.value = current.copy(botStatusText = null)

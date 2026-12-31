@@ -28,18 +28,26 @@ class GameStateCodecTest {
       val customized =
         AppSettings(
           themeMode = mode,
-          fullScreenEnabled = false,
+          hideStatusBar = false,
           rollAnimationEnabled = false,
-          botCommentaryEnabled = false,
-          botTurnAnimationEnabled = false,
-          vibration =
-            ActionFeedbackSettings(
-              rollDice = false,
-              holdDie = true,
-              scoreCategory = false,
-              undoScore = true,
+          bots =
+            BotSettings(
+              commentaryEnabled = false,
+              turnAnimationEnabled = false,
+              defaultIntelligence = DefaultBotIntelligenceSetting.EXPERT,
+              lastUsedIntelligence = BotIntelligence.INTERMEDIATE,
             ),
-          vibrateAfterBotTurn = false,
+          vibration =
+            VibrationSettings(
+              actions =
+                ActionFeedbackSettings(
+                  rollDice = false,
+                  holdDie = true,
+                  scoreCategory = false,
+                  undoScore = true,
+                ),
+              afterBotTurn = false,
+            ),
           sound =
             ActionFeedbackSettings(
               rollDice = true,
@@ -63,13 +71,17 @@ class GameStateCodecTest {
     GameStateCodec.decodeSettings("""{"theme_mode":"UNKNOWN_MODE"}""") shouldBe AppSettings()
 
     val partialWithExtra =
-      """{"theme_mode":"DARK","full_screen_enabled":false,"future_key":123,"vibration":{"roll_dice":false,"extra":true}}"""
+      """{"theme_mode":"DARK","hide_status_bar":false,"future_key":123,"vibration":{"actions":{"roll_dice":false,"extra":true},"after_bot_turn":false}}"""
     GameStateCodec.decodeSettings(partialWithExtra) shouldBe
       AppSettings(
         themeMode = ThemeMode.DARK,
-        fullScreenEnabled = false,
+        hideStatusBar = false,
         rollAnimationEnabled = true,
-        vibration = ActionFeedbackSettings(rollDice = false),
+        vibration =
+          VibrationSettings(
+            actions = ActionFeedbackSettings(rollDice = false),
+            afterBotTurn = false,
+          ),
         sound = ActionFeedbackSettings(),
       )
   }

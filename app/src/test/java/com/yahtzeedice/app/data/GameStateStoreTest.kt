@@ -42,9 +42,20 @@ class GameStateStoreTest {
     val settings =
       AppSettings(
         themeMode = ThemeMode.DARK,
-        fullScreenEnabled = false,
+        hideStatusBar = false,
         rollAnimationEnabled = false,
-        vibration = ActionFeedbackSettings(rollDice = false, undoScore = false),
+        bots =
+          BotSettings(
+            commentaryEnabled = false,
+            turnAnimationEnabled = false,
+            defaultIntelligence = DefaultBotIntelligenceSetting.EXPERT,
+            lastUsedIntelligence = BotIntelligence.INTERMEDIATE,
+          ),
+        vibration =
+          VibrationSettings(
+            actions = ActionFeedbackSettings(rollDice = false, undoScore = false),
+            afterBotTurn = false,
+          ),
         sound = ActionFeedbackSettings(holdDie = false),
       )
     val gameState =

@@ -101,9 +101,9 @@ fun GameScreen(
   onRollAnimationSettled: (Int) -> Unit = {},
   onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
 ) {
-  val fullScreenEnabled = settings.fullScreenEnabled
+  val hideStatusBar = settings.hideStatusBar
   val rollAnimationEnabled = settings.rollAnimationEnabled
-  val vibrationSettings = settings.vibration
+  val vibrationActions = settings.vibration.actions
   val soundSettings = settings.sound
   val haptics = LocalHapticFeedback.current
   val view = LocalView.current
@@ -147,7 +147,7 @@ fun GameScreen(
 
   // Subtle Confirm haptic when a bot finishes and hands play to a human (or ends a game with
   // humans); never fires on initial load or when returning from overlays/configuration changes.
-  val latestVibrateAfterBotTurn by rememberUpdatedState(settings.vibrateAfterBotTurn)
+  val latestVibrateAfterBotTurn by rememberUpdatedState(settings.vibration.afterBotTurn)
   var lastBotHandoffSeq by remember { mutableIntStateOf(botHandoffFeedbackSequence) }
   LaunchedEffect(botHandoffFeedbackSequence) {
     if (botHandoffFeedbackSequence <= lastBotHandoffSeq) {
@@ -203,12 +203,12 @@ fun GameScreen(
     )
   }
 
-  // Always preserve bottom navigation bar padding; only skip status bar padding in full-screen.
+  // Always preserve bottom navigation bar padding; only skip status bar padding when hiding it.
   val rootModifier =
     Modifier.fillMaxSize()
       .background(MaterialTheme.colorScheme.background)
       .navigationBarsPadding()
-      .then(if (fullScreenEnabled) Modifier else Modifier.statusBarsPadding())
+      .then(if (hideStatusBar) Modifier else Modifier.statusBarsPadding())
       .onGloballyPositioned { coords -> rootOffsetInRoot.value = coords.positionInRoot() }
 
   Box(modifier = rootModifier) {
@@ -218,7 +218,7 @@ fun GameScreen(
         onUndo = {
           feedback.trigger(
             playSound = soundSettings.undoScore,
-            vibrate = vibrationSettings.undoScore,
+            vibrate = vibrationActions.undoScore,
           )
           onUndo()
         },
@@ -246,7 +246,7 @@ fun GameScreen(
           if (game.isCurrentPlayerBot) return@ScorecardSection
           feedback.trigger(
             playSound = soundSettings.scoreCategory,
-            vibrate = vibrationSettings.scoreCategory,
+            vibrate = vibrationActions.scoreCategory,
           )
           onScoreCategory(category)
         },
@@ -283,7 +283,7 @@ fun GameScreen(
             if (game.isCurrentPlayerBot) return@DiceTrayCard
             feedback.trigger(
               playSound = soundSettings.holdDie,
-              vibrate = vibrationSettings.holdDie,
+              vibrate = vibrationActions.holdDie,
             )
             onToggleHold(index)
           },
@@ -313,9 +313,9 @@ fun GameScreen(
             label =
               rollButtonLabel(
                 game = game,
-                botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
+                botStatusText = if (settings.bots.commentaryEnabled) botStatusText else null,
               ),
-            borderTraceEnabled = settings.botTurnAnimationEnabled,
+            borderTraceEnabled = settings.bots.turnAnimationEnabled,
             accentColor = botAccentColor,
             scoreEventSequence = scoreEventSequence,
             initialBorderTraceProgress = savedBorderTraceProgress,
@@ -329,7 +329,7 @@ fun GameScreen(
             onClick = {
               feedback.trigger(
                 playSound = soundSettings.rollDice,
-                vibrate = vibrationSettings.rollDice,
+                vibrate = vibrationActions.rollDice,
                 hapticType = HapticFeedbackType.LongPress,
               )
               onRoll()
@@ -358,7 +358,7 @@ fun GameScreen(
   helpSheetTarget?.let { target ->
     ScoringHelpBottomSheet(
       target = target,
-      fullScreenEnabled = fullScreenEnabled,
+      hideStatusBar = hideStatusBar,
       onDismiss = { helpSheetTarget = null },
     )
   }
