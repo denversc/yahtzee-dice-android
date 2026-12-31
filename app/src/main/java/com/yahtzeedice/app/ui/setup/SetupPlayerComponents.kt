@@ -523,6 +523,7 @@ internal fun AddPlayerButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val iconSize = 18.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
   OutlinedButton(
     onClick = onClick,
     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -531,7 +532,7 @@ internal fun AddPlayerButton(
     Icon(
       imageVector = icon,
       contentDescription = null,
-      modifier = Modifier.size(18.dp),
+      modifier = Modifier.size(iconSize),
     )
     Spacer(modifier = Modifier.width(6.dp))
     Text(
