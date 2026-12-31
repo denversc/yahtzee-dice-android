@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -249,8 +250,9 @@ private fun BotSetupCard(
   ) {
     if (stackTierChipBelow) {
       Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier =
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, top = 8.dp, bottom = 10.dp),
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -397,6 +399,7 @@ private fun PlayerColorSwatchButton(
 
 @Composable
 private fun BotCardLabel() {
+  val iconSize = 20.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -405,7 +408,7 @@ private fun BotCardLabel() {
       imageVector = Icons.Rounded.SmartToy,
       contentDescription = null,
       tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.size(20.dp),
+      modifier = Modifier.size(iconSize),
     )
     Text(
       text = stringResource(R.string.setup_bot_field_label),
