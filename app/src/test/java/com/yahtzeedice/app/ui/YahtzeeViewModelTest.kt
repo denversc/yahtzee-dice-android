@@ -299,7 +299,7 @@ class YahtzeeViewModelTest {
   }
 
   @Test
-  fun openNewGameSetupDoesNotPersistSetupAndCancelRestoresPlayingOnly() = runTest {
+  fun openNewGameSetupPersistsSetupFlagAndDraftPlayersWhilePreservingPlayingState() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
@@ -336,8 +336,32 @@ class YahtzeeViewModelTest {
         SetupPlayer("Alice", colorIndex = 0),
         SetupPlayer("Player 1", colorIndex = 1),
       )
-    // Opening New Game setup is strictly in-memory and must not overwrite saved game with SETUP.
-    persistence.savedSessions.size shouldBe writesBeforeSetup
+    // Underlying saved game phase remains PLAYING while setup flag + draft players are persisted.
+    persistence.savedSessions.size shouldBe writesBeforeSetup + 1
+    val afterOpen = persistence.savedSessions.last()
+    afterOpen.state.phase shouldBe GamePhase.PLAYING
+    afterOpen.isSetupOpen shouldBe true
+    afterOpen.draftSetupPlayers shouldBe
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Player 1", colorIndex = 1),
+      )
+
+    // Draft edits persist and survive reloading the ViewModel.
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    val afterDraftEdit = persistence.savedSessions.last()
+    afterDraftEdit.isSetupOpen shouldBe true
+    afterDraftEdit.draftSetupPlayers?.size shouldBe 3
+
+    val reloaded =
+      YahtzeeViewModel(
+        FakeGamePersistence(PersistedData(session = afterDraftEdit)),
+      )
+    advanceUntilIdle()
+    reloaded.uiState.value.game.phase shouldBe GamePhase.SETUP
+    reloaded.uiState.value.canCancelSetup shouldBe true
+    reloaded.uiState.value.setupPlayers shouldBe afterDraftEdit.draftSetupPlayers
 
     viewModel.cancelSetup()
     advanceUntilIdle()
@@ -345,7 +369,10 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
     viewModel.uiState.value.canCancelSetup shouldBe false
     viewModel.uiState.value.lastScoredCells shouldBe expectedLastScored
-    persistence.savedSessions.size shouldBe writesBeforeSetup
+    val afterCancel = persistence.savedSessions.last()
+    afterCancel.state.phase shouldBe GamePhase.PLAYING
+    afterCancel.isSetupOpen shouldBe false
+    afterCancel.draftSetupPlayers shouldBe null
   }
 
   @Test

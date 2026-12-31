@@ -153,17 +153,35 @@ class YahtzeeViewModel(
             existing = session.botProfiles,
             random = botRandom,
           )
+        val restoredIsSetupOpen = session.isSetupOpen
+        val restoredCanCancel =
+          restoredIsSetupOpen &&
+            session.state.phase == GamePhase.PLAYING &&
+            session.state.players.isNotEmpty()
+        val restoredGame =
+          if (restoredIsSetupOpen) {
+            session.state.copy(phase = GamePhase.SETUP)
+          } else {
+            session.state
+          }
+        val restoredSetupPlayers =
+          if (restoredIsSetupOpen) {
+            session.draftSetupPlayers ?: initialPlayers
+          } else {
+            initialPlayers
+          }
         lastPersistedSettings = persisted.settings
         lastPersistedSession = session.copy(lastPlayers = initialPlayers)
         synchronized(stateLock) {
+          latestSession = session.copy(lastPlayers = initialPlayers)
           botProfiles = resolvedProfiles
           _settledRollSequence.value = session.state.rollSequence
           _uiState.value =
             YahtzeeUiState(
               isLoaded = true,
-              game = session.state,
-              setupPlayers = initialPlayers,
-              canCancelSetup = false,
+              game = restoredGame,
+              setupPlayers = restoredSetupPlayers,
+              canCancelSetup = restoredCanCancel,
               settings = persisted.settings,
               lastScoredCells = session.lastScoredCells,
               scoreEventSequence = 0,
@@ -251,7 +269,7 @@ class YahtzeeViewModel(
     recordedBotTier: BotIntelligence? = null,
     transform: (List<SetupPlayer>) -> List<SetupPlayer>,
   ) {
-    val settingsChanged =
+    val (settingsChanged, sessionChanged) =
       synchronized(stateLock) {
         val current = _uiState.value
         applySetupPlayersLocked(
@@ -263,10 +281,13 @@ class YahtzeeViewModel(
     if (settingsChanged) {
       persistSettings()
     }
+    if (sessionChanged) {
+      persistSession()
+    }
   }
 
   private fun addSetupBotInternal(intelligence: BotIntelligence?) {
-    val settingsChanged =
+    val (settingsChanged, sessionChanged) =
       synchronized(stateLock) {
         val current = _uiState.value
         val resolvedTier = intelligence ?: current.settings.bots.resolvedDefaultIntelligence()
@@ -279,14 +300,17 @@ class YahtzeeViewModel(
     if (settingsChanged) {
       persistSettings()
     }
+    if (sessionChanged) {
+      persistSession()
+    }
   }
 
   private fun applySetupPlayersLocked(
     current: YahtzeeUiState,
     updated: List<SetupPlayer>,
     recordedBotTier: BotIntelligence? = null,
-  ): Boolean {
-    if (updated == current.setupPlayers) return false
+  ): Pair<Boolean, Boolean> {
+    if (updated == current.setupPlayers) return false to false
     val nextSettings =
       if (
         recordedBotTier != null && current.settings.bots.lastUsedIntelligence != recordedBotTier
@@ -298,7 +322,15 @@ class YahtzeeViewModel(
         current.settings
       }
     _uiState.value = current.copy(setupPlayers = updated, settings = nextSettings)
-    return nextSettings != current.settings
+    val baseSession = latestSession
+    val sessionChanged =
+      if (current.game.phase == GamePhase.SETUP && baseSession != null) {
+        latestSession = baseSession.copy(isSetupOpen = true, draftSetupPlayers = updated)
+        true
+      } else {
+        false
+      }
+    return (nextSettings != current.settings) to sessionChanged
   }
 
   fun startGameFromSetup() {
@@ -315,28 +347,47 @@ class YahtzeeViewModel(
           current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
         }
       botCommentary.clear()
+      val canCancel = current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty()
+      val baseSession =
+        latestSession
+          ?: GameSession(
+            state = current.game,
+            lastScoredCells = current.lastScoredCells,
+            lastPlayers = roster,
+            botProfiles = botProfiles,
+          )
+      latestSession = baseSession.copy(isSetupOpen = true, draftSetupPlayers = roster)
       _uiState.value =
         current.copy(
           setupPlayers = roster,
           game = current.game.copy(phase = GamePhase.SETUP),
-          canCancelSetup =
-            current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
+          canCancelSetup = canCancel,
           botStatusText = null,
         )
       botTurnRunner.sync()
     }
+    persistSession()
   }
 
   fun cancelSetup() {
-    synchronized(stateLock) {
-      val current = _uiState.value
-      if (!current.canCancelSetup) return
-      _uiState.value =
-        current.copy(
-          game = current.game.copy(phase = GamePhase.PLAYING),
-          canCancelSetup = false,
-        )
-      botTurnRunner.sync()
+    val cancelled =
+      synchronized(stateLock) {
+        val current = _uiState.value
+        if (!current.canCancelSetup) return@synchronized false
+        val baseSession = latestSession
+        if (baseSession != null) {
+          latestSession = baseSession.copy(isSetupOpen = false, draftSetupPlayers = null)
+        }
+        _uiState.value =
+          current.copy(
+            game = current.game.copy(phase = GamePhase.PLAYING),
+            canCancelSetup = false,
+          )
+        botTurnRunner.sync()
+        true
+      }
+    if (cancelled) {
+      persistSession()
     }
   }
 

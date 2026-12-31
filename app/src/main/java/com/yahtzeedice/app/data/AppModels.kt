@@ -77,6 +77,8 @@ data class GameSession(
   val lastScoredCells: List<LastScoredCell> = emptyList(),
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val botProfiles: Map<Int, BotProfile> = emptyMap(),
+  val isSetupOpen: Boolean = false,
+  val draftSetupPlayers: List<SetupPlayer>? = null,
 )
 
 data class PersistedData(

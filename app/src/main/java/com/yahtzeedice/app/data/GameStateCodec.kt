@@ -60,6 +60,8 @@ object GameStateCodec {
               },
             )
           },
+        isSetupOpen = session.isSetupOpen,
+        draftSetupPlayers = session.draftSetupPlayers?.map { it.toDto() },
       ),
     )
 
@@ -76,6 +78,8 @@ object GameStateCodec {
       lastScoredCells = lastScoredCells,
       lastPlayers = lastPlayers,
       botProfiles = botProfiles,
+      isSetupOpen = dto.isSetupOpen,
+      draftSetupPlayers = dto.draftSetupPlayers?.let(::decodeDraftSetupPlayers),
     )
   }
 
@@ -90,6 +94,9 @@ object GameStateCodec {
   }
 
   private fun decodeLastPlayers(dtos: List<SetupPlayerDto>): List<SetupPlayer> =
+    decodeDraftSetupPlayers(dtos).ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
+
+  private fun decodeDraftSetupPlayers(dtos: List<SetupPlayerDto>): List<SetupPlayer> =
     dtos
       .asSequence()
       .filter { it.name.isNotBlank() }
@@ -103,7 +110,6 @@ object GameStateCodec {
         )
       }
       .toList()
-      .ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
 
   private fun decodeState(dto: GameStateDto?): YahtzeeGameState {
     if (dto == null) return YahtzeeGameState()
@@ -292,6 +298,8 @@ private data class GameSessionDto(
   @SerialName("last_scored_cells") val lastScoredCells: JsonElement? = null,
   @SerialName("last_players") val lastPlayers: List<SetupPlayerDto> = emptyList(),
   @SerialName("bot_personalities") val botProfiles: JsonElement? = null,
+  @SerialName("is_setup_open") val isSetupOpen: Boolean = false,
+  @SerialName("draft_setup_players") val draftSetupPlayers: List<SetupPlayerDto>? = null,
 )
 
 @Serializable
