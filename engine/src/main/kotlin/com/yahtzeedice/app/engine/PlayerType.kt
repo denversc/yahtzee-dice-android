@@ -7,6 +7,7 @@ enum class BotIntelligence(
   MONKEY("Monkey"),
   BEGINNER("Beginner"),
   INTERMEDIATE("Intermediate"),
+  ADVANCED("Advanced"),
   EXPERT("Expert"),
 }
 

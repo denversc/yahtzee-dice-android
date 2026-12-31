@@ -1,32 +1,131 @@
 package com.yahtzeedice.app.bot
 
+import com.yahtzeedice.app.engine.BotIntelligence
+import com.yahtzeedice.app.engine.PlayerType
+import com.yahtzeedice.app.engine.SetupPlayer
+import com.yahtzeedice.app.engine.YahtzeeCategory
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.doubles.shouldBeGreaterThan
+import io.kotest.matchers.doubles.shouldBeLessThan
 import kotlin.math.abs
 import kotlin.random.Random
 import org.junit.Test
 
 class BotBenchmarkTest {
 
-  @Test
-  fun allBeginnerPersonalitiesDecisivelyBeatMonkeyAndStayInBeginnerBand() {
-    val gameCount = 1_500
-    val monkeyAvg = simulateAverageGrandTotal(MonkeyBotStrategy, gameCount, Random(2026))
-    val averagesByPersonality =
-      BeginnerPersonality.entries.associateWith { personality ->
-        simulateAverageGrandTotal(BeginnerBotStrategy(personality), gameCount, Random(2026))
-      }
-    val balancedAvg = averagesByPersonality.getValue(BeginnerPersonality.BALANCED)
+  private data class SoloStats(
+    val avgGrandTotal: Double,
+    val upperBonusRate: Double,
+    val avgChance: Double,
+  )
 
-    // Balanced Beginner should decisively outperform Monkey (~155-185 avg vs ~75-100 avg).
-    balancedAvg shouldBeGreaterThan (monkeyAvg + 50.0)
-    balancedAvg shouldBeGreaterThan 140.0
-
-    // Every personality must remain genuinely skill-neutral within the Beginner band.
-    for ((_, avg) in averagesByPersonality) {
-      avg shouldBeGreaterThan (monkeyAvg + 45.0)
-      avg shouldBeGreaterThan 140.0
-      (abs(avg - balancedAvg) < 15.0).shouldBeTrue()
+  private fun simulateSoloStats(
+    strategy: BotStrategy,
+    gameCount: Int,
+    random: Random,
+  ): SoloStats {
+    var totalScore = 0L
+    var upperBonuses = 0
+    var totalChance = 0L
+    val players = listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE)))
+    repeat(gameCount) {
+      val result = simulateBotGame(players, random) { strategy }
+      val card = result.finalState.players.single()
+      totalScore += card.grandTotal
+      if (card.upperBonus > 0) upperBonuses += 1
+      totalChance += card.scores.getValue(YahtzeeCategory.CHANCE)
     }
+    return SoloStats(
+      avgGrandTotal = totalScore.toDouble() / gameCount,
+      upperBonusRate = upperBonuses.toDouble() / gameCount,
+      avgChance = totalChance.toDouble() / gameCount,
+    )
+  }
+
+  @Test
+  fun beginnerSitsCleanlyMidpointBetweenMonkeyAndIntermediate() {
+    val gameCount = 2_000
+    val monkeyAvg = simulateAverageGrandTotal(MonkeyBotStrategy, gameCount, Random(2026))
+    val beginnerAvg = simulateAverageGrandTotal(BeginnerBotStrategy, gameCount, Random(2026))
+
+    // Weakened Beginner sits cleanly in the midpoint band (~155–170) between Monkey (~97) and
+    // Intermediate (~226).
+    monkeyAvg shouldBeLessThan 110.0
+    beginnerAvg shouldBeGreaterThan (monkeyAvg + 50.0)
+    beginnerAvg shouldBeGreaterThan 155.0
+    beginnerAvg shouldBeLessThan 170.0
+  }
+
+  @Test
+  fun allIntermediateTemperamentsDecisivelyBeatBeginnerAndStayTightlyGrouped() {
+    val gameCount = 2_000
+    val beginnerStats = simulateSoloStats(BeginnerBotStrategy, gameCount, Random(2026))
+    val statsByTemperament =
+      IntermediateTemperament.entries.associateWith { temperament ->
+        simulateSoloStats(IntermediateBotStrategy(temperament), gameCount, Random(2026))
+      }
+    val balancedIntermediateAvg =
+      statsByTemperament.getValue(IntermediateTemperament.BALANCED).avgGrandTotal
+
+    // Every Intermediate temperament decisively outperforms weakened Beginner (+45+ pts above
+    // Beginner, staying below ~235 for Advanced/Expert headroom), hits the +35 Upper Bonus far
+    // more often, protects Chance better, and stays within +-8 pts of BALANCED.
+    for ((_, stats) in statsByTemperament) {
+      stats.avgGrandTotal shouldBeGreaterThan (beginnerStats.avgGrandTotal + 45.0)
+      stats.avgGrandTotal shouldBeLessThan 235.0
+      stats.upperBonusRate shouldBeGreaterThan (beginnerStats.upperBonusRate + 0.30)
+      stats.avgChance shouldBeGreaterThan (beginnerStats.avgChance + 2.5)
+      (abs(stats.avgGrandTotal - balancedIntermediateAvg) <= 8.0).shouldBeTrue()
+    }
+  }
+
+  @Test
+  fun intermediateDecisivelyBeatsBeginnerHeadToHeadInTwoAndFourPlayerTables() {
+    val twoPlayerGames = 1_500
+    val rng2p = Random(4040)
+    var intermediateWins2p = 0
+    val players2p =
+      listOf(
+        SetupPlayer("Intermediate 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+        SetupPlayer("Beginner 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+      )
+    repeat(twoPlayerGames) { gameIndex ->
+      val ordered = if (gameIndex % 2 == 0) players2p else players2p.reversed()
+      val result = simulateBotGame(ordered, rng2p)
+      val intScore =
+        result.finalState.players
+          .single { it.botIntelligence == BotIntelligence.INTERMEDIATE }
+          .grandTotal
+      val begScore =
+        result.finalState.players
+          .single { it.botIntelligence == BotIntelligence.BEGINNER }
+          .grandTotal
+      if (intScore > begScore) intermediateWins2p += 1
+    }
+    val winRate2p = intermediateWins2p.toDouble() / twoPlayerGames
+
+    val fourPlayerGames = 1_000
+    val rng4p = Random(8080)
+    var intermediateFirsts4p = 0
+    val players4p =
+      listOf(
+        SetupPlayer("Intermediate 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+        SetupPlayer("Intermediate 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+        SetupPlayer("Beginner 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("Beginner 2", PlayerType.Bot(BotIntelligence.BEGINNER)),
+      )
+    repeat(fourPlayerGames) {
+      val result = simulateBotGame(players4p, rng4p)
+      val maxScore = result.finalState.players.maxOf { it.grandTotal }
+      val intWonOrTiedFirst =
+        result.finalState.players.any {
+          it.botIntelligence == BotIntelligence.INTERMEDIATE && it.grandTotal == maxScore
+        }
+      if (intWonOrTiedFirst) intermediateFirsts4p += 1
+    }
+    val firstPlaceRate4p = intermediateFirsts4p.toDouble() / fourPlayerGames
+
+    winRate2p shouldBeGreaterThan 0.75
+    firstPlaceRate4p shouldBeGreaterThan 0.80
   }
 }

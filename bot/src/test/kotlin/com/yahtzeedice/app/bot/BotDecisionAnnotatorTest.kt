@@ -71,30 +71,42 @@ class BotDecisionAnnotatorTest {
   @Test
   fun suspensePacingEscalatesOnNearBigHandsAndJackpotScoresInBeginnerStrategy() {
     // Near-Yahtzee reroll: HIGH on Roll 1 -> 2, PEAK on Roll 2 -> 3, ROUTINE if Yahtzee is closed.
-    BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 1))
+    BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 1))
       .pacing shouldBe BotDecisionPacing.HIGH
-    BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 2))
+    BeginnerBotStrategy.decide(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 2))
       .pacing shouldBe BotDecisionPacing.PEAK
     val noYahtzee = YahtzeeCategory.entries.toSet() - YahtzeeCategory.YAHTZEE
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
         playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 2, open = noYahtzee),
       )
       .pacing shouldBe BotDecisionPacing.ROUTINE
 
-    // Near-Large-Straight reroll: HIGH on Roll 1 -> 2, PEAK on Roll 2 -> 3.
-    BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(1, 2, 3, 4, 4), rollCount = 1))
+    // Near-Large-Straight reroll (with Small Straight closed so Beginner rolls for 40):
+    // HIGH on Roll 1 -> 2, PEAK on Roll 2 -> 3.
+    val noSmallStraight = YahtzeeCategory.entries.toSet() - YahtzeeCategory.SMALL_STRAIGHT
+    BeginnerBotStrategy.decide(
+        playingState(dice = listOf(1, 2, 3, 4, 4), rollCount = 1, open = noSmallStraight),
+      )
       .pacing shouldBe BotDecisionPacing.HIGH
-    BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(1, 2, 3, 4, 4), rollCount = 2))
+    BeginnerBotStrategy.decide(
+        playingState(dice = listOf(1, 2, 3, 4, 4), rollCount = 2, open = noSmallStraight),
+      )
       .pacing shouldBe BotDecisionPacing.PEAK
 
     // Near-Full-House reroll (Two Pair): MODERATE on Roll 1 -> 2, HIGH on Roll 2 -> 3.
-    BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(2, 2, 4, 4, 1), rollCount = 1))
+    BotDecisionAnnotator.annotateHold(
+        validateTurnContext(playingState(dice = listOf(2, 2, 4, 4, 1), rollCount = 1)),
+        listOf(true, true, true, true, false),
+      )
       .pacing shouldBe BotDecisionPacing.MODERATE
-    BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(2, 2, 5, 5, 1), rollCount = 2))
+    BotDecisionAnnotator.annotateHold(
+        validateTurnContext(playingState(dice = listOf(2, 2, 5, 5, 1), rollCount = 2)),
+        listOf(true, true, true, true, false),
+      )
       .pacing shouldBe BotDecisionPacing.HIGH
 
     // Jackpot scores on Roll 3 (not only Roll 1/2 early stops).
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(dice = listOf(5, 5, 5, 5, 5), rollCount = 3),
     ) shouldBe
       BotDecision.Score(
@@ -102,7 +114,7 @@ class BotDecisionAnnotatorTest {
         pacing = BotDecisionPacing.PEAK,
         intent = BotIntent.ScoreYahtzee,
       )
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(dice = listOf(1, 2, 3, 4, 5), rollCount = 3),
     ) shouldBe
       BotDecision.Score(
@@ -110,7 +122,7 @@ class BotDecisionAnnotatorTest {
         pacing = BotDecisionPacing.HIGH,
         intent = BotIntent.ScoreLargeStraight,
       )
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(dice = listOf(3, 3, 3, 2, 2), rollCount = 3),
     ) shouldBe
       BotDecision.Score(
@@ -120,7 +132,7 @@ class BotDecisionAnnotatorTest {
       )
 
     // Forced zero scratches on Roll 3.
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(
         dice = listOf(1, 2, 3, 5, 6),
         rollCount = 3,
@@ -132,7 +144,7 @@ class BotDecisionAnnotatorTest {
         pacing = BotDecisionPacing.HIGH,
         intent = BotIntent.ScratchZero(YahtzeeCategory.YAHTZEE),
       )
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(
         dice = listOf(1, 2, 3, 5, 6),
         rollCount = 3,
@@ -144,7 +156,7 @@ class BotDecisionAnnotatorTest {
         pacing = BotDecisionPacing.HIGH,
         intent = BotIntent.ScratchZero(YahtzeeCategory.LARGE_STRAIGHT),
       )
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(
         dice = listOf(2, 2, 3, 5, 6),
         rollCount = 3,
@@ -158,7 +170,7 @@ class BotDecisionAnnotatorTest {
       )
 
     // Routine non-jackpot positive score stays ROUTINE with null intent; routine pair keeps face.
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
       playingState(dice = listOf(1, 2, 3, 4, 6), rollCount = 3),
     ) shouldBe
       BotDecision.Score(
@@ -167,7 +179,13 @@ class BotDecisionAnnotatorTest {
         intent = null,
       )
     val pairDecision =
-      BeginnerBotStrategy.DEFAULT.decide(playingState(dice = listOf(4, 4, 1, 2, 6), rollCount = 2))
+      BeginnerBotStrategy.decide(
+        playingState(
+          dice = listOf(4, 4, 1, 2, 6),
+          rollCount = 1,
+          open = setOf(YahtzeeCategory.THREE_OF_A_KIND, YahtzeeCategory.YAHTZEE),
+        ),
+      )
     pairDecision.pacing shouldBe BotDecisionPacing.ROUTINE
     pairDecision.intent shouldBe BotIntent.KeepFace(4)
   }
@@ -267,19 +285,27 @@ class BotDecisionAnnotatorTest {
   @Test
   fun annotateHoldClassifiesFullHouseDrawsBoostKickersGappedStraightsAndMonkeyStaysUnannotated() {
     val fullHouseOnly = setOf(YahtzeeCategory.FULL_HOUSE)
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
         playingState(dice = listOf(4, 4, 4, 1, 2), rollCount = 1, open = fullHouseOnly),
       )
       .intent shouldBe BotIntent.ChaseFullHouse
-    BeginnerBotStrategy.DEFAULT.decide(
+    BeginnerBotStrategy.decide(
         playingState(dice = listOf(4, 4, 1, 2, 6), rollCount = 1, open = fullHouseOnly),
       )
       .intent shouldBe BotIntent.ChaseFullHouse
 
     // 4-of-a-kind with Yahtzee closed emits KeepFace (not ChaseYahtzee).
-    val noYahtzee = YahtzeeCategory.entries.toSet() - YahtzeeCategory.YAHTZEE
-    BeginnerBotStrategy.DEFAULT.decide(
-        playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 1, open = noYahtzee),
+    val noYahtzeeContext =
+      validateTurnContext(
+        playingState(
+          dice = listOf(6, 6, 6, 6, 2),
+          rollCount = 1,
+          open = YahtzeeCategory.entries.toSet() - YahtzeeCategory.YAHTZEE,
+        ),
+      )
+    BotDecisionAnnotator.annotateHold(
+        noYahtzeeContext,
+        listOf(true, true, true, true, false),
       )
       .intent shouldBe BotIntent.KeepFace(6)
 

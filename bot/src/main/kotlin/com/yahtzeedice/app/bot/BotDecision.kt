@@ -49,6 +49,20 @@ sealed interface BotIntent {
   data object ScoreFullHouse : BotIntent
 
   data class ScratchZero(val category: YahtzeeCategory) : BotIntent
+
+  data class ChaseUpperBonus(val face: Int) : BotIntent {
+    init {
+      require(face in 1..6) { "Die face must be in 1..6, got $face" }
+    }
+  }
+
+  data object ClinchUpperBonus : BotIntent
+
+  data class SmartDump(val category: YahtzeeCategory) : BotIntent
+
+  data object ComebackSwing : BotIntent
+
+  data object ProtectLead : BotIntent
 }
 
 /** Action chosen by a [BotStrategy] after a roll has landed. */

@@ -7,6 +7,20 @@ import org.junit.Test
 class SetupPlayersTest {
 
   @Test
+  fun botIntelligenceListsAllFiveTiersInStrengthOrder() {
+    BotIntelligence.entries shouldBe
+      listOf(
+        BotIntelligence.MONKEY,
+        BotIntelligence.BEGINNER,
+        BotIntelligence.INTERMEDIATE,
+        BotIntelligence.ADVANCED,
+        BotIntelligence.EXPERT,
+      )
+    BotIntelligence.entries.map { it.displayName } shouldBe
+      listOf("Monkey", "Beginner", "Intermediate", "Advanced", "Expert")
+  }
+
+  @Test
   fun defaultNameFormatsHumanAndBotNames() {
     SetupPlayers.defaultName(PlayerType.Human, 1) shouldBe "Player 1"
     SetupPlayers.defaultName(PlayerType.Human, 4) shouldBe "Player 4"
@@ -196,6 +210,10 @@ class SetupPlayersTest {
     val tierChangedCustom =
       SetupPlayers.updateBotIntelligence(players, 3, BotIntelligence.INTERMEDIATE)
     tierChangedCustom[3] shouldBe SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+
+    val tierChangedAdvanced =
+      SetupPlayers.updateBotIntelligence(players, 3, BotIntelligence.ADVANCED)
+    tierChangedAdvanced[3] shouldBe SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.ADVANCED))
 
     // Humans, same-tier no-ops, and out-of-bounds return exact instance.
     assertSame(players, SetupPlayers.updateBotIntelligence(players, 0, BotIntelligence.EXPERT))

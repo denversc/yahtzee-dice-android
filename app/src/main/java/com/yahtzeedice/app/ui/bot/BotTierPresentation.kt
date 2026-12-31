@@ -28,6 +28,11 @@ internal fun BotIntelligence.presentation(): BotTierPresentation =
         labelRes = R.string.bot_tier_intermediate_label,
         subtitleRes = R.string.bot_tier_intermediate_subtitle,
       )
+    BotIntelligence.ADVANCED ->
+      BotTierPresentation(
+        labelRes = R.string.bot_tier_advanced_label,
+        subtitleRes = R.string.bot_tier_advanced_subtitle,
+      )
     BotIntelligence.EXPERT ->
       BotTierPresentation(
         labelRes = R.string.bot_tier_expert_label,

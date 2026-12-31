@@ -49,11 +49,13 @@
   <string name="bot_tier_monkey_label">Monkey</string>
   <string name="bot_tier_monkey_subtitle">Rolls and picks randomly</string>
   <string name="bot_tier_beginner_label">Beginner</string>
-  <string name="bot_tier_beginner_subtitle">Chases patterns with playful quirks</string>
+  <string name="bot_tier_beginner_subtitle">Chases simple matches and plays casually</string>
   <string name="bot_tier_intermediate_label">Intermediate</string>
-  <string name="bot_tier_intermediate_subtitle">Balances odds and upper bonus</string>
+  <string name="bot_tier_intermediate_subtitle">Protects key boxes and plays the score</string>
+  <string name="bot_tier_advanced_label">Advanced</string>
+  <string name="bot_tier_advanced_subtitle">Weighs sharp odds and bold tradeoffs</string>
   <string name="bot_tier_expert_label">Expert</string>
-  <string name="bot_tier_expert_subtitle">Plays near-optimal expected value</string>
+  <string name="bot_tier_expert_subtitle">Wields AI to dominate the board</string>
   <string name="dice_tray_roll_to_start">Roll to start turn</string>
   <string name="dice_tray_human_turn">Your turn, %1$s</string>
   <string name="dice_tray_bot_turn">%1$s\'s turn</string>

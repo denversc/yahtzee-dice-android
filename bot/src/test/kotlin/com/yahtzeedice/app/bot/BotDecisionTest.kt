@@ -41,6 +41,17 @@ class BotDecisionTest {
   }
 
   @Test
+  fun chaseUpperBonusValidatesDieFaceBounds() {
+    for (face in 1..6) {
+      BotIntent.ChaseUpperBonus(face).face shouldBe face
+    }
+
+    shouldThrow<IllegalArgumentException> { BotIntent.ChaseUpperBonus(0) }
+    shouldThrow<IllegalArgumentException> { BotIntent.ChaseUpperBonus(-1) }
+    shouldThrow<IllegalArgumentException> { BotIntent.ChaseUpperBonus(7) }
+  }
+
+  @Test
   fun stickyHoldMaskPrefersAlreadyHeldLeftToRightThenUnheldLeftToRight() {
     // Desired 2 threes: index 3 is held -> keep index 3 and pick leftmost unheld 3 (index 0).
     BotHoldMasks.stickyHoldMask(
