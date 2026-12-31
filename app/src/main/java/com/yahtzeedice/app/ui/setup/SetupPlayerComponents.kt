@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -170,7 +169,6 @@ private fun HumanSetupField(
   modifier: Modifier = Modifier,
 ) {
   var textFieldValue by remember { mutableStateOf(TextFieldValue(text = name)) }
-  val activePalette = rememberPlayerPalette(colorIndex)
 
   LaunchedEffect(name) {
     if (name != textFieldValue.text) {
@@ -199,11 +197,6 @@ private fun HumanSetupField(
       }
     },
     singleLine = true,
-    colors =
-      OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = activePalette.accent.copy(alpha = 0.08f),
-        unfocusedContainerColor = activePalette.accent.copy(alpha = 0.06f),
-      ),
     trailingIcon = {
       PlayerColorSwatchButton(
         selectedColorIndex = colorIndex,
@@ -244,11 +237,10 @@ private fun BotSetupCard(
 ) {
   val tierLabel = stringResource(tier.presentation().labelRes)
   val clickDescription = stringResource(R.string.bot_tier_change_description, tierLabel)
-  val activePalette = rememberPlayerPalette(colorIndex)
   Surface(
     onClick = { onExpandChange(true) },
     shape = RoundedCornerShape(4.dp),
-    color = activePalette.accent.copy(alpha = 0.06f),
+    color = androidx.compose.ui.graphics.Color.Transparent,
     border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
     modifier =
       modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
@@ -311,10 +303,6 @@ private fun BotSetupCard(
     }
   }
 }
-
-@Composable
-private fun rememberPlayerPalette(colorIndex: Int) =
-  rememberPlayerPalettes()[Math.floorMod(colorIndex, SetupPlayers.COLOR_SLOT_COUNT)]
 
 @Composable
 private fun rememberPlayerPalettes() =
