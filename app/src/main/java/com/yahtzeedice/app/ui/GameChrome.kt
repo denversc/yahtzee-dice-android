@@ -72,7 +72,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val ROLL_SHEEN_PAUSE_DURATION_MS = 1_000L
+private const val ROLL_SHEEN_PAUSE_DURATION_MS = 3_000L
 private const val ROLL_SHEEN_FADE_OUT_MS = 180
 private const val ROLL_SHEEN_PEAK_ALPHA = 0.26f
 
