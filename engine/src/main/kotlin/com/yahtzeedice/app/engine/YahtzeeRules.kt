@@ -216,7 +216,7 @@ object YahtzeeRules {
       }
 
     val allDone = updatedPlayers.all { it.isComplete }
-    val preserveBotDice = !allDone && player.isBot
+    val preservePreviousDice = !allDone
     return state.copy(
       phase = if (allDone) GamePhase.GAME_OVER else GamePhase.PLAYING,
       players = updatedPlayers,
@@ -226,10 +226,10 @@ object YahtzeeRules {
         } else {
           findNextPlayerIndex(updatedPlayers, state.currentPlayerIndex)
         },
-      dice = if (preserveBotDice) state.dice else INITIAL_DICE,
-      held = if (preserveBotDice) state.held else INITIAL_HELD,
+      dice = if (preservePreviousDice) state.dice else INITIAL_DICE,
+      held = if (preservePreviousDice) state.held else INITIAL_HELD,
       rollCount = 0,
-      showDiceBeforeRoll = preserveBotDice,
+      showDiceBeforeRoll = preservePreviousDice,
       lastScoreSnapshot = snapshot,
     )
   }

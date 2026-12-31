@@ -1,5 +1,8 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -55,7 +61,15 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotTierBadge
+import com.yahtzeedice.app.ui.bot.surfaceSweepColorStops
+import com.yahtzeedice.app.ui.bot.surfaceSweepGradientEndpoints
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
+import kotlinx.coroutines.delay
+
+private const val ROLL_SHEEN_SWEEP_DURATION_MS = 1_000
+private const val ROLL_SHEEN_PAUSE_DURATION_MS = 1_500L
+private const val ROLL_SHEEN_PEAK_ALPHA = 0.26f
+private val RollSheenEasing = CubicBezierEasing(0.30f, 0f, 0.70f, 1f)
 
 @Composable
 internal fun GameTopBar(
@@ -242,6 +256,25 @@ internal fun RollButton(
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
   val shape = RoundedCornerShape(GameLayoutDefaults.RollButtonCornerRadius)
+  val showFirstRollSheen = enabled && label == RollButtonLabel.RollDice
+  val sheenProgress = remember { Animatable(0f) }
+  LaunchedEffect(showFirstRollSheen) {
+    sheenProgress.snapTo(0f)
+    if (!showFirstRollSheen) return@LaunchedEffect
+    while (true) {
+      sheenProgress.snapTo(0f)
+      sheenProgress.animateTo(
+        targetValue = 1f,
+        animationSpec =
+          tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = RollSheenEasing),
+      )
+      delay(ROLL_SHEEN_PAUSE_DURATION_MS)
+    }
+  }
+  val sheenStops =
+    remember(contentColor) {
+      surfaceSweepColorStops(color = contentColor, peakAlpha = ROLL_SHEEN_PEAK_ALPHA)
+    }
 
   // Use soundGatedClickable so click sound is gated strictly by soundSettings.rollDice.
   Surface(
@@ -264,6 +297,24 @@ internal fun RollButton(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
+          .drawBehind {
+            val progress = sheenProgress.value
+            if (
+              showFirstRollSheen &&
+                progress > 0f &&
+                progress < 1f &&
+                size.width > 0f &&
+                size.height > 0f
+            ) {
+              val (start, end) =
+                surfaceSweepGradientEndpoints(
+                  width = size.width,
+                  height = size.height,
+                  progress = progress,
+                )
+              drawRect(brush = Brush.linearGradient(*sheenStops, start = start, end = end))
+            }
+          }
           .padding(
             horizontal = 16.dp,
             vertical = GameLayoutDefaults.RollButtonVerticalPadding,

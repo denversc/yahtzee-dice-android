@@ -559,14 +559,14 @@ class YahtzeeGameFlowTest {
     state.showDiceBeforeRoll shouldBe false
     state.hasVisibleDice shouldBe true
 
-    // Human scores -> clears dice back to INITIAL_DICE and hides dice until next roll.
+    // Human scores -> also preserves final dice & held until the next player rolls.
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.LARGE_STRAIGHT)
     state.currentPlayerIndex shouldBe 0
     state.rollCount shouldBe 0
-    state.dice shouldBe YahtzeeRules.INITIAL_DICE
+    state.dice shouldBe listOf(1, 2, 3, 4, 5)
     state.held shouldBe YahtzeeRules.INITIAL_HELD
-    state.showDiceBeforeRoll shouldBe false
-    state.hasVisibleDice shouldBe false
+    state.showDiceBeforeRoll shouldBe true
+    state.hasVisibleDice shouldBe true
   }
 
   @Test
