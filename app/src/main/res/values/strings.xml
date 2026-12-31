@@ -19,14 +19,12 @@
   <string name="settings_full_screen_subtitle">Keep the navigation bar visible</string>
   <string name="settings_roll_animation_label">Dice Animation</string>
   <string name="settings_roll_animation_subtitle">Animate tumbling dice when rolling</string>
-  <string name="settings_default_bot_difficulty_label">Default Bot Difficulty</string>
-  <string name="settings_default_bot_difficulty_subtitle">Intelligence used when adding a new bot</string>
-  <string name="settings_default_bot_last_used_label">Last Used</string>
-  <string name="settings_default_bot_last_used_subtitle">Most recently used (currently %1$s)</string>
+  <string name="settings_turn_transition_animation_label">Turn Transition Animation</string>
+  <string name="settings_turn_transition_animation_subtitle">Animate the column highlight and action bar sheen on turn changes</string>
   <string name="settings_bot_commentary_label">Bot Commentary</string>
   <string name="settings_bot_commentary_subtitle">Show what bots are aiming for during their turns</string>
-  <string name="settings_bot_turn_animation_label">Bot Turn Animation</string>
-  <string name="settings_bot_turn_animation_subtitle">Animate the bot status border while a bot is playing</string>
+  <string name="settings_bot_thinking_animation_label">Bot Thinking Animation</string>
+  <string name="settings_bot_thinking_animation_subtitle">Animate the bot status border while a bot is playing</string>
   <string name="settings_feedback_roll_label">Roll Dice</string>
   <string name="settings_feedback_hold_label">Hold / Unhold Die</string>
   <string name="settings_feedback_score_label">Score Category</string>
@@ -89,15 +87,17 @@
   <string name="setup_version_short">v%1$s</string>
   <string name="setup_players_heading">Players</string>
   <string name="setup_players_count">%1$d / %2$d</string>
+  <string name="setup_empty_players_hint">Add the first player</string>
+  <string name="cd_setup_reorder_player" tools:ignore="PluralsCandidate">Drag to reorder player %1$d</string>
   <string name="setup_bot_field_label">Bot</string>
-  <string name="setup_player_field_label">Player %1$d</string>
-  <string name="setup_player_type_human">Human</string>
   <string name="setup_add_human">Add Human</string>
   <string name="setup_add_bot">Add Bot</string>
-  <string name="cd_setup_player_type_bot" tools:ignore="PluralsCandidate">Player %1$d type: Bot, %2$s. Tap to change</string>
-  <string name="cd_setup_player_type_human" tools:ignore="PluralsCandidate">Player %1$d type: Human. Tap to change</string>
+  <string name="setup_choose_bot_difficulty_title">Choose Bot Difficulty</string>
+  <string name="setup_cancel">Cancel</string>
   <string name="cd_setup_remove_bot">Remove bot %1$d</string>
   <string name="cd_setup_remove_player">Remove player %1$d</string>
+  <string name="cd_setup_player_color" tools:ignore="PluralsCandidate">Player %1$d color. Tap to change</string>
+  <string name="cd_setup_color_option">Color %1$d</string>
   <string name="cd_selected">Selected</string>
   <string name="help_section_upper">Upper Section</string>
   <string name="help_section_lower">Lower Section</string>

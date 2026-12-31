@@ -127,14 +127,18 @@ private fun YahtzeeApp(
               GamePhase.SETUP ->
                 SetupScreen(
                   players = uiState.setupPlayers,
+                  defaultBotIntelligence = uiState.defaultBotIntelligence,
                   canCancel = uiState.canCancelSetup,
                   onNameChange = viewModel::updateSetupPlayerName,
-                  onTypeChange = viewModel::updateSetupPlayerType,
+                  onBotIntelligenceChange = viewModel::updateSetupBotIntelligence,
+                  onColorChange = viewModel::updateSetupPlayerColor,
+                  onMovePlayer = viewModel::moveSetupPlayer,
                   onAddHuman = viewModel::addSetupHuman,
                   onAddBot = viewModel::addSetupBot,
                   onRemovePlayer = viewModel::removeSetupPlayer,
                   onStartGame = viewModel::startGameFromSetup,
                   onCancel = viewModel::cancelSetup,
+                  onSettingsClick = { activeOverlay = AppOverlay.SETTINGS },
                 )
               GamePhase.PLAYING,
               GamePhase.GAME_OVER ->
@@ -143,6 +147,8 @@ private fun YahtzeeApp(
                   settings = uiState.settings,
                   lastScoredCells = uiState.lastScoredCells,
                   scoreEventSequence = uiState.scoreEventSequence,
+                  turnStartSequence = uiState.turnStartSequence,
+                  onConsumeBotTurnSheen = viewModel::consumeBotTurnSheen,
                   botHandoffFeedbackSequence = uiState.botHandoffFeedbackSequence,
                   botStatusText = uiState.botStatusText,
                   onRoll = viewModel::roll,

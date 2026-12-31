@@ -417,7 +417,7 @@ class YahtzeeGameFlowTest {
   }
 
   @Test
-  fun startNewGameAndPlayAgainPreserveBotTypesAndFallbackBlankBotNames() {
+  fun startNewGameAndPlayAgainPreserveBotTypesAndAssignTierNames() {
     val setup =
       listOf(
         SetupPlayer("  Alice ", PlayerType.Human),
@@ -430,8 +430,8 @@ class YahtzeeGameFlowTest {
     state.players shouldBe
       listOf(
         PlayerScorecard(name = "Alice", type = PlayerType.Human),
-        PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
-        PlayerScorecard(name = "Robo", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+        PlayerScorecard(name = "Monkey 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard(name = "Expert 1", type = PlayerType.Bot(BotIntelligence.EXPERT)),
       )
 
     state = YahtzeeRules.roll(state) { 4 }
@@ -443,8 +443,8 @@ class YahtzeeGameFlowTest {
     restarted.players shouldBe
       listOf(
         PlayerScorecard(name = "Alice", type = PlayerType.Human),
-        PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
-        PlayerScorecard(name = "Robo", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+        PlayerScorecard(name = "Monkey 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard(name = "Expert 1", type = PlayerType.Bot(BotIntelligence.EXPERT)),
       )
     restarted.currentPlayerIndex shouldBe 0
     restarted.hasBots shouldBe true
@@ -481,6 +481,21 @@ class YahtzeeGameFlowTest {
       )
     forcedSnapshot.canUndo shouldBe false
     assertSame(forcedSnapshot, YahtzeeRules.undoLastScore(forcedSnapshot))
+  }
+
+  @Test
+  fun startNewGameAssignsPerTierNumberedNamesToBots() {
+    val game =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Ignored 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Ignored 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+          SetupPlayer("Ignored 3", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        ),
+      )
+
+    game.players.map { it.name } shouldBe listOf("Alice", "Beginner 1", "Expert 1", "Beginner 2")
   }
 
   @Test
@@ -544,14 +559,14 @@ class YahtzeeGameFlowTest {
     state.showDiceBeforeRoll shouldBe false
     state.hasVisibleDice shouldBe true
 
-    // Human scores -> clears dice back to INITIAL_DICE and hides dice until next roll.
+    // Human scores -> also preserves final dice & held until the next player rolls.
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.LARGE_STRAIGHT)
     state.currentPlayerIndex shouldBe 0
     state.rollCount shouldBe 0
-    state.dice shouldBe YahtzeeRules.INITIAL_DICE
+    state.dice shouldBe listOf(1, 2, 3, 4, 5)
     state.held shouldBe YahtzeeRules.INITIAL_HELD
-    state.showDiceBeforeRoll shouldBe false
-    state.hasVisibleDice shouldBe false
+    state.showDiceBeforeRoll shouldBe true
+    state.hasVisibleDice shouldBe true
   }
 
   @Test

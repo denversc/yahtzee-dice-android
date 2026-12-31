@@ -2,8 +2,6 @@ package com.yahtzeedice.app.ui
 
 import com.yahtzeedice.app.data.ActionFeedbackSettings
 import com.yahtzeedice.app.data.AppSettings
-import com.yahtzeedice.app.data.BotSettings
-import com.yahtzeedice.app.data.DefaultBotIntelligenceSetting
 import com.yahtzeedice.app.data.GameSession
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.data.PersistedData
@@ -141,7 +139,7 @@ class YahtzeeViewModelTest {
   }
 
   @Test
-  fun setupPlayerRosterSupportsHumansBotsTypeSwitchingAndBounds() = runTest {
+  fun setupPlayerRosterSupportsHumansBotsTierUpdatesAndBounds() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
@@ -149,21 +147,21 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.setupPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
 
     viewModel.addSetupHuman()
-    viewModel.addSetupBot()
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
     viewModel.uiState.value.setupPlayers shouldBe
       listOf(
-        SetupPlayer("Player 1", PlayerType.Human),
-        SetupPlayer("Player 2", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Player 2", PlayerType.Human, colorIndex = 1),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 2),
       )
 
-    // Switch Player 2 -> Bot auto-swaps default name to "Bot 2"; switching tier keeps name.
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
+    // Updating a bot's tier keeps its name; updating a human slot is ignored.
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.EXPERT)
     viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.EXPERT))
-    viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+      SetupPlayer("Player 2", PlayerType.Human, colorIndex = 1)
+    viewModel.updateSetupBotIntelligence(2, BotIntelligence.EXPERT)
+    viewModel.uiState.value.setupPlayers[2] shouldBe
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 2)
 
     // Remove middle player and add human -> picks smallest unused "Player 2".
     viewModel.removeSetupPlayer(1)
@@ -178,122 +176,122 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.setupPlayers[0].name shouldBe
       "X".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
 
-    // Respects MAX_PLAYERS and MIN_PLAYERS bounds.
-    repeat(10) { viewModel.addSetupBot() }
+    // Respects MAX_PLAYERS bound and allows deleting down to zero players.
+    repeat(10) { viewModel.addSetupBot(BotIntelligence.EXPERT) }
     viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MAX_PLAYERS
 
     repeat(10) { viewModel.removeSetupPlayer(0) }
-    viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MIN_PLAYERS
+    viewModel.uiState.value.setupPlayers shouldBe emptyList()
+
+    // Starting a game with no players is a no-op.
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.SETUP
+    viewModel.uiState.value.game.players shouldBe emptyList()
   }
 
   @Test
-  fun addSetupBotOnFreshInstallUsesBeginnerAndRecordsLastUsedIntelligence() = runTest {
+  fun addSetupBotTracksSessionDefaultAndMostRecentlyAddedBot() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
-    viewModel.uiState.value.settings.bots.defaultIntelligence shouldBe
-      DefaultBotIntelligenceSetting.LAST_USED
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe null
+    // Fresh install with no bots has no default until the user chooses one.
+    viewModel.uiState.value.defaultBotIntelligence shouldBe null
 
-    viewModel.addSetupBot()
+    // Explicit choice sets the session default for subsequent adds.
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
     advanceUntilIdle()
-
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.BEGINNER
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
-    persistence.savedSettings.size shouldBe 1
-    persistence.savedSettings.last().bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 1)
 
-    // Adding another bot with the same tier does not redundantly persist settings.
-    viewModel.addSetupBot()
+    viewModel.addSetupBot(viewModel.uiState.value.defaultBotIntelligence!!)
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER))
-    persistence.savedSettings.size shouldBe 1
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 2)
 
-    // Filling to MAX_PLAYERS and calling addSetupBot(EXPERT) as a no-op must not update settings.
-    repeat(YahtzeeRules.MAX_PLAYERS) { viewModel.addSetupHuman() }
+    // Changing the most-recently-added bot (index 2) updates the default.
+    viewModel.updateSetupBotIntelligence(2, BotIntelligence.INTERMEDIATE)
     advanceUntilIdle()
-    viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MAX_PLAYERS
-    viewModel.addSetupBot(BotIntelligence.EXPERT)
-    advanceUntilIdle()
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
-    persistence.savedSettings.size shouldBe 1
-  }
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.INTERMEDIATE
 
-  @Test
-  fun changingBotTierUpdatesLastUsedIntelligenceForSubsequentAddSetupBot() = runTest {
-    val persistence = FakeGamePersistence()
-    val viewModel = YahtzeeViewModel(persistence)
+    // Changing an earlier bot (index 1) leaves the default unaffected.
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.MONKEY)
     advanceUntilIdle()
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.INTERMEDIATE
 
-    viewModel.addSetupBot()
+    // Reordering keeps tracking the same most-recently-added bot (index 2 -> index 0).
+    viewModel.moveSetupPlayer(2, 0)
+    viewModel.updateSetupBotIntelligence(0, BotIntelligence.EXPERT)
     advanceUntilIdle()
-    viewModel.uiState.value.setupPlayers[1].type shouldBe PlayerType.Bot(BotIntelligence.BEGINNER)
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
 
-    // Changing an existing bot's tier updates lastUsedIntelligence so the next addSetupBot uses it.
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+    // Deleting all bots still remembers the session default for subsequent Add Bot taps.
+    repeat(3) { viewModel.removeSetupPlayer(0) }
     advanceUntilIdle()
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.INTERMEDIATE
-    persistence.savedSettings.last().bots.lastUsedIntelligence shouldBe BotIntelligence.INTERMEDIATE
+    viewModel.uiState.value.setupPlayers shouldBe emptyList()
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
 
-    viewModel.addSetupBot()
-    advanceUntilIdle()
-    viewModel.uiState.value.setupPlayers[2] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE))
-
-    // Switching a seat back to Human leaves lastUsedIntelligence untouched and skips persistence.
-    val savesBeforeHuman = persistence.savedSettings.size
-    viewModel.updateSetupPlayerType(2, PlayerType.Human)
-    advanceUntilIdle()
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.INTERMEDIATE
-    persistence.savedSettings.size shouldBe savesBeforeHuman
-
-    // Explicit addSetupBot(EXPERT) also updates lastUsedIntelligence.
-    viewModel.addSetupBot(BotIntelligence.EXPERT)
-    advanceUntilIdle()
-    viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.EXPERT
-  }
-
-  @Test
-  fun explicitDefaultBotIntelligenceOverridesLastUsedIntelligence() = runTest {
-    val persistence =
-      FakeGamePersistence(
-        PersistedData(
-          settings =
-            AppSettings(
-              bots =
-                BotSettings(
-                  defaultIntelligence = DefaultBotIntelligenceSetting.EXPERT,
-                  lastUsedIntelligence = BotIntelligence.MONKEY,
-                ),
-            ),
-        ),
+    // Reloading an empty draft with no active game falls back to DEFAULT_PLAYERS and prompts again.
+    val reloadedEmpty =
+      YahtzeeViewModel(
+        FakeGamePersistence(PersistedData(session = persistence.savedSessions.last())),
       )
-    val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
+    reloadedEmpty.uiState.value.setupPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
+    reloadedEmpty.uiState.value.defaultBotIntelligence shouldBe null
 
-    viewModel.addSetupBot()
+    // Adding a bot in-session still uses the remembered EXPERT default.
+    viewModel.addSetupBot(viewModel.uiState.value.defaultBotIntelligence!!)
     advanceUntilIdle()
-    viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT))
+    viewModel.uiState.value.setupPlayers.single().botIntelligence shouldBe BotIntelligence.EXPERT
 
-    // Even after changing a seat to MONKEY, an explicit default still adds EXPERT.
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
+    // Reloading with unanimous persisted bots derives EXPERT as default.
+    val reloadedUnanimous =
+      YahtzeeViewModel(
+        FakeGamePersistence(PersistedData(session = persistence.savedSessions.last())),
+      )
     advanceUntilIdle()
-    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.MONKEY
-
-    viewModel.addSetupBot()
-    advanceUntilIdle()
-    viewModel.uiState.value.setupPlayers.last() shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+    reloadedUnanimous.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
   }
 
   @Test
-  fun openNewGameSetupDoesNotPersistSetupAndCancelRestoresPlayingOnly() = runTest {
+  fun openNewGameSetupDerivesUnanimousBotDefaultAndPromptsWhenMixed() = runTest {
+    val persistence = FakeGamePersistence()
+    val viewModel = YahtzeeViewModel(persistence)
+    advanceUntilIdle()
+
+    // Start a game with two unanimous BEGINNER bots.
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+
+    // Opening New Game derives BEGINNER as default from the unanimous bots.
+    viewModel.openNewGameSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.BEGINNER
+
+    // Before any Add Bot click, changing one bot breaks unanimity -> default becomes null (prompt).
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.EXPERT)
+    viewModel.uiState.value.defaultBotIntelligence shouldBe null
+
+    // Making both bots EXPERT restores unanimity -> default becomes EXPERT.
+    viewModel.updateSetupBotIntelligence(2, BotIntelligence.EXPERT)
+    viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
+
+    // Now start a mixed game (BEGINNER + EXPERT) and reopen New Game -> default is null (prompt).
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.BEGINNER)
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.openNewGameSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.defaultBotIntelligence shouldBe null
+  }
+
+  @Test
+  fun openNewGameSetupPersistsSetupFlagAndDraftPlayersWhilePreservingPlayingState() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
@@ -305,7 +303,10 @@ class YahtzeeViewModelTest {
 
     persistence.savedSessions.size shouldBe 1
     persistence.savedSessions.last().lastPlayers shouldBe
-      listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Player 1", colorIndex = 1),
+      )
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
 
     // Score a cell so we verify cancelSetup preserves lastScoredCells.
@@ -323,9 +324,36 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.SETUP
     viewModel.uiState.value.canCancelSetup shouldBe true
     viewModel.uiState.value.setupPlayers shouldBe
-      listOf(SetupPlayer("Alice"), SetupPlayer("Player 1"))
-    // Opening New Game setup is strictly in-memory and must not overwrite saved game with SETUP.
-    persistence.savedSessions.size shouldBe writesBeforeSetup
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Player 1", colorIndex = 1),
+      )
+    // Underlying saved game phase remains PLAYING while setup flag + draft players are persisted.
+    persistence.savedSessions.size shouldBe writesBeforeSetup + 1
+    val afterOpen = persistence.savedSessions.last()
+    afterOpen.state.phase shouldBe GamePhase.PLAYING
+    afterOpen.isSetupOpen shouldBe true
+    afterOpen.draftSetupPlayers shouldBe
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Player 1", colorIndex = 1),
+      )
+
+    // Draft edits persist and survive reloading the ViewModel.
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
+    advanceUntilIdle()
+    val afterDraftEdit = persistence.savedSessions.last()
+    afterDraftEdit.isSetupOpen shouldBe true
+    afterDraftEdit.draftSetupPlayers?.size shouldBe 3
+
+    val reloaded =
+      YahtzeeViewModel(
+        FakeGamePersistence(PersistedData(session = afterDraftEdit)),
+      )
+    advanceUntilIdle()
+    reloaded.uiState.value.game.phase shouldBe GamePhase.SETUP
+    reloaded.uiState.value.canCancelSetup shouldBe true
+    reloaded.uiState.value.setupPlayers shouldBe afterDraftEdit.draftSetupPlayers
 
     viewModel.cancelSetup()
     advanceUntilIdle()
@@ -333,7 +361,10 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
     viewModel.uiState.value.canCancelSetup shouldBe false
     viewModel.uiState.value.lastScoredCells shouldBe expectedLastScored
-    persistence.savedSessions.size shouldBe writesBeforeSetup
+    val afterCancel = persistence.savedSessions.last()
+    afterCancel.state.phase shouldBe GamePhase.PLAYING
+    afterCancel.isSetupOpen shouldBe false
+    afterCancel.draftSetupPlayers shouldBe null
   }
 
   @Test
@@ -431,7 +462,10 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.game.players.all { it.scores.isEmpty() } shouldBe true
     viewModel.uiState.value.lastScoredCells shouldBe emptyList()
     persistence.savedSessions.last().lastPlayers shouldBe
-      listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
+      listOf(
+        SetupPlayer("Alice", colorIndex = 0),
+        SetupPlayer("Bob", colorIndex = 1),
+      )
   }
 
   @Test
@@ -526,5 +560,59 @@ class YahtzeeViewModelTest {
     persistence.savedSessions.size shouldBe 1
     persistence.savedSessions.single().state shouldBe expectedPlayingState
     persistence.savedSessions.single().state.phase shouldBe GamePhase.PLAYING
+  }
+
+  @Test
+  fun turnStartSequenceAdvancesOnLiveTurnStartsAndConsumesOncePerTurn() = runTest {
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          session =
+            GameSession(
+              state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"))),
+              lastPlayers = listOf(SetupPlayer("Alice")),
+            ),
+        ),
+      )
+    val viewModel = YahtzeeViewModel(persistence = persistence, nextDie = { 3 })
+    advanceUntilIdle()
+
+    // Cold restore does not trigger turn-start sheen.
+    viewModel.uiState.value.turnStartSequence shouldBe 0
+    viewModel.consumeBotTurnSheen(0) shouldBe false
+
+    // Start new game increments turnStartSequence and consumes strictly once.
+    viewModel.openNewGameSetup()
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 1
+    viewModel.consumeBotTurnSheen(1) shouldBe true
+    viewModel.consumeBotTurnSheen(1) shouldBe false
+
+    // Roll, hold, and cancelSetup do not advance turnStartSequence.
+    viewModel.roll()
+    viewModel.toggleHold(0)
+    viewModel.openNewGameSetup()
+    viewModel.cancelSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 1
+
+    // Scoring advances turnStartSequence; undo does not.
+    viewModel.scoreCategory(YahtzeeCategory.THREES)
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 2
+    viewModel.consumeBotTurnSheen(2) shouldBe true
+    viewModel.consumeBotTurnSheen(2) shouldBe false
+
+    viewModel.undoLastScore()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 2
+
+    // Play Again advances turnStartSequence.
+    viewModel.playAgain()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 3
+    viewModel.consumeBotTurnSheen(3) shouldBe true
+    viewModel.consumeBotTurnSheen(3) shouldBe false
   }
 }

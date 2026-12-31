@@ -1,5 +1,8 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,7 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,9 +60,20 @@ import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotTierBadge
+import com.yahtzeedice.app.ui.bot.TURN_SHEEN_SWEEP_DURATION_MS
+import com.yahtzeedice.app.ui.bot.TurnSheenEasing
+import com.yahtzeedice.app.ui.bot.surfaceSweepColorStops
+import com.yahtzeedice.app.ui.bot.surfaceSweepGradientEndpoints
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
+import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val ROLL_SHEEN_PAUSE_DURATION_MS = 3_000L
+private const val ROLL_SHEEN_FADE_OUT_MS = 180
+private const val ROLL_SHEEN_PEAK_ALPHA = 0.26f
 
 @Composable
 internal fun GameTopBar(
@@ -63,7 +82,7 @@ internal fun GameTopBar(
   onNewGameClick: () -> Unit,
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
-  botAccentPalette: BotAccentPalette? = null,
+  playerAccentPalette: PlayerAccentPalette? = null,
 ) {
   val model = gameTopBarModel(game)
   val titleText = resolveGameTopBarTitle(model.title)
@@ -82,7 +101,7 @@ internal fun GameTopBar(
         Icon(
           imageVector = Icons.Rounded.SmartToy,
           contentDescription = stringResource(R.string.cd_bot_player),
-          tint = botAccentPalette?.accent ?: MaterialTheme.colorScheme.primary,
+          tint = playerAccentPalette?.accent ?: MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(22.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -101,9 +120,9 @@ internal fun GameTopBar(
           BotTierBadge(
             tier = tier,
             containerColor =
-              botAccentPalette?.container ?: MaterialTheme.colorScheme.primaryContainer,
+              playerAccentPalette?.container ?: MaterialTheme.colorScheme.primaryContainer,
             contentColor =
-              botAccentPalette?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+              playerAccentPalette?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
           )
         }
       }
@@ -225,20 +244,76 @@ internal fun RollButton(
   enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  turnTransitionAnimationEnabled: Boolean = true,
+  turnStartSequence: Int = 0,
+  accentColor: Color = MaterialTheme.colorScheme.primary,
+  onAccentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
   val containerColor =
     if (enabled) {
-      MaterialTheme.colorScheme.primary
+      accentColor
     } else {
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     }
   val contentColor =
     if (enabled) {
-      MaterialTheme.colorScheme.onPrimary
+      onAccentColor
     } else {
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
   val shape = RoundedCornerShape(GameLayoutDefaults.RollButtonCornerRadius)
+  val showFirstRollSheen =
+    turnTransitionAnimationEnabled && enabled && label == RollButtonLabel.RollDice
+  val sheenProgress = remember { Animatable(0f) }
+  val sheenAlpha = remember { Animatable(0f) }
+  var sheenDirection by remember { mutableIntStateOf(1) }
+
+  LaunchedEffect(showFirstRollSheen, turnStartSequence) {
+    if (showFirstRollSheen) {
+      sheenAlpha.snapTo(1f)
+      while (true) {
+        sheenDirection = 1
+        sheenProgress.snapTo(0f)
+        delay(ROLL_SHEEN_PAUSE_DURATION_MS)
+        sheenProgress.animateTo(
+          targetValue = 1f,
+          animationSpec =
+            tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
+        )
+        sheenDirection = -1
+        sheenProgress.animateTo(
+          targetValue = 0f,
+          animationSpec =
+            tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
+        )
+      }
+    } else if (sheenProgress.value > 0f && sheenProgress.value < 1f && sheenAlpha.value > 0f) {
+      val remainingTarget = if (sheenDirection >= 0) 1f else 0f
+      val remainingDistance = abs(remainingTarget - sheenProgress.value)
+      val remainingMs = (TURN_SHEEN_SWEEP_DURATION_MS * remainingDistance).toInt().coerceAtLeast(1)
+      coroutineScope {
+        val motionJob = launch {
+          sheenProgress.animateTo(
+            targetValue = remainingTarget,
+            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
+          )
+        }
+        sheenAlpha.animateTo(
+          targetValue = 0f,
+          animationSpec = tween(durationMillis = ROLL_SHEEN_FADE_OUT_MS, easing = LinearEasing),
+        )
+        motionJob.cancel()
+      }
+      sheenProgress.snapTo(0f)
+    } else {
+      sheenAlpha.snapTo(0f)
+      sheenProgress.snapTo(0f)
+    }
+  }
+  val sheenStops =
+    remember(contentColor) {
+      surfaceSweepColorStops(color = contentColor, peakAlpha = ROLL_SHEEN_PEAK_ALPHA)
+    }
 
   // Use soundGatedClickable so click sound is gated strictly by soundSettings.rollDice.
   Surface(
@@ -261,6 +336,24 @@ internal fun RollButton(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
+          .drawBehind {
+            val progress = sheenProgress.value
+            val alpha = sheenAlpha.value
+            if (
+              alpha > 0f && progress > 0f && progress < 1f && size.width > 0f && size.height > 0f
+            ) {
+              val (start, end) =
+                surfaceSweepGradientEndpoints(
+                  width = size.width,
+                  height = size.height,
+                  progress = progress,
+                )
+              drawRect(
+                brush = Brush.linearGradient(*sheenStops, start = start, end = end),
+                alpha = alpha,
+              )
+            }
+          }
           .padding(
             horizontal = 16.dp,
             vertical = GameLayoutDefaults.RollButtonVerticalPadding,

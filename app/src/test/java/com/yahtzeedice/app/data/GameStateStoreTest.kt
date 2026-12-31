@@ -44,12 +44,11 @@ class GameStateStoreTest {
         themeMode = ThemeMode.DARK,
         hideStatusBar = false,
         rollAnimationEnabled = false,
+        turnTransitionAnimationEnabled = false,
+        botThinkingAnimationEnabled = false,
         bots =
           BotSettings(
             commentaryEnabled = false,
-            turnAnimationEnabled = false,
-            defaultIntelligence = DefaultBotIntelligenceSetting.EXPERT,
-            lastUsedIntelligence = BotIntelligence.INTERMEDIATE,
           ),
         vibration =
           VibrationSettings(

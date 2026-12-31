@@ -296,16 +296,17 @@ class GameStateCodecTest {
 
     decoded.state.players shouldBe
       listOf(
-        PlayerScorecard(name = "Player 1", type = PlayerType.Human),
+        PlayerScorecard(name = "Player 1", type = PlayerType.Human, colorIndex = 0),
         PlayerScorecard(
           name = "Bot 2",
           type = PlayerType.Bot(SetupPlayers.DEFAULT_BOT_INTELLIGENCE),
+          colorIndex = 1,
         ),
       )
     decoded.lastPlayers shouldBe
       listOf(
-        SetupPlayer("Alice", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(SetupPlayers.DEFAULT_BOT_INTELLIGENCE)),
+        SetupPlayer("Alice", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Bot 1", PlayerType.Bot(SetupPlayers.DEFAULT_BOT_INTELLIGENCE), colorIndex = 1),
       )
   }
 
@@ -383,8 +384,16 @@ class GameStateCodecTest {
       decoded.state.phase shouldBe GamePhase.PLAYING
       decoded.state.players shouldBe
         listOf(
-          PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.ONES to 3)),
-          PlayerScorecard(name = "Bob", scores = mapOf(YahtzeeCategory.TWOS to 6)),
+          PlayerScorecard(
+            name = "Alice",
+            scores = mapOf(YahtzeeCategory.ONES to 3),
+            colorIndex = 0,
+          ),
+          PlayerScorecard(
+            name = "Bob",
+            scores = mapOf(YahtzeeCategory.TWOS to 6),
+            colorIndex = 1,
+          ),
         )
       decoded.state.currentPlayerIndex shouldBe 1
       decoded.state.dice shouldBe listOf(2, 3, 4, 5, 6)
@@ -394,7 +403,11 @@ class GameStateCodecTest {
       decoded.state.lastScoreSnapshot.shouldBeNull()
       decoded.lastScoredCells shouldBe
         listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.ONES))
-      decoded.lastPlayers shouldBe listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
+      decoded.lastPlayers shouldBe
+        listOf(
+          SetupPlayer("Alice", colorIndex = 0),
+          SetupPlayer("Bob", colorIndex = 1),
+        )
     }
   }
 

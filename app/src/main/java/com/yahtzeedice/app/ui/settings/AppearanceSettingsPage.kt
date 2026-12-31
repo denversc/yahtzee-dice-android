@@ -109,6 +109,26 @@ internal fun AppearanceSettingsPage(
             onUpdateSettings { it.copy(rollAnimationEnabled = !it.rollAnimationEnabled) }
           },
         ),
+        ToggleRowItem(
+          title = stringResource(R.string.settings_turn_transition_animation_label),
+          subtitle = stringResource(R.string.settings_turn_transition_animation_subtitle),
+          checked = settings.turnTransitionAnimationEnabled,
+          onToggle = {
+            onUpdateSettings {
+              it.copy(turnTransitionAnimationEnabled = !it.turnTransitionAnimationEnabled)
+            }
+          },
+        ),
+        ToggleRowItem(
+          title = stringResource(R.string.settings_bot_thinking_animation_label),
+          subtitle = stringResource(R.string.settings_bot_thinking_animation_subtitle),
+          checked = settings.botThinkingAnimationEnabled,
+          onToggle = {
+            onUpdateSettings {
+              it.copy(botThinkingAnimationEnabled = !it.botThinkingAnimationEnabled)
+            }
+          },
+        ),
       ),
   )
 }

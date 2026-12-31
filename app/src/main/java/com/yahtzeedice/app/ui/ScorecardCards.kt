@@ -49,16 +49,13 @@ internal data class ScorecardColors(
   val cardBorder: BorderStroke,
   val dividerColor: Color,
   val bonusRowBg: Color,
-  val activeColumnTint: Color,
   val lastScoredRowTint: Color,
-  val columnAccentColor: Color,
 )
 
 @Immutable
 internal data class ScorecardTableState(
   val players: List<PlayerScorecard>,
   val activePlayerIndex: Int,
-  val highlightedPlayerIndices: Set<Int>,
   val lastScoredCells: List<LastScoredCell>,
   val eligibleScores: Map<YahtzeeCategory, Int>,
   val scoringEnabled: Boolean,
@@ -75,6 +72,7 @@ internal data class ScorecardCallbacks(
   val onScoreCategory: (YahtzeeCategory) -> Unit,
   val onRowLongPress: (ScoringHelpTarget) -> Unit,
   val onUpperTopPositioned: ((Float) -> Unit)? = null,
+  val onBonusRowBoundsPositioned: ((Float, Float) -> Unit)? = null,
   val onColumnPositioned: ((Int, Float, Float) -> Unit)? = null,
   val onTotalBottomPositioned: ((Float) -> Unit)? = null,
 )
@@ -173,7 +171,6 @@ internal fun TotalScorecardCard(
   val iconSize = metrics.iconSizeDp.dp
   val totalFontSize = metrics.cellFontSizeSp.sp
   val minRowHeight = metrics.minRowHeightDp.dp
-  val playerCount = players.size
   val onTotalBottomPositioned = callbacks.onTotalBottomPositioned
   val surfaceModifier =
     if (onTotalBottomPositioned != null) {
@@ -197,22 +194,16 @@ internal fun TotalScorecardCard(
         modifier = Modifier.width(iconColWidth).fillMaxHeight(),
       )
       ScorecardVerticalDivider(color = colors.dividerColor)
-      players.forEachIndexed { index, card ->
-        val isHighlighted = index in tableState.highlightedPlayerIndices
+      players.forEach { card ->
         Box(
           contentAlignment = Alignment.Center,
-          modifier =
-            Modifier.weight(1f)
-              .fillMaxHeight()
-              .background(if (isHighlighted) colors.activeColumnTint else Color.Transparent),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
           Text(
             text = "${card.grandTotal}",
             style = tabularScoreTextStyle(MaterialTheme.typography.titleSmall, totalFontSize),
             fontWeight = FontWeight.Bold,
-            color =
-              if (playerCount > 1 && isHighlighted) colors.columnAccentColor
-              else MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
           )
@@ -257,11 +248,20 @@ private fun ScorecardBonusRow(
   val bonusProgressFontSize = metrics.bonusProgressFontSizeSp.sp
   val upperBonusHelpLabel = stringResource(R.string.cd_scoring_help_upper_bonus)
 
+  val bonusBoundsModifier =
+    callbacks.onBonusRowBoundsPositioned?.let { onBounds ->
+      Modifier.onGloballyPositioned { coords ->
+        val top = coords.positionInRoot().y
+        onBounds(top, top + coords.size.height)
+      }
+    } ?: Modifier
+
   // Bonus (+35) footer row (long-press or TalkBack long-click opens Upper Bonus help sheet).
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier =
       modifier
+        .then(bonusBoundsModifier)
         .background(colors.bonusRowBg)
         .soundGatedClickable(
           enabled = false,
@@ -277,7 +277,6 @@ private fun ScorecardBonusRow(
     )
     ScorecardVerticalDivider(color = colors.dividerColor)
     players.forEachIndexed { index, card ->
-      val isHighlighted = index in tableState.highlightedPlayerIndices
       val text =
         when {
           card.upperBonus > 0 -> "${YahtzeeRules.UPPER_BONUS_POINTS}"
@@ -301,19 +300,16 @@ private fun ScorecardBonusRow(
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.weight(1f)
-            .fillMaxHeight()
-            .background(if (isHighlighted) colors.activeColumnTint else Color.Transparent)
-            .onGloballyPositioned { coords ->
-              val pos = coords.positionInRoot()
-              callbacks.onBonusCellPositioned(
-                index,
-                Offset(
-                  pos.x + coords.size.width * 0.5f,
-                  pos.y + coords.size.height * 0.5f,
-                ),
-              )
-            },
+          Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { coords ->
+            val pos = coords.positionInRoot()
+            callbacks.onBonusCellPositioned(
+              index,
+              Offset(
+                pos.x + coords.size.width * 0.5f,
+                pos.y + coords.size.height * 0.5f,
+              ),
+            )
+          },
       ) {
         Text(
           text = text,
@@ -386,7 +382,6 @@ private fun ScorecardCategoryRow(
     ScorecardVerticalDivider(color = colors.dividerColor)
     players.forEachIndexed { index, card ->
       val isActive = index == activePlayerIndex
-      val isHighlighted = index in tableState.highlightedPlayerIndices
       val recorded = card.scores[category]
       val preview = if (isActive && recorded == null) eligibleScore else null
       val isLastScored =
@@ -414,8 +409,6 @@ private fun ScorecardCategoryRow(
         isLastScored = isLastScored,
         isMostRecentScored = isMostRecentScored,
         scorePopScaleProvider = callbacks.scorePopScaleProvider,
-        isHighlightedColumn = isHighlighted,
-        activeColumnTint = colors.activeColumnTint,
         valueFontSize = valueFontSize,
         pillWidth = pillWidth,
         pillHeight = pillHeight,
@@ -432,8 +425,6 @@ private fun ScoreCell(
   isLastScored: Boolean,
   isMostRecentScored: Boolean,
   scorePopScaleProvider: () -> Float,
-  isHighlightedColumn: Boolean,
-  activeColumnTint: Color,
   valueFontSize: TextUnit,
   pillWidth: Dp,
   pillHeight: Dp,
@@ -443,8 +434,7 @@ private fun ScoreCell(
   val cellTextStyle = tabularScoreTextStyle(MaterialTheme.typography.bodyMedium, valueFontSize)
   Box(
     contentAlignment = Alignment.Center,
-    modifier =
-      modifier.background(if (isHighlightedColumn) activeColumnTint else Color.Transparent),
+    modifier = modifier,
   ) {
     when {
       pillValue != null -> {

@@ -3,22 +3,38 @@ package com.yahtzeedice.app.engine
 /** Pure-JVM helpers for editing the player roster during game setup. */
 object SetupPlayers {
   const val MAX_PLAYER_NAME_LENGTH = 100
+  const val COLOR_SLOT_COUNT = 6
   val DEFAULT_BOT_INTELLIGENCE: BotIntelligence = BotIntelligence.MONKEY
   val DEFAULT_PLAYERS: List<SetupPlayer> =
-    listOf(SetupPlayer(name = defaultName(PlayerType.Human, 1), type = PlayerType.Human))
-
-  private val DEFAULT_HUMAN_NAME_REGEX = Regex("^Player [1-9]\\d*$")
-  private val DEFAULT_BOT_NAME_REGEX = Regex("^Bot [1-9]\\d*$")
+    listOf(
+      SetupPlayer(
+        name = defaultName(PlayerType.Human, 1),
+        type = PlayerType.Human,
+        colorIndex = 0,
+      ),
+    )
 
   fun defaultName(type: PlayerType, number: Int): String =
     "${if (type.isBot) "Bot" else "Player"} $number"
 
   fun canAdd(players: List<SetupPlayer>): Boolean = players.size < YahtzeeRules.MAX_PLAYERS
 
-  fun canRemove(players: List<SetupPlayer>): Boolean = players.size > YahtzeeRules.MIN_PLAYERS
+  fun unanimousBotIntelligence(players: List<SetupPlayer>): BotIntelligence? {
+    var common: BotIntelligence? = null
+    for (player in players) {
+      val tier = player.botIntelligence ?: continue
+      if (common == null) {
+        common = tier
+      } else if (common != tier) {
+        return null
+      }
+    }
+    return common
+  }
 
   fun updateName(players: List<SetupPlayer>, index: Int, name: String): List<SetupPlayer> {
     if (index !in players.indices) return players
+    if (players[index].isBot) return players
     val clamped = name.take(MAX_PLAYER_NAME_LENGTH)
     if (players[index].name == clamped) return players
     return players.toMutableList().apply { this[index] = this[index].copy(name = clamped) }
@@ -31,49 +47,59 @@ object SetupPlayers {
     intelligence: BotIntelligence = DEFAULT_BOT_INTELLIGENCE,
   ): List<SetupPlayer> = addPlayer(players, PlayerType.Bot(intelligence))
 
-  fun updateType(players: List<SetupPlayer>, index: Int, type: PlayerType): List<SetupPlayer> {
+  fun updateBotIntelligence(
+    players: List<SetupPlayer>,
+    index: Int,
+    intelligence: BotIntelligence,
+  ): List<SetupPlayer> {
     if (index !in players.indices) return players
     val current = players[index]
-    if (current.type == type) return players
+    if (!current.isBot) return players
+    val nextType = PlayerType.Bot(intelligence)
+    if (current.type == nextType) return players
+    return players.toMutableList().apply { this[index] = current.copy(type = nextType) }
+  }
 
-    val trimmed = current.name.trim()
-    val nextName =
-      if (current.isBot != type.isBot) {
-        val defaultPattern = if (current.isBot) DEFAULT_BOT_NAME_REGEX else DEFAULT_HUMAN_NAME_REGEX
-        if (trimmed.isEmpty() || defaultPattern.matches(trimmed)) {
-          nextDefaultName(players, type = type, excludeIndex = index)
-        } else {
-          current.name
-        }
-      } else {
-        current.name
-      }
+  fun updateColor(players: List<SetupPlayer>, index: Int, colorIndex: Int): List<SetupPlayer> {
+    if (index !in players.indices) return players
+    val normalized = Math.floorMod(colorIndex, COLOR_SLOT_COUNT)
+    if (players[index].colorIndex == normalized) return players
+    return players.toMutableList().apply { this[index] = this[index].copy(colorIndex = normalized) }
+  }
 
+  fun movePlayer(players: List<SetupPlayer>, fromIndex: Int, toIndex: Int): List<SetupPlayer> {
+    if (fromIndex !in players.indices || toIndex !in players.indices || fromIndex == toIndex) {
+      return players
+    }
     return players.toMutableList().apply {
-      this[index] = current.copy(name = nextName, type = type)
+      val moved = removeAt(fromIndex)
+      add(toIndex, moved)
     }
   }
 
   fun removePlayer(players: List<SetupPlayer>, index: Int): List<SetupPlayer> {
-    if (!canRemove(players) || index !in players.indices) return players
+    if (index !in players.indices) return players
     return players.toMutableList().apply { removeAt(index) }
   }
 
   private fun addPlayer(players: List<SetupPlayer>, type: PlayerType): List<SetupPlayer> {
     if (!canAdd(players)) return players
     val nextName = nextDefaultName(players, type = type)
-    return players + SetupPlayer(name = nextName, type = type)
+    val nextColor = nextUnusedColorIndex(players)
+    return players + SetupPlayer(name = nextName, type = type, colorIndex = nextColor)
+  }
+
+  private fun nextUnusedColorIndex(players: List<SetupPlayer>): Int {
+    val used = players.map { Math.floorMod(it.colorIndex, COLOR_SLOT_COUNT) }.toSet()
+    return (0 until COLOR_SLOT_COUNT).firstOrNull { it !in used }
+      ?: (players.size % COLOR_SLOT_COUNT)
   }
 
   private fun nextDefaultName(
     players: List<SetupPlayer>,
     type: PlayerType,
-    excludeIndex: Int = -1,
   ): String {
-    val existing =
-      players
-        .mapIndexedNotNull { idx, player -> if (idx == excludeIndex) null else player.name.trim() }
-        .toSet()
+    val existing = players.map { it.name.trim() }.toSet()
     return generateSequence(1) { it + 1 }.map { defaultName(type, it) }.first { it !in existing }
   }
 }

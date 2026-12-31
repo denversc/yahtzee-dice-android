@@ -1,10 +1,6 @@
-package com.yahtzeedice.app.ui.bot
+package com.yahtzeedice.app.ui
 
 import androidx.compose.ui.graphics.Color
-import com.yahtzeedice.app.engine.BotIntelligence
-import com.yahtzeedice.app.engine.PlayerScorecard
-import com.yahtzeedice.app.engine.PlayerType
-import com.yahtzeedice.app.engine.YahtzeeGameState
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.floats.shouldBeGreaterThanOrEqual
@@ -12,7 +8,7 @@ import io.kotest.matchers.shouldBe
 import kotlin.math.abs
 import org.junit.Test
 
-class BotAccentColorsTest {
+class PlayerAccentColorsTest {
   private data class SchemeFixture(
     val name: String,
     val primary: Color,
@@ -21,25 +17,6 @@ class BotAccentColorsTest {
     val onPrimaryContainer: Color,
     val isDark: Boolean,
   )
-
-  @Test
-  fun activeBotOrdinalCountsOnlyBotsBeforeCurrentPlayer() {
-    val mixed =
-      YahtzeeGameState(
-        players =
-          listOf(
-            PlayerScorecard("Alice", type = PlayerType.Human),
-            PlayerScorecard("Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
-            PlayerScorecard("Bob", type = PlayerType.Human),
-            PlayerScorecard("Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
-            PlayerScorecard("Bot 3", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
-          ),
-      )
-
-    activeBotOrdinal(mixed.copy(currentPlayerIndex = 1)) shouldBe 0
-    activeBotOrdinal(mixed.copy(currentPlayerIndex = 3)) shouldBe 1
-    activeBotOrdinal(mixed.copy(currentPlayerIndex = 4)) shouldBe 2
-  }
 
   @Test
   fun oklchRoundTripPreservesSrgbColorsAccurately() {
@@ -63,26 +40,26 @@ class BotAccentColorsTest {
   }
 
   @Test
-  fun harmonizedColorsPreservePrimaryOnBot0AndSeparateAll6Bots() {
+  fun harmonizedColorsPreservePrimaryOnSlot0AndSeparateAll6Slots() {
     val lightPrimary = Color(0xFF2B5EA7)
     val darkPrimary = Color(0xFFA8C7FA)
 
     for ((primary, isDark) in listOf(lightPrimary to false, darkPrimary to true)) {
-      harmonizedBotAccentColor(primary, botOrdinal = 0, isDark = isDark) shouldBe primary
+      harmonizedPlayerAccentColor(primary, colorSlot = 0, isDark = isDark) shouldBe primary
       // Wraps cleanly at palette size.
-      harmonizedBotAccentColor(primary, botOrdinal = 6, isDark = isDark) shouldBe primary
+      harmonizedPlayerAccentColor(primary, colorSlot = 6, isDark = isDark) shouldBe primary
 
       val baseOklch = srgbToOklch(primary)
-      val colors = (0 until 6).map { harmonizedBotAccentColor(primary, it, isDark) }
+      val colors = (0 until 6).map { harmonizedPlayerAccentColor(primary, it, isDark) }
       val oklchColors = colors.map(::srgbToOklch)
 
-      // Every bot keeps the same perceptual lightness as primary (within tight tolerance).
+      // Every slot keeps the same perceptual lightness as primary (within tight tolerance).
       for (oklch in oklchColors) {
         (abs(oklch.l - baseOklch.l) < 0.01f).shouldBeTrue()
         (oklch.c > 0.04f).shouldBeTrue()
       }
 
-      // Every pair of the 6 bots is separated by at least 55 degrees in OKLCH hue.
+      // Every pair of the 6 slots is separated by at least 55 degrees in OKLCH hue.
       for (i in 0 until 6) {
         for (j in i + 1 until 6) {
           val delta = circularHueDistanceDeg(oklchColors[i].hDeg, oklchColors[j].hDeg)
@@ -93,19 +70,20 @@ class BotAccentColorsTest {
   }
 
   @Test
-  fun monochromePrimaryStillProducesColorfulDistinctBotsAfterBot0() {
+  fun monochromePrimaryStillProducesColorfulDistinctSlotsAfterSlot0() {
     val lightGrey = Color(0xFF5C5F62)
     val darkGrey = Color(0xFFC4C7C5)
 
     for ((primary, isDark) in listOf(lightGrey to false, darkGrey to true)) {
-      harmonizedBotAccentColor(primary, botOrdinal = 0, isDark = isDark) shouldBe primary
-      val bots1To5 = (1 until 6).map { srgbToOklch(harmonizedBotAccentColor(primary, it, isDark)) }
-      for (oklch in bots1To5) {
+      harmonizedPlayerAccentColor(primary, colorSlot = 0, isDark = isDark) shouldBe primary
+      val slots1To5 =
+        (1 until 6).map { srgbToOklch(harmonizedPlayerAccentColor(primary, it, isDark)) }
+      for (oklch in slots1To5) {
         (oklch.c >= 0.06f).shouldBeTrue()
       }
-      for (i in bots1To5.indices) {
-        for (j in i + 1 until bots1To5.size) {
-          val delta = circularHueDistanceDeg(bots1To5[i].hDeg, bots1To5[j].hDeg)
+      for (i in slots1To5.indices) {
+        for (j in i + 1 until slots1To5.size) {
+          val delta = circularHueDistanceDeg(slots1To5[i].hDeg, slots1To5[j].hDeg)
           (delta >= 55f).shouldBeTrue()
         }
       }
@@ -113,7 +91,7 @@ class BotAccentColorsTest {
   }
 
   @Test
-  fun harmonizedPalettePreservesMaterial3TokensOnOrdinal0AndSeparatesHuesAcross6Bots() {
+  fun harmonizedPalettePreservesMaterial3TokensOnSlot0AndSeparatesHuesAcross6Slots() {
     val coloredSchemes =
       listOf(
         SchemeFixture(
@@ -151,17 +129,17 @@ class BotAccentColorsTest {
       )
 
     for (scheme in coloredSchemes) {
-      val ordinal0 =
-        harmonizedBotAccentPalette(
+      val slot0 =
+        harmonizedPlayerAccentPalette(
           primary = scheme.primary,
           onPrimary = scheme.onPrimary,
           primaryContainer = scheme.primaryContainer,
           onPrimaryContainer = scheme.onPrimaryContainer,
-          botOrdinal = 0,
+          colorSlot = 0,
           isDark = scheme.isDark,
         )
-      ordinal0 shouldBe
-        BotAccentPalette(
+      slot0 shouldBe
+        PlayerAccentPalette(
           accent = scheme.primary,
           onAccent = scheme.onPrimary,
           container = scheme.primaryContainer,
@@ -169,31 +147,31 @@ class BotAccentColorsTest {
         )
 
       // Wraps cleanly at 6.
-      harmonizedBotAccentPalette(
+      harmonizedPlayerAccentPalette(
         primary = scheme.primary,
         onPrimary = scheme.onPrimary,
         primaryContainer = scheme.primaryContainer,
         onPrimaryContainer = scheme.onPrimaryContainer,
-        botOrdinal = 6,
+        colorSlot = 6,
         isDark = scheme.isDark,
-      ) shouldBe ordinal0
+      ) shouldBe slot0
 
       val palettes =
-        (0 until 6).map { ordinal ->
-          harmonizedBotAccentPalette(
+        (0 until 6).map { slot ->
+          harmonizedPlayerAccentPalette(
             primary = scheme.primary,
             onPrimary = scheme.onPrimary,
             primaryContainer = scheme.primaryContainer,
             onPrimaryContainer = scheme.onPrimaryContainer,
-            botOrdinal = ordinal,
+            colorSlot = slot,
             isDark = scheme.isDark,
           )
         }
 
-      // Accent matches harmonizedBotAccentColor exactly across all ordinals.
-      for (ordinal in 0 until 6) {
-        palettes[ordinal].accent shouldBe
-          harmonizedBotAccentColor(scheme.primary, ordinal, scheme.isDark)
+      // Accent matches harmonizedPlayerAccentColor exactly across all slots.
+      for (slot in 0 until 6) {
+        palettes[slot].accent shouldBe
+          harmonizedPlayerAccentColor(scheme.primary, slot, scheme.isDark)
       }
 
       // Distinct hues across all 6 ordinals for both accent and container.
@@ -278,49 +256,49 @@ class BotAccentColorsTest {
       )
 
     for (scheme in schemes) {
-      val ordinal0 =
-        harmonizedBotAccentPalette(
+      val slot0 =
+        harmonizedPlayerAccentPalette(
           primary = scheme.primary,
           onPrimary = scheme.onPrimary,
           primaryContainer = scheme.primaryContainer,
           onPrimaryContainer = scheme.onPrimaryContainer,
-          botOrdinal = 0,
+          colorSlot = 0,
           isDark = scheme.isDark,
         )
-      ordinal0 shouldBe
-        BotAccentPalette(
+      slot0 shouldBe
+        PlayerAccentPalette(
           accent = scheme.primary,
           onAccent = scheme.onPrimary,
           container = scheme.primaryContainer,
           onContainer = scheme.onPrimaryContainer,
         )
 
-      val bots1To5 =
-        (1 until 6).map { ordinal ->
-          harmonizedBotAccentPalette(
+      val slots1To5 =
+        (1 until 6).map { slot ->
+          harmonizedPlayerAccentPalette(
             primary = scheme.primary,
             onPrimary = scheme.onPrimary,
             primaryContainer = scheme.primaryContainer,
             onPrimaryContainer = scheme.onPrimaryContainer,
-            botOrdinal = ordinal,
+            colorSlot = slot,
             isDark = scheme.isDark,
           )
         }
 
-      for ((idx, palette) in bots1To5.withIndex()) {
-        withClue("${scheme.name} ordinal=${idx + 1}") {
+      for ((idx, palette) in slots1To5.withIndex()) {
+        withClue("${scheme.name} slot=${idx + 1}") {
           wcagContrastRatio(palette.onAccent, palette.accent) shouldBeGreaterThanOrEqual 4.5f
           wcagContrastRatio(palette.onContainer, palette.container) shouldBeGreaterThanOrEqual 4.5f
         }
       }
 
-      // Bots 1..5 remain distinct in hue for both accent and container even on monochrome schemes.
-      val accentOklch = bots1To5.map { srgbToOklch(it.accent) }
-      val containerOklch = bots1To5.map { srgbToOklch(it.container) }
-      for (i in bots1To5.indices) {
+      // Slots 1..5 remain distinct in hue for both accent and container even on monochrome schemes.
+      val accentOklch = slots1To5.map { srgbToOklch(it.accent) }
+      val containerOklch = slots1To5.map { srgbToOklch(it.container) }
+      for (i in slots1To5.indices) {
         (accentOklch[i].c >= 0.06f).shouldBeTrue()
         (containerOklch[i].c >= 0.02f).shouldBeTrue()
-        for (j in i + 1 until bots1To5.size) {
+        for (j in i + 1 until slots1To5.size) {
           (circularHueDistanceDeg(accentOklch[i].hDeg, accentOklch[j].hDeg) >= 55f).shouldBeTrue()
           (circularHueDistanceDeg(containerOklch[i].hDeg, containerOklch[j].hDeg) >= 55f)
             .shouldBeTrue()

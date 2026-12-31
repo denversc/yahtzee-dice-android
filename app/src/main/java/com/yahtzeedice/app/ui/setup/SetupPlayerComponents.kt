@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.ui.setup
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,22 +9,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,295 +33,491 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.BotIntelligence
-import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
+import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.ui.bot.BotTierBadge
 import com.yahtzeedice.app.ui.bot.presentation
-
-private val AVATAR_BUTTON_SIZE = 44.dp
-private val AVATAR_ROW_GAP = 8.dp
-private val STACKED_CHIP_START_PADDING = AVATAR_BUTTON_SIZE + AVATAR_ROW_GAP
-private val AVATAR_BUTTON_SHAPE = RoundedCornerShape(12.dp)
-
-private data class AvatarButtonStyle(
-  val containerColor: Color,
-  val borderColor: Color,
-  val borderWidth: Dp,
-  val icon: ImageVector,
-  val iconTint: Color,
-)
+import com.yahtzeedice.app.ui.harmonizedPlayerAccentPalette
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 @Composable
 internal fun PlayerSetupRow(
   index: Int,
   isLast: Boolean,
   player: SetupPlayer,
-  canRemove: Boolean,
+  canReorder: Boolean,
+  isDragging: Boolean,
   stackTierChipBelow: Boolean,
   focusRequester: FocusRequester,
+  autoFocusAndSelectAll: Boolean,
+  onAutoFocusHandled: () -> Unit,
   onNextFocus: () -> Unit,
   onDoneFocus: () -> Unit,
   onNameChange: (String) -> Unit,
-  onTypeChange: (PlayerType) -> Unit,
+  onBotIntelligenceChange: (BotIntelligence) -> Unit,
+  onColorChange: (Int) -> Unit,
   onRemove: () -> Unit,
+  modifier: Modifier = Modifier,
+  dragHandleModifier: Modifier = Modifier,
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
+  var colorMenuExpanded by remember { mutableStateOf(false) }
   val tier = player.botIntelligence
-  val typeDescription =
-    if (tier != null) {
-      val tierLabel = stringResource(tier.presentation().labelRes)
-      stringResource(R.string.cd_setup_player_type_bot, index + 1, tierLabel)
-    } else {
-      stringResource(R.string.cd_setup_player_type_human, index + 1)
-    }
+  val colorDescription = stringResource(R.string.cd_setup_player_color, index + 1)
 
-  Column(
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-    modifier = Modifier.fillMaxWidth(),
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = modifier.fillMaxWidth(),
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Box {
-        PlayerTypeAvatarButton(
-          isBot = player.isBot,
-          contentDescription = typeDescription,
-          onClick = { menuExpanded = true },
-        )
-
-        PlayerTypeDropdownMenu(
-          expanded = menuExpanded,
-          currentType = player.type,
-          onSelect = { selectedType ->
-            menuExpanded = false
-            onTypeChange(selectedType)
-          },
-          onDismiss = { menuExpanded = false },
+    if (canReorder) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(width = 24.dp, height = 44.dp).then(dragHandleModifier),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.DragIndicator,
+          contentDescription = stringResource(R.string.cd_setup_reorder_player, index + 1),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(20.dp),
         )
       }
 
-      Spacer(modifier = Modifier.width(AVATAR_ROW_GAP))
+      Spacer(modifier = Modifier.width(4.dp))
+    }
 
-      OutlinedTextField(
-        value = player.name,
-        onValueChange = onNameChange,
-        singleLine = true,
-        label = {
-          Text(
-            if (player.isBot) {
-              stringResource(R.string.setup_bot_field_label)
-            } else {
-              stringResource(R.string.setup_player_field_label, index + 1)
-            },
-          )
-        },
-        trailingIcon =
-          if (tier != null && !stackTierChipBelow) {
-            {
-              BotTierBadge(
-                tier = tier,
-                verticalPadding = 5.dp,
-                onClick = { menuExpanded = true },
-                modifier = Modifier.padding(end = 8.dp),
-              )
-            }
-          } else {
-            null
-          },
-        keyboardOptions =
-          KeyboardOptions(
-            capitalization = KeyboardCapitalization.Words,
-            imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
-          ),
-        keyboardActions =
-          KeyboardActions(
-            onNext = { onNextFocus() },
-            onDone = { onDoneFocus() },
-          ),
-        modifier = Modifier.weight(1f).focusRequester(focusRequester),
+    if (tier != null) {
+      BotSetupCard(
+        tier = tier,
+        colorIndex = player.colorIndex,
+        colorContentDescription = colorDescription,
+        colorMenuExpanded = colorMenuExpanded,
+        onColorMenuExpandChange = { colorMenuExpanded = it },
+        onColorSelect = onColorChange,
+        stackTierChipBelow = stackTierChipBelow,
+        expanded = menuExpanded,
+        onExpandChange = { menuExpanded = it },
+        onSelect = onBotIntelligenceChange,
+        modifier = Modifier.weight(1f),
       )
+    } else {
+      HumanSetupField(
+        name = player.name,
+        colorIndex = player.colorIndex,
+        colorContentDescription = colorDescription,
+        colorMenuExpanded = colorMenuExpanded,
+        onColorMenuExpandChange = { colorMenuExpanded = it },
+        onColorSelect = onColorChange,
+        isLast = isLast,
+        focusRequester = focusRequester,
+        autoFocusAndSelectAll = autoFocusAndSelectAll,
+        onAutoFocusHandled = onAutoFocusHandled,
+        onNextFocus = onNextFocus,
+        onDoneFocus = onDoneFocus,
+        onNameChange = onNameChange,
+        modifier = Modifier.weight(1f),
+      )
+    }
 
-      if (canRemove) {
-        Spacer(modifier = Modifier.width(4.dp))
-        IconButton(onClick = onRemove) {
-          Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription =
-              if (player.isBot) {
-                stringResource(R.string.cd_setup_remove_bot, index + 1)
-              } else {
-                stringResource(R.string.cd_setup_remove_player, index + 1)
-              },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    IconButton(
+      onClick = onRemove,
+      enabled = !isDragging,
+      modifier = Modifier.size(36.dp).alpha(if (isDragging) 0f else 1f),
+    ) {
+      Icon(
+        imageVector = Icons.Filled.Close,
+        contentDescription =
+          if (player.isBot) {
+            stringResource(R.string.cd_setup_remove_bot, index + 1)
+          } else {
+            stringResource(R.string.cd_setup_remove_player, index + 1)
+          },
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
+private fun HumanSetupField(
+  name: String,
+  colorIndex: Int,
+  colorContentDescription: String,
+  colorMenuExpanded: Boolean,
+  onColorMenuExpandChange: (Boolean) -> Unit,
+  onColorSelect: (Int) -> Unit,
+  isLast: Boolean,
+  focusRequester: FocusRequester,
+  autoFocusAndSelectAll: Boolean,
+  onAutoFocusHandled: () -> Unit,
+  onNextFocus: () -> Unit,
+  onDoneFocus: () -> Unit,
+  onNameChange: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var textFieldValue by remember { mutableStateOf(TextFieldValue(text = name)) }
+
+  LaunchedEffect(name) {
+    if (name != textFieldValue.text) {
+      textFieldValue =
+        textFieldValue.copy(
+          text = name,
+          selection = TextRange(name.length),
+        )
+    }
+  }
+
+  LaunchedEffect(autoFocusAndSelectAll) {
+    if (autoFocusAndSelectAll) {
+      textFieldValue = TextFieldValue(text = name, selection = TextRange(0, name.length))
+      focusRequester.requestFocus()
+      onAutoFocusHandled()
+    }
+  }
+
+  OutlinedTextField(
+    value = textFieldValue,
+    onValueChange = { updated ->
+      textFieldValue = updated
+      if (updated.text != name) {
+        onNameChange(updated.text)
+      }
+    },
+    singleLine = true,
+    trailingIcon = {
+      PlayerColorSwatchButton(
+        selectedColorIndex = colorIndex,
+        contentDescription = colorContentDescription,
+        expanded = colorMenuExpanded,
+        onExpandChange = onColorMenuExpandChange,
+        onSelectColor = onColorSelect,
+        modifier = Modifier.padding(end = 6.dp),
+      )
+    },
+    keyboardOptions =
+      KeyboardOptions(
+        capitalization = KeyboardCapitalization.Words,
+        imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+      ),
+    keyboardActions =
+      KeyboardActions(
+        onNext = { onNextFocus() },
+        onDone = { onDoneFocus() },
+      ),
+    modifier = modifier.focusRequester(focusRequester),
+  )
+}
+
+@Composable
+private fun BotSetupCard(
+  tier: BotIntelligence,
+  colorIndex: Int,
+  colorContentDescription: String,
+  colorMenuExpanded: Boolean,
+  onColorMenuExpandChange: (Boolean) -> Unit,
+  onColorSelect: (Int) -> Unit,
+  stackTierChipBelow: Boolean,
+  expanded: Boolean,
+  onExpandChange: (Boolean) -> Unit,
+  onSelect: (BotIntelligence) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val tierLabel = stringResource(tier.presentation().labelRes)
+  val clickDescription = stringResource(R.string.bot_tier_change_description, tierLabel)
+  Surface(
+    onClick = { onExpandChange(true) },
+    shape = RoundedCornerShape(4.dp),
+    color = androidx.compose.ui.graphics.Color.Transparent,
+    border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
+    modifier =
+      modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
+        contentDescription = clickDescription
+      },
+  ) {
+    if (stackTierChipBelow) {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier =
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, top = 8.dp, bottom = 10.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          BotCardLabel()
+          PlayerColorSwatchButton(
+            selectedColorIndex = colorIndex,
+            contentDescription = colorContentDescription,
+            expanded = colorMenuExpanded,
+            onExpandChange = onColorMenuExpandChange,
+            onSelectColor = onColorSelect,
+          )
+        }
+        BotTierSelector(
+          tier = tier,
+          expanded = expanded,
+          onExpandChange = onExpandChange,
+          onSelect = onSelect,
+        )
+      }
+    } else {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+          Modifier.fillMaxWidth().padding(start = 12.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+      ) {
+        BotCardLabel(modifier = Modifier.weight(1f))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          BotTierSelector(
+            tier = tier,
+            expanded = expanded,
+            onExpandChange = onExpandChange,
+            onSelect = onSelect,
+          )
+          PlayerColorSwatchButton(
+            selectedColorIndex = colorIndex,
+            contentDescription = colorContentDescription,
+            expanded = colorMenuExpanded,
+            onExpandChange = onColorMenuExpandChange,
+            onSelectColor = onColorSelect,
           )
         }
       }
     }
+  }
+}
 
-    if (tier != null && stackTierChipBelow) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = STACKED_CHIP_START_PADDING),
-      ) {
-        BotTierBadge(
-          tier = tier,
-          verticalPadding = 5.dp,
-          onClick = { menuExpanded = true },
+@Composable
+private fun rememberPlayerPalettes() =
+  with(MaterialTheme.colorScheme) {
+    val isDark = LocalIsDarkTheme.current
+    remember(primary, onPrimary, primaryContainer, onPrimaryContainer, isDark) {
+      List(SetupPlayers.COLOR_SLOT_COUNT) { slot ->
+        harmonizedPlayerAccentPalette(
+          primary = primary,
+          onPrimary = onPrimary,
+          primaryContainer = primaryContainer,
+          onPrimaryContainer = onPrimaryContainer,
+          colorSlot = slot,
+          isDark = isDark,
         )
+      }
+    }
+  }
+
+@Composable
+private fun PlayerColorSwatchButton(
+  selectedColorIndex: Int,
+  contentDescription: String,
+  expanded: Boolean,
+  onExpandChange: (Boolean) -> Unit,
+  onSelectColor: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val normalizedSelected = Math.floorMod(selectedColorIndex, SetupPlayers.COLOR_SLOT_COUNT)
+  val palettes = rememberPlayerPalettes()
+  val activePalette = palettes[normalizedSelected]
+
+  Box(modifier = modifier) {
+    Box(
+      modifier =
+        Modifier.size(32.dp)
+          .clip(CircleShape)
+          .semantics { this.contentDescription = contentDescription }
+          .clickable(role = Role.DropdownList, onClick = { onExpandChange(true) }),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier = Modifier.size(22.dp).clip(CircleShape).background(activePalette.accent),
+      )
+    }
+
+    DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { onExpandChange(false) },
+    ) {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      ) {
+        palettes.chunked(3).forEachIndexed { rowIndex, rowPalettes ->
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            rowPalettes.forEachIndexed { colIndex, palette ->
+              val slot = rowIndex * 3 + colIndex
+              val isSelected = slot == normalizedSelected
+              val optionDescription = stringResource(R.string.cd_setup_color_option, slot + 1)
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier.size(36.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+                    .semantics { this.contentDescription = optionDescription }
+                    .clickable(
+                      role = Role.Button,
+                      onClick = {
+                        onExpandChange(false)
+                        onSelectColor(slot)
+                      },
+                    ),
+              ) {
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = stringResource(R.string.cd_selected),
+                    tint = palette.onAccent,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
 }
 
 @Composable
-private fun PlayerTypeAvatarButton(
-  isBot: Boolean,
-  contentDescription: String,
-  onClick: () -> Unit,
+private fun BotCardLabel(
   modifier: Modifier = Modifier,
 ) {
-  val colorScheme = MaterialTheme.colorScheme
-  val style =
-    if (isBot) {
-      AvatarButtonStyle(
-        containerColor = colorScheme.primaryContainer,
-        borderColor = colorScheme.primary,
-        borderWidth = 1.2.dp,
-        icon = Icons.Rounded.SmartToy,
-        iconTint = colorScheme.primary,
-      )
-    } else {
-      AvatarButtonStyle(
-        containerColor = colorScheme.surfaceContainerHighest,
-        borderColor = colorScheme.outlineVariant,
-        borderWidth = 1.dp,
-        icon = Icons.Rounded.Person,
-        iconTint = colorScheme.onSurfaceVariant,
-      )
-    }
-
-  Surface(
-    shape = AVATAR_BUTTON_SHAPE,
-    color = style.containerColor,
-    border = BorderStroke(width = style.borderWidth, color = style.borderColor),
-    modifier =
-      modifier
-        .size(AVATAR_BUTTON_SIZE)
-        .clip(AVATAR_BUTTON_SHAPE)
-        .semantics { this.contentDescription = contentDescription }
-        .clickable(role = Role.DropdownList, onClick = onClick),
+  val iconSize = 20.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = modifier,
   ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-      Icon(
-        imageVector = style.icon,
-        contentDescription = null,
-        tint = style.iconTint,
-        modifier = Modifier.size(21.dp),
-      )
-    }
+    Icon(
+      imageVector = Icons.Rounded.SmartToy,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(iconSize),
+    )
+    Text(
+      text = stringResource(R.string.setup_bot_field_label),
+      style = MaterialTheme.typography.bodyLarge,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }
 
 @Composable
-private fun PlayerTypeDropdownMenu(
+private fun BotTierSelector(
+  tier: BotIntelligence,
   expanded: Boolean,
-  currentType: PlayerType,
-  onSelect: (PlayerType) -> Unit,
+  onExpandChange: (Boolean) -> Unit,
+  onSelect: (BotIntelligence) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Box(modifier = modifier) {
+    BotTierBadge(
+      tier = tier,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      verticalPadding = 5.dp,
+      showDropdownIcon = true,
+    )
+
+    BotTierDropdownMenu(
+      expanded = expanded,
+      currentTier = tier,
+      onSelect = { selectedTier ->
+        onExpandChange(false)
+        onSelect(selectedTier)
+      },
+      onDismiss = { onExpandChange(false) },
+    )
+  }
+}
+
+@Composable
+private fun BotTierDropdownMenu(
+  expanded: Boolean,
+  currentTier: BotIntelligence,
+  onSelect: (BotIntelligence) -> Unit,
   onDismiss: () -> Unit,
 ) {
   DropdownMenu(
     expanded = expanded,
     onDismissRequest = onDismiss,
   ) {
-    PlayerTypeMenuItem(
-      label = stringResource(R.string.setup_player_type_human),
-      subtitle = null,
-      icon = Icons.Rounded.Person,
-      iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-      selected = currentType == PlayerType.Human,
-      onClick = { onSelect(PlayerType.Human) },
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
     BotIntelligence.entries.forEach { tier ->
-      val optionType = PlayerType.Bot(tier)
       val presentation = tier.presentation()
-      PlayerTypeMenuItem(
+      BotTierMenuItem(
         label = stringResource(presentation.labelRes),
         subtitle = stringResource(presentation.subtitleRes),
-        icon = Icons.Rounded.SmartToy,
-        iconTint = MaterialTheme.colorScheme.primary,
-        selected = currentType == optionType,
-        onClick = { onSelect(optionType) },
+        selected = currentTier == tier,
+        onClick = { onSelect(tier) },
       )
     }
   }
 }
 
 @Composable
-private fun PlayerTypeMenuItem(
+private fun BotTierMenuItem(
   label: String,
-  subtitle: String?,
-  icon: ImageVector,
-  iconTint: Color,
+  subtitle: String,
   selected: Boolean,
   onClick: () -> Unit,
 ) {
   DropdownMenuItem(
     text = {
-      if (subtitle != null) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-          modifier = Modifier.padding(vertical = 2.dp),
-        ) {
-          Text(
-            text = label,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-          )
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      } else {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(vertical = 2.dp),
+      ) {
         Text(
           text = label,
           fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     },
     leadingIcon = {
       Icon(
-        imageVector = icon,
+        imageVector = Icons.Rounded.SmartToy,
         contentDescription = null,
-        tint = iconTint,
+        tint = MaterialTheme.colorScheme.primary,
       )
     },
     trailingIcon =
@@ -346,6 +544,7 @@ internal fun AddPlayerButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val iconSize = 18.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
   OutlinedButton(
     onClick = onClick,
     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -354,7 +553,7 @@ internal fun AddPlayerButton(
     Icon(
       imageVector = icon,
       contentDescription = null,
-      modifier = Modifier.size(18.dp),
+      modifier = Modifier.size(iconSize),
     )
     Spacer(modifier = Modifier.width(6.dp))
     Text(
@@ -364,4 +563,61 @@ internal fun AddPlayerButton(
       overflow = TextOverflow.Ellipsis,
     )
   }
+}
+
+@Composable
+internal fun AddBotDifficultyDialog(
+  onSelect: (BotIntelligence) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(text = stringResource(R.string.setup_choose_bot_difficulty_title)) },
+    text = {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        BotIntelligence.entries.forEach { tier ->
+          val presentation = tier.presentation()
+          Surface(
+            onClick = { onSelect(tier) },
+            shape = RoundedCornerShape(12.dp),
+            color = androidx.compose.ui.graphics.Color.Transparent,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.SmartToy,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = stringResource(presentation.labelRes),
+                  style = MaterialTheme.typography.bodyLarge,
+                  fontWeight = FontWeight.Medium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(presentation.subtitleRes),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {},
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(R.string.setup_cancel)) }
+    },
+  )
 }

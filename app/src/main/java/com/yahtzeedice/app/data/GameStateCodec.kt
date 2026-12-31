@@ -60,6 +60,8 @@ object GameStateCodec {
               },
             )
           },
+        isSetupOpen = session.isSetupOpen,
+        draftSetupPlayers = session.draftSetupPlayers?.map { it.toDto() },
       ),
     )
 
@@ -76,6 +78,8 @@ object GameStateCodec {
       lastScoredCells = lastScoredCells,
       lastPlayers = lastPlayers,
       botProfiles = botProfiles,
+      isSetupOpen = dto.isSetupOpen,
+      draftSetupPlayers = dto.draftSetupPlayers?.let(::decodeDraftSetupPlayers),
     )
   }
 
@@ -90,18 +94,22 @@ object GameStateCodec {
   }
 
   private fun decodeLastPlayers(dtos: List<SetupPlayerDto>): List<SetupPlayer> =
+    decodeDraftSetupPlayers(dtos).ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
+
+  private fun decodeDraftSetupPlayers(dtos: List<SetupPlayerDto>): List<SetupPlayer> =
     dtos
       .asSequence()
       .filter { it.name.isNotBlank() }
       .take(YahtzeeRules.MAX_PLAYERS)
-      .map {
+      .mapIndexed { index, dto ->
+        val rawColor = dto.colorIndex ?: index
         SetupPlayer(
-          name = it.name.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
-          type = decodePlayerType(it.type, it.botIntelligence),
+          name = dto.name.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+          type = decodePlayerType(dto.type, dto.botIntelligence),
+          colorIndex = Math.floorMod(rawColor, SetupPlayers.COLOR_SLOT_COUNT),
         )
       }
       .toList()
-      .ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
 
   private fun decodeState(dto: GameStateDto?): YahtzeeGameState {
     if (dto == null) return YahtzeeGameState()
@@ -218,10 +226,12 @@ object GameStateCodec {
           }
         }
       }
+      val rawColor = dto.colorIndex ?: index
       PlayerScorecard(
         name = dto.name.ifBlank { fallbackName }.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
         scores = scores,
         type = type,
+        colorIndex = Math.floorMod(rawColor, SetupPlayers.COLOR_SLOT_COUNT),
       )
     }
 
@@ -264,6 +274,7 @@ object GameStateCodec {
       scores = scores.entries.associate { (category, points) -> category.name to points },
       type = type.toDtoType(),
       botIntelligence = type.toDtoIntelligence(),
+      colorIndex = Math.floorMod(colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
     )
 
   private fun SetupPlayer.toDto(): SetupPlayerDto =
@@ -271,6 +282,7 @@ object GameStateCodec {
       name = name,
       type = type.toDtoType(),
       botIntelligence = type.toDtoIntelligence(),
+      colorIndex = Math.floorMod(colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
     )
 
   private fun LastScoredCell.toDto(): LastScoredCellDto =
@@ -286,6 +298,8 @@ private data class GameSessionDto(
   @SerialName("last_scored_cells") val lastScoredCells: JsonElement? = null,
   @SerialName("last_players") val lastPlayers: List<SetupPlayerDto> = emptyList(),
   @SerialName("bot_personalities") val botProfiles: JsonElement? = null,
+  @SerialName("is_setup_open") val isSetupOpen: Boolean = false,
+  @SerialName("draft_setup_players") val draftSetupPlayers: List<SetupPlayerDto>? = null,
 )
 
 @Serializable
@@ -293,6 +307,7 @@ private data class SetupPlayerDto(
   @SerialName("name") val name: String,
   @SerialName("type") val type: String? = null,
   @SerialName("bot_intelligence") val botIntelligence: String? = null,
+  @SerialName("color_index") val colorIndex: Int? = null,
 )
 
 @Serializable
@@ -323,6 +338,7 @@ private data class PlayerScorecardDto(
   @SerialName("scores") val scores: Map<String, Int> = emptyMap(),
   @SerialName("type") val type: String? = null,
   @SerialName("bot_intelligence") val botIntelligence: String? = null,
+  @SerialName("color_index") val colorIndex: Int? = null,
 )
 
 @Serializable

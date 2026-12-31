@@ -447,8 +447,8 @@ class YahtzeeViewModelBotHandoffTest {
       advanceUntilIdle()
 
       // Configure 6 Beginner bots in Setup and start a game.
-      viewModel.updateSetupPlayerType(0, PlayerType.Bot(BotIntelligence.BEGINNER))
-      repeat(YahtzeeRules.MAX_PLAYERS - 1) {
+      viewModel.removeSetupPlayer(0)
+      repeat(YahtzeeRules.MAX_PLAYERS) {
         viewModel.addSetupBot(BotIntelligence.BEGINNER)
       }
       viewModel.startGameFromSetup()

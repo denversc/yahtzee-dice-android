@@ -37,9 +37,10 @@ class DiceTrayLabelsTest {
         ),
       )
 
-    diceTrayHeaderModel(soloBot.copy(rollCount = 0)) shouldBe DiceTrayHeaderModel.BotTurn("Bot 1")
+    diceTrayHeaderModel(soloBot.copy(rollCount = 0)) shouldBe
+      DiceTrayHeaderModel.BotTurn("Monkey 1")
     diceTrayHeaderModel(mixedMulti.copy(currentPlayerIndex = 1, rollCount = 0)) shouldBe
-      DiceTrayHeaderModel.BotTurn("Bot 1")
+      DiceTrayHeaderModel.BotTurn("Expert 1")
   }
 
   @Test

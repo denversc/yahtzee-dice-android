@@ -43,10 +43,7 @@ import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
-import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotStatusCard
-import com.yahtzeedice.app.ui.bot.activeBotOrdinal
-import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
 import com.yahtzeedice.app.ui.help.ScoringHelpTarget
@@ -171,6 +168,8 @@ fun GameScreen(
   settings: AppSettings,
   lastScoredCells: List<LastScoredCell>,
   scoreEventSequence: Int,
+  turnStartSequence: Int = 0,
+  onConsumeBotTurnSheen: (Int) -> Boolean = { false },
   botHandoffFeedbackSequence: Int,
   onRoll: () -> Unit,
   onToggleHold: (Int) -> Unit,
@@ -233,23 +232,23 @@ fun GameScreen(
 
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
-  val activeBotPalette =
-    if (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
-      val botOrdinal = activeBotOrdinal(game)
+  val activePlayerPalette =
+    if (game.phase == GamePhase.PLAYING && game.currentPlayer != null) {
+      val colorIndex = game.currentPlayer!!.colorIndex
       remember(
         colorScheme.primary,
         colorScheme.onPrimary,
         colorScheme.primaryContainer,
         colorScheme.onPrimaryContainer,
-        botOrdinal,
+        colorIndex,
         isDark,
       ) {
-        harmonizedBotAccentPalette(
+        harmonizedPlayerAccentPalette(
           primary = colorScheme.primary,
           onPrimary = colorScheme.onPrimary,
           primaryContainer = colorScheme.primaryContainer,
           onPrimaryContainer = colorScheme.onPrimaryContainer,
-          botOrdinal = botOrdinal,
+          colorSlot = colorIndex,
           isDark = isDark,
         )
       }
@@ -269,7 +268,7 @@ fun GameScreen(
     Column(modifier = Modifier.fillMaxSize()) {
       GameTopBar(
         game = game,
-        botAccentPalette = activeBotPalette,
+        playerAccentPalette = activePlayerPalette,
         onUndo = {
           feedback.trigger(
             playSound = soundSettings.undoScore,
@@ -282,9 +281,18 @@ fun GameScreen(
         onSettingsClick = onSettingsClick,
       )
 
+      // Synchronously clear stale preview pills on turn transitions/game-over/bot turns so they
+      // never flash on the next player's column before LaunchedEffect updates rollPreview.
+      val displayedEligibleScores =
+        if (game.isCurrentPlayerBot || game.phase != GamePhase.PLAYING || game.rollCount == 0) {
+          emptyMap()
+        } else {
+          rollPreview.displayedEligibleScores
+        }
+
       ScorecardSection(
         game = game,
-        eligibleScores = rollPreview.displayedEligibleScores,
+        eligibleScores = displayedEligibleScores,
         scoringEnabled = !rollPreview.isRolling && !game.isCurrentPlayerBot,
         lastScoredCells = lastScoredCells,
         scorePopScaleProvider = { scorePopScale.value },
@@ -303,7 +311,8 @@ fun GameScreen(
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
           helpSheetTarget = target
         },
-        activeBotPalette = activeBotPalette,
+        activePlayerPalette = activePlayerPalette,
+        turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         modifier =
           Modifier.weight(1f)
             .fillMaxWidth()
@@ -314,11 +323,14 @@ fun GameScreen(
       GameBottomSlot(
         game = game,
         rollAnimationEnabled = rollAnimationEnabled,
-        botTurnAnimationEnabled = settings.bots.turnAnimationEnabled,
+        botThinkingAnimationEnabled = settings.botThinkingAnimationEnabled,
+        turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         botStatusText = botStatusText,
-        scoreEventSequence = scoreEventSequence,
+        turnStartSequence = turnStartSequence,
+        onConsumeBotTurnSheen = onConsumeBotTurnSheen,
         savedBorderTraceProgress = savedBorderTraceProgress,
-        activeBotPalette = activeBotPalette,
+        activePlayerPalette = activePlayerPalette,
+        lastScoredCells = lastScoredCells,
         onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
         onRollAnimationSettled = { settledSequence ->
           rollPreview = rollPreview.onRollSettled(latestGame)
@@ -365,11 +377,14 @@ fun GameScreen(
 private fun GameBottomSlot(
   game: YahtzeeGameState,
   rollAnimationEnabled: Boolean,
-  botTurnAnimationEnabled: Boolean,
+  botThinkingAnimationEnabled: Boolean,
+  turnTransitionAnimationEnabled: Boolean,
   botStatusText: String?,
-  scoreEventSequence: Int,
+  turnStartSequence: Int,
+  onConsumeBotTurnSheen: (Int) -> Boolean,
   savedBorderTraceProgress: Float,
-  activeBotPalette: BotAccentPalette?,
+  activePlayerPalette: PlayerAccentPalette?,
+  lastScoredCells: List<LastScoredCell>,
   onSaveBorderTraceProgress: (Float) -> Unit,
   onRollAnimationSettled: (Int) -> Unit,
   onToggleHold: (Int) -> Unit,
@@ -389,8 +404,37 @@ private fun GameBottomSlot(
   }
 
   val colorScheme = MaterialTheme.colorScheme
-  val accentColor = activeBotPalette?.accent ?: colorScheme.primary
-  val onAccentColor = activeBotPalette?.onAccent ?: colorScheme.onPrimary
+  val isDark = LocalIsDarkTheme.current
+  val accentColor = activePlayerPalette?.accent ?: colorScheme.primary
+  val onAccentColor = activePlayerPalette?.onAccent ?: colorScheme.onPrimary
+  val dicePalette =
+    if (game.showDiceBeforeRoll && game.players.isNotEmpty()) {
+      val prevPlayerIndex =
+        lastScoredCells.lastOrNull()?.playerIndex?.takeIf { it in game.players.indices }
+          ?: Math.floorMod(game.currentPlayerIndex - 1, game.players.size)
+      val prevColorIndex = game.players[prevPlayerIndex].colorIndex
+      remember(
+        colorScheme.primary,
+        colorScheme.onPrimary,
+        colorScheme.primaryContainer,
+        colorScheme.onPrimaryContainer,
+        prevColorIndex,
+        isDark,
+      ) {
+        harmonizedPlayerAccentPalette(
+          primary = colorScheme.primary,
+          onPrimary = colorScheme.onPrimary,
+          primaryContainer = colorScheme.primaryContainer,
+          onPrimaryContainer = colorScheme.onPrimaryContainer,
+          colorSlot = prevColorIndex,
+          isDark = isDark,
+        )
+      }
+    } else {
+      activePlayerPalette
+    }
+  val diceAccentColor = dicePalette?.accent ?: accentColor
+  val diceOnAccentColor = dicePalette?.onAccent ?: onAccentColor
 
   DiceTrayCard(
     game = game,
@@ -398,8 +442,8 @@ private fun GameBottomSlot(
     onRollAnimationSettled = onRollAnimationSettled,
     onToggleHold = onToggleHold,
     canToggleHold = game.canHold && !game.isCurrentPlayerBot,
-    accentColor = accentColor,
-    onAccentColor = onAccentColor,
+    accentColor = diceAccentColor,
+    onAccentColor = diceOnAccentColor,
     modifier =
       Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
         .padding(bottom = GameLayoutDefaults.TrayBottomGap),
@@ -413,9 +457,11 @@ private fun GameBottomSlot(
   if (game.isCurrentPlayerBot) {
     BotStatusCard(
       label = botStatusLabel(game = game, botStatusText = botStatusText),
-      turnAnimationEnabled = botTurnAnimationEnabled,
+      thinkingAnimationEnabled = botThinkingAnimationEnabled,
+      turnTransitionAnimationEnabled = turnTransitionAnimationEnabled,
       accentColor = accentColor,
-      scoreEventSequence = scoreEventSequence,
+      turnStartSequence = turnStartSequence,
+      onConsumeTurnSheen = onConsumeBotTurnSheen,
       initialBorderTraceProgress = savedBorderTraceProgress,
       onSaveBorderTraceProgress = onSaveBorderTraceProgress,
       modifier = bottomSlotModifier,
@@ -424,6 +470,10 @@ private fun GameBottomSlot(
     RollButton(
       label = rollButtonLabel(game),
       enabled = game.canRoll,
+      turnTransitionAnimationEnabled = turnTransitionAnimationEnabled,
+      turnStartSequence = turnStartSequence,
+      accentColor = accentColor,
+      onAccentColor = onAccentColor,
       onClick = onRoll,
       modifier = bottomSlotModifier,
     )

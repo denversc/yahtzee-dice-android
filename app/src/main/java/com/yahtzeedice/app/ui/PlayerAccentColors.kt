@@ -1,8 +1,7 @@
-package com.yahtzeedice.app.ui.bot
+package com.yahtzeedice.app.ui
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import com.yahtzeedice.app.engine.YahtzeeGameState
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -12,12 +11,12 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Perceptually spaced OKLCH hue offsets for up to 6 bots:
- * - 2 bots: `0°, 120°`
- * - 3 bots: `0°, 120°, 240°` (exact triadic symmetry)
- * - 6 bots: uniform `60°` wheel coverage with `120°–180°` jumps between consecutive bots `1→5`.
+ * Perceptually spaced OKLCH hue offsets for up to 6 players:
+ * - 2 players: `0°, 120°`
+ * - 3 players: `0°, 120°, 240°` (exact triadic symmetry)
+ * - 6 players: uniform `60°` wheel coverage with `120°–180°` jumps between consecutive slots `1→5`.
  */
-private val BOT_ACCENT_HUE_OFFSETS_DEG = floatArrayOf(0f, 120f, 240f, 60f, 180f, 300f)
+private val PLAYER_ACCENT_HUE_OFFSETS_DEG = floatArrayOf(0f, 120f, 240f, 60f, 180f, 300f)
 
 private const val MONOCHROME_CHROMA_THRESHOLD = 0.055f
 private const val ACHROMATIC_HUE_THRESHOLD = 0.01f
@@ -31,9 +30,9 @@ internal data class OklchColor(
   val hDeg: Float,
 )
 
-/** Harmonized Material 3 token quartet for all bot-tinted chrome surfaces on a bot's turn. */
+/** Harmonized Material 3 token quartet for all player-tinted chrome surfaces on a player's turn. */
 @Immutable
-internal data class BotAccentPalette(
+internal data class PlayerAccentPalette(
   val accent: Color,
   val onAccent: Color,
   val container: Color,
@@ -49,40 +48,25 @@ private data class LinearRgb(
 }
 
 /**
- * Returns the 0-based ordinal of the current bot among all bots in [game] (ignoring human seats),
- * so the first bot in any roster always maps to ordinal `0`.
- */
-internal fun activeBotOrdinal(game: YahtzeeGameState): Int {
-  val idx = game.currentPlayerIndex
-  if (idx !in game.players.indices) return 0
-  var ordinal = 0
-  for (i in 0 until idx) {
-    if (game.players[i].isBot) {
-      ordinal++
-    }
-  }
-  return ordinal
-}
-
-/**
- * Derives a Material You-harmonized accent color for the bot at [botOrdinal] (`0..5`).
+ * Derives a Material You-harmonized accent color for the player at [colorSlot] (`0..5`).
  *
- * - Bot `0` always uses [primary] unchanged so single-bot games match the base theme exactly.
- * - Bots `1..5` rotate [primary]'s perceptual OKLCH hue while preserving its perceptual lightness
+ * - Slot `0` always uses [primary] unchanged so default single-player games match the base theme
+ *   exactly.
+ * - Slots `1..5` rotate [primary]'s perceptual OKLCH hue while preserving its perceptual lightness
  *   and saturation (clamping chroma smoothly to the sRGB gamut without shifting lightness or hue).
- * - If [primary] comes from a monochrome/near-grey wallpaper, bots `1..5` receive a gentle chroma
- *   floor tuned for [isDark] so consecutive bots remain visually distinct.
+ * - If [primary] comes from a monochrome/near-grey wallpaper, slots `1..5` receive a gentle chroma
+ *   floor tuned for [isDark] so players remain visually distinct.
  */
-internal fun harmonizedBotAccentColor(
+internal fun harmonizedPlayerAccentColor(
   primary: Color,
-  botOrdinal: Int,
+  colorSlot: Int,
   isDark: Boolean,
 ): Color {
-  val slot = Math.floorMod(botOrdinal, BOT_ACCENT_HUE_OFFSETS_DEG.size)
+  val slot = Math.floorMod(colorSlot, PLAYER_ACCENT_HUE_OFFSETS_DEG.size)
   if (slot == 0) return primary
 
   val oklch = srgbToOklch(primary)
-  val targetHue = targetHueForPrimary(oklch, BOT_ACCENT_HUE_OFFSETS_DEG[slot])
+  val targetHue = targetHueForPrimary(oklch, PLAYER_ACCENT_HUE_OFFSETS_DEG[slot])
 
   val targetL: Float
   val targetC: Float
@@ -103,26 +87,26 @@ internal fun harmonizedBotAccentColor(
 }
 
 /**
- * Derives a contrast-safe Material 3 token quartet for the bot at [botOrdinal] (`0..5`).
+ * Derives a contrast-safe Material 3 token quartet for the player at [colorSlot] (`0..5`).
  *
- * - Bot `0` returns [primary], [onPrimary], [primaryContainer], and [onPrimaryContainer] unchanged
- *   so single-bot games match Material 3 tokens 100%.
- * - Bots `1..5` harmonize all four tokens by the same perceptual OKLCH hue offset, handle
+ * - Slot `0` returns [primary], [onPrimary], [primaryContainer], and [onPrimaryContainer] unchanged
+ *   so slot `0` matches Material 3 tokens 100%.
+ * - Slots `1..5` harmonize all four tokens by the same perceptual OKLCH hue offset, handle
  *   monochrome/near-grey schemes gracefully, and adjust foreground lightness only when needed so
  *   WCAG relative-luminance contrast is at least `4.5:1` for `onAccent` on `accent` and
  *   `onContainer` on `container`.
  */
-internal fun harmonizedBotAccentPalette(
+internal fun harmonizedPlayerAccentPalette(
   primary: Color,
   onPrimary: Color,
   primaryContainer: Color,
   onPrimaryContainer: Color,
-  botOrdinal: Int,
+  colorSlot: Int,
   isDark: Boolean,
-): BotAccentPalette {
-  val slot = Math.floorMod(botOrdinal, BOT_ACCENT_HUE_OFFSETS_DEG.size)
+): PlayerAccentPalette {
+  val slot = Math.floorMod(colorSlot, PLAYER_ACCENT_HUE_OFFSETS_DEG.size)
   if (slot == 0) {
-    return BotAccentPalette(
+    return PlayerAccentPalette(
       accent = primary,
       onAccent = onPrimary,
       container = primaryContainer,
@@ -130,12 +114,12 @@ internal fun harmonizedBotAccentPalette(
     )
   }
 
-  val hueOffsetDeg = BOT_ACCENT_HUE_OFFSETS_DEG[slot]
+  val hueOffsetDeg = PLAYER_ACCENT_HUE_OFFSETS_DEG[slot]
   val primaryOklch = srgbToOklch(primary)
   val isPrimaryMonochrome = primaryOklch.c < MONOCHROME_CHROMA_THRESHOLD
   val targetHue = targetHueForPrimary(primaryOklch, hueOffsetDeg)
 
-  val accent = harmonizedBotAccentColor(primary, botOrdinal = slot, isDark = isDark)
+  val accent = harmonizedPlayerAccentColor(primary, colorSlot = slot, isDark = isDark)
   val onAccent =
     harmonizedForegroundColor(
       foreground = onPrimary,
@@ -158,7 +142,7 @@ internal fun harmonizedBotAccentPalette(
       background = container,
     )
 
-  return BotAccentPalette(
+  return PlayerAccentPalette(
     accent = accent,
     onAccent = onAccent,
     container = container,

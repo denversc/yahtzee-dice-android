@@ -113,11 +113,24 @@ object YahtzeeRules {
   fun startNewGame(players: List<SetupPlayer>): YahtzeeGameState {
     val clamped = players.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
+    val botCountsByTier = mutableMapOf<BotIntelligence, Int>()
     val scorecards = clamped.mapIndexed { index, raw ->
-      val trimmed = raw.name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+      val name =
+        when (val type = raw.type) {
+          is PlayerType.Bot -> {
+            val number = (botCountsByTier[type.intelligence] ?: 0) + 1
+            botCountsByTier[type.intelligence] = number
+            "${type.intelligence.displayName} $number"
+          }
+          PlayerType.Human -> {
+            val trimmed = raw.name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+            trimmed.ifEmpty { SetupPlayers.defaultName(PlayerType.Human, index + 1) }
+          }
+        }
       PlayerScorecard(
-        name = trimmed.ifEmpty { SetupPlayers.defaultName(raw.type, index + 1) },
+        name = name,
         type = raw.type,
+        colorIndex = Math.floorMod(raw.colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
       )
     }
     return YahtzeeGameState(
@@ -203,7 +216,7 @@ object YahtzeeRules {
       }
 
     val allDone = updatedPlayers.all { it.isComplete }
-    val preserveBotDice = !allDone && player.isBot
+    val preservePreviousDice = !allDone
     return state.copy(
       phase = if (allDone) GamePhase.GAME_OVER else GamePhase.PLAYING,
       players = updatedPlayers,
@@ -213,10 +226,10 @@ object YahtzeeRules {
         } else {
           findNextPlayerIndex(updatedPlayers, state.currentPlayerIndex)
         },
-      dice = if (preserveBotDice) state.dice else INITIAL_DICE,
-      held = if (preserveBotDice) state.held else INITIAL_HELD,
+      dice = if (preservePreviousDice) state.dice else INITIAL_DICE,
+      held = if (preservePreviousDice) state.held else INITIAL_HELD,
       rollCount = 0,
-      showDiceBeforeRoll = preserveBotDice,
+      showDiceBeforeRoll = preservePreviousDice,
       lastScoreSnapshot = snapshot,
     )
   }

@@ -4,7 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -54,20 +55,21 @@ import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.ui.BotStatusLabel
 import com.yahtzeedice.app.ui.GameLayoutDefaults
-import com.yahtzeedice.app.ui.LaunchedSequenceEffect
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 private const val BORDER_TRACE_ORBIT_DURATION_MS = 5_000
-private const val BOT_HANDOFF_SWEEP_DURATION_MS = 1_000
+internal const val TURN_SHEEN_SWEEP_DURATION_MS = 1_000
 private const val BOT_COLOR_TRANSITION_DURATION_MS = 450
+private const val BOT_SHEEN_PEAK_ALPHA_DARK = 0.28f
+private const val BOT_SHEEN_PEAK_ALPHA_LIGHT = 0.24f
 private const val SURFACE_SWEEP_SLANT_RAD = 20.0 * PI / 180.0
 private val SURFACE_SWEEP_COS = cos(SURFACE_SWEEP_SLANT_RAD).toFloat()
 private val SURFACE_SWEEP_SIN = sin(SURFACE_SWEEP_SLANT_RAD).toFloat()
 private val SURFACE_SWEEP_TAN = SURFACE_SWEEP_SIN / SURFACE_SWEEP_COS
-private val BotHandoffSweepEasing = CubicBezierEasing(0.30f, 0f, 0.70f, 1f)
+internal val TurnSheenEasing = EaseOutCubic
 
 /** Computes the fast-forward start offset in ms to resume the border trace at [initialProgress]. */
 internal fun borderTraceStartOffsetMs(
@@ -118,10 +120,12 @@ internal fun surfaceSweepColorStops(
 @Composable
 internal fun BotStatusCard(
   label: BotStatusLabel,
-  turnAnimationEnabled: Boolean,
+  thinkingAnimationEnabled: Boolean,
   modifier: Modifier = Modifier,
+  turnTransitionAnimationEnabled: Boolean = true,
   accentColor: Color = MaterialTheme.colorScheme.primary,
-  scoreEventSequence: Int = 0,
+  turnStartSequence: Int = 0,
+  onConsumeTurnSheen: (Int) -> Boolean = { false },
   initialBorderTraceProgress: Float = 0f,
   onSaveBorderTraceProgress: (Float) -> Unit = {},
 ) {
@@ -129,12 +133,13 @@ internal fun BotStatusCard(
   val isDark = LocalIsDarkTheme.current
   val statusText = resolveBotStatusText(label)
   val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
-  val latestSweepEnabled by rememberUpdatedState(turnAnimationEnabled)
+  val latestSweepEnabled by rememberUpdatedState(turnTransitionAnimationEnabled)
+  val latestConsumeTurnSheen by rememberUpdatedState(onConsumeTurnSheen)
 
   // Smoothly crossfade BorderTrace and the SmartToy icon across consecutive bot handoffs while
   // SurfaceSweep washes across immediately in the incoming bot's target color.
   val animatedAccentColorState =
-    if (turnAnimationEnabled) {
+    if (thinkingAnimationEnabled) {
       animateColorAsState(
         targetValue = accentColor,
         animationSpec =
@@ -145,26 +150,35 @@ internal fun BotStatusCard(
       null
     }
 
-  // One-time left-to-right interior sheen when a bot finishes scoring and hands off directly to
-  // another bot (never fires on fresh mount from a human turn, rotation, or app resume).
+  // One left-to-right interior sheen at the start of every bot turn (Human -> Bot, Bot -> Bot, or
+  // Turn 1 of a new game / Play Again), never replaying on rotation, overlay returns, or cold app
+  // resume, and continuing cleanly after the bot begins rolling.
   val sweepProgress = remember { Animatable(0f) }
-  LaunchedSequenceEffect(scoreEventSequence) {
-    if (latestSweepEnabled) {
-      sweepProgress.snapTo(0f)
-      sweepProgress.animateTo(
-        targetValue = 1f,
-        animationSpec =
-          tween(durationMillis = BOT_HANDOFF_SWEEP_DURATION_MS, easing = BotHandoffSweepEasing),
-      )
+  LaunchedEffect(turnStartSequence) {
+    if (turnStartSequence <= 0 || !latestConsumeTurnSheen(turnStartSequence)) {
+      return@LaunchedEffect
     }
+    if (!latestSweepEnabled) {
+      sweepProgress.snapTo(0f)
+      return@LaunchedEffect
+    }
+    sweepProgress.snapTo(0f)
+    sweepProgress.animateTo(
+      targetValue = 1f,
+      animationSpec =
+        tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
+    )
   }
   val sweepStops =
     remember(accentColor, isDark) {
-      surfaceSweepColorStops(color = accentColor, peakAlpha = if (isDark) 0.22f else 0.18f)
+      surfaceSweepColorStops(
+        color = accentColor,
+        peakAlpha = if (isDark) BOT_SHEEN_PEAK_ALPHA_DARK else BOT_SHEEN_PEAK_ALPHA_LIGHT,
+      )
     }
 
   val traceProgressState =
-    if (turnAnimationEnabled) {
+    if (thinkingAnimationEnabled) {
       val startOffsetMs = remember { borderTraceStartOffsetMs(initialBorderTraceProgress) }
       val infiniteTransition = rememberInfiniteTransition(label = "bot_border_trace")
       infiniteTransition.animateFloat(
@@ -216,7 +230,7 @@ internal fun BotStatusCard(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
-          .botHandoffSweep(
+          .turnStartSheen(
             enabledProvider = { latestSweepEnabled },
             sweepProgress = sweepProgress,
             sweepStops = sweepStops,
@@ -281,7 +295,7 @@ private fun Modifier.botBorderTrace(
   }
 }
 
-private fun Modifier.botHandoffSweep(
+private fun Modifier.turnStartSheen(
   enabledProvider: () -> Boolean,
   sweepProgress: Animatable<Float, AnimationVector1D>,
   sweepStops: Array<Pair<Float, Color>>,
