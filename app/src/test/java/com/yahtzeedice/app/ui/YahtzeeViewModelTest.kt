@@ -6,6 +6,7 @@ import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.data.ActionFeedbackSettings
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.BotSettings
+import com.yahtzeedice.app.data.DefaultBotIntelligenceSetting
 import com.yahtzeedice.app.data.GamePersistence
 import com.yahtzeedice.app.data.GameSession
 import com.yahtzeedice.app.data.LastScoredCell
@@ -221,13 +222,13 @@ class YahtzeeViewModelTest {
       listOf(
         SetupPlayer("Player 1", PlayerType.Human),
         SetupPlayer("Player 2", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
       )
 
     // Switch Player 2 -> Bot auto-swaps default name to "Bot 2"; switching tier keeps name.
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.BEGINNER))
+    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
     viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER))
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
     viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.EXPERT))
     viewModel.uiState.value.setupPlayers[1] shouldBe
       SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
@@ -251,6 +252,112 @@ class YahtzeeViewModelTest {
 
     repeat(10) { viewModel.removeSetupPlayer(0) }
     viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MIN_PLAYERS
+  }
+
+  @Test
+  fun addSetupBotOnFreshInstallUsesBeginnerAndRecordsLastUsedIntelligence() = runTest {
+    val persistence = FakeGamePersistence()
+    val viewModel = YahtzeeViewModel(persistence)
+    advanceUntilIdle()
+
+    viewModel.uiState.value.settings.bots.defaultIntelligence shouldBe
+      DefaultBotIntelligenceSetting.LAST_USED
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe null
+
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+
+    viewModel.uiState.value.setupPlayers.last() shouldBe
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
+    persistence.savedSettings.size shouldBe 1
+    persistence.savedSettings.last().bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
+
+    // Adding another bot with the same tier does not redundantly persist settings.
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers.last() shouldBe
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER))
+    persistence.savedSettings.size shouldBe 1
+
+    // Filling to MAX_PLAYERS and calling addSetupBot(EXPERT) as a no-op must not update settings.
+    repeat(YahtzeeRules.MAX_PLAYERS) { viewModel.addSetupHuman() }
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MAX_PLAYERS
+    viewModel.addSetupBot(BotIntelligence.EXPERT)
+    advanceUntilIdle()
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.BEGINNER
+    persistence.savedSettings.size shouldBe 1
+  }
+
+  @Test
+  fun changingBotTierUpdatesLastUsedIntelligenceForSubsequentAddSetupBot() = runTest {
+    val persistence = FakeGamePersistence()
+    val viewModel = YahtzeeViewModel(persistence)
+    advanceUntilIdle()
+
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers[1].type shouldBe PlayerType.Bot(BotIntelligence.BEGINNER)
+
+    // Changing an existing bot's tier updates lastUsedIntelligence so the next addSetupBot uses it.
+    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+    advanceUntilIdle()
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.INTERMEDIATE
+    persistence.savedSettings.last().bots.lastUsedIntelligence shouldBe BotIntelligence.INTERMEDIATE
+
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers[2] shouldBe
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+
+    // Switching a seat back to Human leaves lastUsedIntelligence untouched and skips persistence.
+    val savesBeforeHuman = persistence.savedSettings.size
+    viewModel.updateSetupPlayerType(2, PlayerType.Human)
+    advanceUntilIdle()
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.INTERMEDIATE
+    persistence.savedSettings.size shouldBe savesBeforeHuman
+
+    // Explicit addSetupBot(EXPERT) also updates lastUsedIntelligence.
+    viewModel.addSetupBot(BotIntelligence.EXPERT)
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers.last() shouldBe
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.EXPERT
+  }
+
+  @Test
+  fun explicitDefaultBotIntelligenceOverridesLastUsedIntelligence() = runTest {
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          settings =
+            AppSettings(
+              bots =
+                BotSettings(
+                  defaultIntelligence = DefaultBotIntelligenceSetting.EXPERT,
+                  lastUsedIntelligence = BotIntelligence.MONKEY,
+                ),
+            ),
+        ),
+      )
+    val viewModel = YahtzeeViewModel(persistence)
+    advanceUntilIdle()
+
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers.last() shouldBe
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT))
+
+    // Even after changing a seat to MONKEY, an explicit default still adds EXPERT.
+    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
+    advanceUntilIdle()
+    viewModel.uiState.value.settings.bots.lastUsedIntelligence shouldBe BotIntelligence.MONKEY
+
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers.last() shouldBe
+      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT))
   }
 
   @Test
