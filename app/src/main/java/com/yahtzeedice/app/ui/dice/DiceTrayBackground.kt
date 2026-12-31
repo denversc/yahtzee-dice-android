@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.engine.YahtzeeRules
@@ -80,13 +81,31 @@ internal fun DiceTrayBackgroundCanvas(
   isDark: Boolean,
   isRolled: Boolean,
   accentColor: Color,
+  tintTrayWithAccent: Boolean = false,
   heldProgress: List<State<Float>>,
   slotGeometry: DiceTraySlotGeometry,
   modifier: Modifier = Modifier,
 ) {
-  val trayTopColor = MaterialTheme.colorScheme.surfaceContainerHighest
-  val trayBottomColor = MaterialTheme.colorScheme.surfaceContainerHigh
-  val trayBorderColor = MaterialTheme.colorScheme.outlineVariant
+  val baseTopColor = MaterialTheme.colorScheme.surfaceContainerHighest
+  val baseBottomColor = MaterialTheme.colorScheme.surfaceContainerHigh
+  val trayTopColor =
+    if (tintTrayWithAccent) {
+      lerp(baseTopColor, accentColor, if (isDark) 0.18f else 0.14f)
+    } else {
+      baseTopColor
+    }
+  val trayBottomColor =
+    if (tintTrayWithAccent) {
+      lerp(baseBottomColor, accentColor, if (isDark) 0.14f else 0.10f)
+    } else {
+      baseBottomColor
+    }
+  val trayBorderColor =
+    if (tintTrayWithAccent) {
+      accentColor.copy(alpha = 0.7f)
+    } else {
+      MaterialTheme.colorScheme.outlineVariant
+    }
   val dashedOutlineColor =
     MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.62f else 0.55f)
 
@@ -129,7 +148,7 @@ internal fun DiceTrayBackgroundCanvas(
           )
         val ringOutsetPx = 3.dp.toPx()
         val ringStroke = Stroke(width = 2.5.dp.toPx())
-        val borderStroke = Stroke(width = 1.dp.toPx())
+        val borderStroke = Stroke(width = if (tintTrayWithAccent) 1.5.dp.toPx() else 1.dp.toPx())
 
         onDrawBehind {
           val slotSize = slotGeometry.slotSizePx

@@ -121,6 +121,7 @@ internal fun DiceTrayCard(
       isDark = isDark,
       isRolled = game.hasVisibleDice,
       accentColor = accentColor,
+      tintTrayWithAccent = game.showDiceBeforeRoll,
       heldProgress = heldProgress,
       slotGeometry = slotGeometry,
       modifier = Modifier.matchParentSize(),
