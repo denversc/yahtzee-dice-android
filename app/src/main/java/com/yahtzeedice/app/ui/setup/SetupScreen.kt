@@ -2,6 +2,7 @@ package com.yahtzeedice.app.ui.setup
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,9 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,73 +60,86 @@ fun SetupScreen(
   onRemovePlayer: (Int) -> Unit,
   onStartGame: () -> Unit,
   onCancel: () -> Unit,
+  onSettingsClick: () -> Unit,
 ) {
   BackHandler(enabled = canCancel, onBack = onCancel)
 
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
-    modifier =
-      Modifier.fillMaxSize()
-        .safeDrawingPadding()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 24.dp, vertical = 28.dp),
-  ) {
-    Spacer(modifier = Modifier.height(12.dp))
-
-    StaticDicePreviewRow(
-      faces = listOf(1, 2, 3, 4, 5),
-      tiltsDeg = listOf(-8f, 5f, -3f, 6f, -5f),
-      modifier = Modifier.fillMaxWidth(0.92f),
-    )
-
-    Spacer(modifier = Modifier.height(24.dp))
-
-    Text(
-      text = stringResource(R.string.app_name),
-      style = MaterialTheme.typography.headlineLarge,
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onBackground,
-    )
-
-    Spacer(modifier = Modifier.height(28.dp))
-
-    PlayerSetupCard(
-      players = players,
-      onNameChange = onNameChange,
-      onTypeChange = onTypeChange,
-      onColorChange = onColorChange,
-      onAddHuman = onAddHuman,
-      onAddBot = onAddBot,
-      onRemovePlayer = onRemovePlayer,
-    )
-
-    Spacer(modifier = Modifier.height(24.dp))
-
-    Button(
-      onClick = onStartGame,
-      enabled = players.isNotEmpty(),
-      shape = RoundedCornerShape(14.dp),
-      modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+  Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier =
+        Modifier.fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 24.dp, vertical = 28.dp),
     ) {
+      Spacer(modifier = Modifier.height(12.dp))
+
+      StaticDicePreviewRow(
+        faces = listOf(1, 2, 3, 4, 5),
+        tiltsDeg = listOf(-8f, 5f, -3f, 6f, -5f),
+        modifier = Modifier.fillMaxWidth(0.92f),
+      )
+
+      Spacer(modifier = Modifier.height(24.dp))
+
       Text(
-        text = stringResource(R.string.setup_start_game),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(vertical = 4.dp),
+        text = stringResource(R.string.app_name),
+        style = MaterialTheme.typography.headlineLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+      )
+
+      Spacer(modifier = Modifier.height(28.dp))
+
+      PlayerSetupCard(
+        players = players,
+        onNameChange = onNameChange,
+        onTypeChange = onTypeChange,
+        onColorChange = onColorChange,
+        onAddHuman = onAddHuman,
+        onAddBot = onAddBot,
+        onRemovePlayer = onRemovePlayer,
+      )
+
+      Spacer(modifier = Modifier.height(24.dp))
+
+      Button(
+        onClick = onStartGame,
+        enabled = players.isNotEmpty(),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+      ) {
+        Text(
+          text = stringResource(R.string.setup_start_game),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.padding(vertical = 4.dp),
+        )
+      }
+
+      if (canCancel) {
+        Spacer(modifier = Modifier.height(8.dp))
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.setup_back_to_current_game)) }
+      }
+
+      Spacer(modifier = Modifier.height(20.dp))
+      Text(
+        text = stringResource(R.string.setup_version_short, BuildConfig.VERSION_NAME),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
       )
     }
 
-    if (canCancel) {
-      Spacer(modifier = Modifier.height(8.dp))
-      TextButton(onClick = onCancel) { Text(stringResource(R.string.setup_back_to_current_game)) }
+    IconButton(
+      onClick = onSettingsClick,
+      modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Settings,
+        contentDescription = stringResource(R.string.settings_title),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
-
-    Spacer(modifier = Modifier.height(20.dp))
-    Text(
-      text = stringResource(R.string.setup_version_short, BuildConfig.VERSION_NAME),
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-    )
   }
 }
 

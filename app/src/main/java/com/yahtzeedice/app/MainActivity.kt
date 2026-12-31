@@ -136,6 +136,7 @@ private fun YahtzeeApp(
                   onRemovePlayer = viewModel::removeSetupPlayer,
                   onStartGame = viewModel::startGameFromSetup,
                   onCancel = viewModel::cancelSetup,
+                  onSettingsClick = { activeOverlay = AppOverlay.SETTINGS },
                 )
               GamePhase.PLAYING,
               GamePhase.GAME_OVER ->
