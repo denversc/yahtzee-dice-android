@@ -61,8 +61,8 @@ internal fun BotTierBadge(
       horizontalArrangement = Arrangement.spacedBy(2.dp),
       modifier =
         Modifier.padding(
-          start = 10.dp,
-          end = if (showDropdownIcon) 6.dp else 10.dp,
+          start = if (showDropdownIcon) 8.dp else 10.dp,
+          end = if (showDropdownIcon) 4.dp else 10.dp,
           top = verticalPadding,
           bottom = verticalPadding,
         ),

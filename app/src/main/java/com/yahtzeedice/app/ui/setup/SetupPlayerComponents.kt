@@ -136,8 +136,10 @@ internal fun PlayerSetupRow(
       )
     }
 
-    Spacer(modifier = Modifier.width(4.dp))
-    IconButton(onClick = onRemove) {
+    IconButton(
+      onClick = onRemove,
+      modifier = Modifier.size(36.dp),
+    ) {
       Icon(
         imageVector = Icons.Filled.Close,
         contentDescription =
@@ -278,11 +280,11 @@ private fun BotSetupCard(
     } else {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier =
-          Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+          Modifier.fillMaxWidth().padding(start = 12.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
       ) {
-        BotCardLabel()
+        BotCardLabel(modifier = Modifier.weight(1f))
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -398,11 +400,14 @@ private fun PlayerColorSwatchButton(
 }
 
 @Composable
-private fun BotCardLabel() {
+private fun BotCardLabel(
+  modifier: Modifier = Modifier,
+) {
   val iconSize = 20.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = modifier,
   ) {
     Icon(
       imageVector = Icons.Rounded.SmartToy,
@@ -414,6 +419,9 @@ private fun BotCardLabel() {
       text = stringResource(R.string.setup_bot_field_label),
       style = MaterialTheme.typography.bodyLarge,
       color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -429,6 +437,8 @@ private fun BotTierSelector(
   Box(modifier = modifier) {
     BotTierBadge(
       tier = tier,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+      contentColor = MaterialTheme.colorScheme.onSurface,
       verticalPadding = 5.dp,
       showDropdownIcon = true,
     )

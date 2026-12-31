@@ -145,7 +145,9 @@ private fun PlayerSetupCard(
     shape = RoundedCornerShape(20.dp),
     modifier = Modifier.fillMaxWidth(),
   ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+    BoxWithConstraints(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+    ) {
       val stackCompact =
         shouldStackSetupControls(maxWidthDp = maxWidth.value, fontScale = fontScale)
 
