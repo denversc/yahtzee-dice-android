@@ -183,10 +183,15 @@ internal fun ScorecardSection(
   val activeFillAlpha = if (isDark) 0.24f else 0.30f
   val colors =
     ScorecardColors(
-      cardBg = MaterialTheme.colorScheme.surface,
+      cardBg = if (isSinglePlayer) MaterialTheme.colorScheme.surface else Color.Transparent,
       cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
       dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-      bonusRowBg = MaterialTheme.colorScheme.surfaceContainerLow,
+      bonusRowBg =
+        if (isSinglePlayer) {
+          MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+          MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.55f else 0.65f)
+        },
       activeColumnTint = Color.Transparent,
       lastScoredRowTint =
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.16f),
@@ -344,6 +349,128 @@ internal fun ScorecardSection(
             }
           },
       ) {
+        fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHighlightFrames(
+          drawFill: Boolean,
+          drawOutline: Boolean,
+        ) {
+          // Read layout tick so Compose redraws when measured column bounds change.
+          @Suppress("UNUSED_EXPRESSION") outlineLayoutTick
+          val rootOffset = outlineCoords.sectionRootOffset
+          val upperTop = outlineCoords.upperCardTopInRoot - rootOffset.y
+          val totalBottom = outlineCoords.totalCardBottomInRoot - rootOffset.y
+          if (upperTop.isNaN() || totalBottom.isNaN() || totalBottom <= upperTop) return
+
+          val strokePx = 2.dp.toPx()
+          val halfStroke = strokePx * 0.5f
+          val cornerPx = 12.dp.toPx()
+
+          fun drawColumnFrame(
+            left: Float,
+            width: Float,
+            outlineColor: Color,
+            fillColor: Color,
+          ) {
+            val corner = CornerRadius(cornerPx, cornerPx)
+            val topLeft = Offset(left + halfStroke, upperTop + halfStroke)
+            val frameSize =
+              Size(
+                width = (width - strokePx).coerceAtLeast(1f),
+                height = (totalBottom - upperTop - strokePx).coerceAtLeast(1f),
+              )
+            if (drawFill) {
+              drawRoundRect(
+                color = fillColor,
+                topLeft = topLeft,
+                size = frameSize,
+                cornerRadius = corner,
+              )
+            }
+            if (drawOutline) {
+              drawRoundRect(
+                color = outlineColor,
+                topLeft = topLeft,
+                size = frameSize,
+                cornerRadius = corner,
+                style = Stroke(width = strokePx),
+              )
+            }
+          }
+
+          if (
+            playerCount > 1 &&
+              game.phase == GamePhase.PLAYING &&
+              turnTransitionAnimationEnabled &&
+              effectiveFromIndex in 0 until playerCount &&
+              activePlayerIndex in 0 until playerCount &&
+              effectiveFromIndex != activePlayerIndex &&
+              effectiveProgress < 1f
+          ) {
+            val t = effectiveProgress
+            val areaLeft = (outlineCoords.columnLeftInRoot.getOrNull(0) ?: return) - rootOffset.x
+            val areaRight =
+              (outlineCoords.columnRightInRoot.getOrNull(playerCount - 1) ?: return) - rootOffset.x
+            val fromLeft =
+              (outlineCoords.columnLeftInRoot.getOrNull(effectiveFromIndex) ?: return) -
+                rootOffset.x
+            val fromRight =
+              (outlineCoords.columnRightInRoot.getOrNull(effectiveFromIndex) ?: return) -
+                rootOffset.x
+            val toLeft =
+              (outlineCoords.columnLeftInRoot.getOrNull(activePlayerIndex) ?: return) - rootOffset.x
+            val toRight =
+              (outlineCoords.columnRightInRoot.getOrNull(activePlayerIndex) ?: return) -
+                rootOffset.x
+            val fromWidth = (fromRight - fromLeft).coerceAtLeast(1f)
+            val toWidth = (toRight - toLeft).coerceAtLeast(1f)
+            val frameColor = lerp(effectiveFromAccent, columnAccentColor, t)
+            val fillColor =
+              lerp(effectiveFromContainer, columnContainerColor, t).copy(alpha = activeFillAlpha)
+
+            clipRect(left = areaLeft, top = 0f, right = areaRight, bottom = size.height) {
+              if (effectiveIsWrap) {
+                if (effectiveIsForward) {
+                  val exitLeft = fromLeft + (areaRight - fromLeft) * t
+                  val enterLeft = (areaLeft - toWidth) + (toLeft - (areaLeft - toWidth)) * t
+                  drawColumnFrame(exitLeft, fromWidth, frameColor, fillColor)
+                  drawColumnFrame(enterLeft, toWidth, frameColor, fillColor)
+                } else {
+                  val exitLeft = fromLeft + ((areaLeft - fromWidth) - fromLeft) * t
+                  val enterLeft = areaRight + (toLeft - areaRight) * t
+                  drawColumnFrame(exitLeft, fromWidth, frameColor, fillColor)
+                  drawColumnFrame(enterLeft, toWidth, frameColor, fillColor)
+                }
+              } else {
+                val curLeft = fromLeft + (toLeft - fromLeft) * t
+                val curWidth = fromWidth + (toWidth - fromWidth) * t
+                drawColumnFrame(curLeft, curWidth, frameColor, fillColor)
+              }
+            }
+          } else {
+            highlightedPlayers.forEach { colIndex ->
+              val leftInRoot = outlineCoords.columnLeftInRoot.getOrNull(colIndex) ?: return@forEach
+              val rightInRoot =
+                outlineCoords.columnRightInRoot.getOrNull(colIndex) ?: return@forEach
+              val left = leftInRoot - rootOffset.x
+              val right = rightInRoot - rootOffset.x
+              if (right <= left) return@forEach
+              val restFill =
+                if (playerCount > 1) {
+                  columnContainerColor.copy(alpha = activeFillAlpha)
+                } else {
+                  Color.Transparent
+                }
+              drawColumnFrame(left, right - left, columnAccentColor, restFill)
+            }
+          }
+        }
+
+        // Draw active column fill behind the cards so text and pills stay crisp on top.
+        if (highlightedPlayers.isNotEmpty()) {
+          Canvas(modifier = Modifier.matchParentSize()) {
+            drawHighlightFrames(drawFill = true, drawOutline = false)
+          }
+        }
+
         Column(
           verticalArrangement = Arrangement.spacedBy(8.dp),
           modifier = if (metrics.useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
@@ -384,115 +511,7 @@ internal fun ScorecardSection(
         // Continuous 2.dp accent frame around highlighted player column(s) from Upper through TOT.
         if (highlightedPlayers.isNotEmpty()) {
           Canvas(modifier = Modifier.matchParentSize()) {
-            // Read layout tick so Compose redraws when measured column bounds change.
-            @Suppress("UNUSED_EXPRESSION") outlineLayoutTick
-            val rootOffset = outlineCoords.sectionRootOffset
-            val upperTop = outlineCoords.upperCardTopInRoot - rootOffset.y
-            val totalBottom = outlineCoords.totalCardBottomInRoot - rootOffset.y
-            if (upperTop.isNaN() || totalBottom.isNaN() || totalBottom <= upperTop) return@Canvas
-
-            val strokePx = 2.dp.toPx()
-            val halfStroke = strokePx * 0.5f
-            val cornerPx = 12.dp.toPx()
-
-            fun drawColumnFrame(
-              left: Float,
-              width: Float,
-              outlineColor: Color,
-              fillColor: Color,
-            ) {
-              val corner = CornerRadius(cornerPx, cornerPx)
-              val topLeft = Offset(left + halfStroke, upperTop + halfStroke)
-              val frameSize =
-                Size(
-                  width = (width - strokePx).coerceAtLeast(1f),
-                  height = (totalBottom - upperTop - strokePx).coerceAtLeast(1f),
-                )
-              drawRoundRect(
-                color = fillColor,
-                topLeft = topLeft,
-                size = frameSize,
-                cornerRadius = corner,
-              )
-              drawRoundRect(
-                color = outlineColor,
-                topLeft = topLeft,
-                size = frameSize,
-                cornerRadius = corner,
-                style = Stroke(width = strokePx),
-              )
-            }
-
-            if (
-              playerCount > 1 &&
-                game.phase == GamePhase.PLAYING &&
-                turnTransitionAnimationEnabled &&
-                effectiveFromIndex in 0 until playerCount &&
-                activePlayerIndex in 0 until playerCount &&
-                effectiveFromIndex != activePlayerIndex &&
-                effectiveProgress < 1f
-            ) {
-              val t = effectiveProgress
-              val areaLeft =
-                (outlineCoords.columnLeftInRoot.getOrNull(0) ?: return@Canvas) - rootOffset.x
-              val areaRight =
-                (outlineCoords.columnRightInRoot.getOrNull(playerCount - 1) ?: return@Canvas) -
-                  rootOffset.x
-              val fromLeft =
-                (outlineCoords.columnLeftInRoot.getOrNull(effectiveFromIndex) ?: return@Canvas) -
-                  rootOffset.x
-              val fromRight =
-                (outlineCoords.columnRightInRoot.getOrNull(effectiveFromIndex) ?: return@Canvas) -
-                  rootOffset.x
-              val toLeft =
-                (outlineCoords.columnLeftInRoot.getOrNull(activePlayerIndex) ?: return@Canvas) -
-                  rootOffset.x
-              val toRight =
-                (outlineCoords.columnRightInRoot.getOrNull(activePlayerIndex) ?: return@Canvas) -
-                  rootOffset.x
-              val fromWidth = (fromRight - fromLeft).coerceAtLeast(1f)
-              val toWidth = (toRight - toLeft).coerceAtLeast(1f)
-              val frameColor = lerp(effectiveFromAccent, columnAccentColor, t)
-              val fillColor =
-                lerp(effectiveFromContainer, columnContainerColor, t).copy(alpha = activeFillAlpha)
-
-              clipRect(left = areaLeft, top = 0f, right = areaRight, bottom = size.height) {
-                if (effectiveIsWrap) {
-                  if (effectiveIsForward) {
-                    val exitLeft = fromLeft + (areaRight - fromLeft) * t
-                    val enterLeft = (areaLeft - toWidth) + (toLeft - (areaLeft - toWidth)) * t
-                    drawColumnFrame(exitLeft, fromWidth, frameColor, fillColor)
-                    drawColumnFrame(enterLeft, toWidth, frameColor, fillColor)
-                  } else {
-                    val exitLeft = fromLeft + ((areaLeft - fromWidth) - fromLeft) * t
-                    val enterLeft = areaRight + (toLeft - areaRight) * t
-                    drawColumnFrame(exitLeft, fromWidth, frameColor, fillColor)
-                    drawColumnFrame(enterLeft, toWidth, frameColor, fillColor)
-                  }
-                } else {
-                  val curLeft = fromLeft + (toLeft - fromLeft) * t
-                  val curWidth = fromWidth + (toWidth - fromWidth) * t
-                  drawColumnFrame(curLeft, curWidth, frameColor, fillColor)
-                }
-              }
-            } else {
-              highlightedPlayers.forEach { colIndex ->
-                val leftInRoot =
-                  outlineCoords.columnLeftInRoot.getOrNull(colIndex) ?: return@forEach
-                val rightInRoot =
-                  outlineCoords.columnRightInRoot.getOrNull(colIndex) ?: return@forEach
-                val left = leftInRoot - rootOffset.x
-                val right = rightInRoot - rootOffset.x
-                if (right <= left) return@forEach
-                val restFill =
-                  if (playerCount > 1) {
-                    columnContainerColor.copy(alpha = activeFillAlpha)
-                  } else {
-                    Color.Transparent
-                  }
-                drawColumnFrame(left, right - left, columnAccentColor, restFill)
-              }
-            }
+            drawHighlightFrames(drawFill = false, drawOutline = true)
           }
         }
       }
