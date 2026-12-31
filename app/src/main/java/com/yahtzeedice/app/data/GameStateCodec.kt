@@ -42,6 +42,8 @@ object GameStateCodec {
   fun encodeSession(session: GameSession): String =
     json.encodeToString(
       GameSessionDto(
+        gameId = session.gameId,
+        orderRandomized = session.orderRandomized,
         state = session.state.toDto(),
         lastScoredCells =
           if (session.lastScoredCells.isEmpty()) {
@@ -69,11 +71,14 @@ object GameStateCodec {
     if (raw.isNullOrBlank()) return GameSession()
     val dto =
       runCatching { json.decodeFromString<GameSessionDto>(raw) }.getOrNull() ?: return GameSession()
+    if (dto.gameId.isBlank()) return GameSession()
     val state = decodeState(dto.state)
     val lastScoredCells = decodeLastScoredCells(dto.lastScoredCells, state)
     val lastPlayers = decodeLastPlayers(dto.lastPlayers)
     val botProfiles = decodeBotProfiles(dto.botProfiles, state)
     return GameSession(
+      gameId = dto.gameId,
+      orderRandomized = dto.orderRandomized,
       state = state,
       lastScoredCells = lastScoredCells,
       lastPlayers = lastPlayers,
@@ -107,6 +112,7 @@ object GameStateCodec {
           name = dto.name.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
           type = decodePlayerType(dto.type, dto.botIntelligence),
           colorIndex = Math.floorMod(rawColor, SetupPlayers.COLOR_SLOT_COUNT),
+          profileId = dto.profileId,
         )
       }
       .toList()
@@ -232,6 +238,7 @@ object GameStateCodec {
         scores = scores,
         type = type,
         colorIndex = Math.floorMod(rawColor, SetupPlayers.COLOR_SLOT_COUNT),
+        profileId = dto.profileId,
       )
     }
 
@@ -275,6 +282,7 @@ object GameStateCodec {
       type = type.toDtoType(),
       botIntelligence = type.toDtoIntelligence(),
       colorIndex = Math.floorMod(colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
+      profileId = profileId,
     )
 
   private fun SetupPlayer.toDto(): SetupPlayerDto =
@@ -283,6 +291,7 @@ object GameStateCodec {
       type = type.toDtoType(),
       botIntelligence = type.toDtoIntelligence(),
       colorIndex = Math.floorMod(colorIndex, SetupPlayers.COLOR_SLOT_COUNT),
+      profileId = profileId,
     )
 
   private fun LastScoredCell.toDto(): LastScoredCellDto =
@@ -294,6 +303,8 @@ object GameStateCodec {
 
 @Serializable
 private data class GameSessionDto(
+  @SerialName("game_id") val gameId: String,
+  @SerialName("order_randomized") val orderRandomized: Boolean = false,
   @SerialName("state") val state: GameStateDto? = null,
   @SerialName("last_scored_cells") val lastScoredCells: JsonElement? = null,
   @SerialName("last_players") val lastPlayers: List<SetupPlayerDto> = emptyList(),
@@ -308,6 +319,7 @@ private data class SetupPlayerDto(
   @SerialName("type") val type: String? = null,
   @SerialName("bot_intelligence") val botIntelligence: String? = null,
   @SerialName("color_index") val colorIndex: Int? = null,
+  @SerialName("profile_id") val profileId: Long?,
 )
 
 @Serializable
@@ -339,6 +351,7 @@ private data class PlayerScorecardDto(
   @SerialName("type") val type: String? = null,
   @SerialName("bot_intelligence") val botIntelligence: String? = null,
   @SerialName("color_index") val colorIndex: Int? = null,
+  @SerialName("profile_id") val profileId: Long?,
 )
 
 @Serializable

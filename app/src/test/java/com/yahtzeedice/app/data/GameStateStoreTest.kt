@@ -40,7 +40,10 @@ class GameStateStoreTest {
     val store = GameStateStore(dataStore)
 
     // Empty store loads clean defaults.
-    store.load() shouldBe PersistedData()
+    val initial = store.load()
+    initial.copy(session = initial.session.copy(gameId = "default")) shouldBe
+      PersistedData(session = GameSession(gameId = "default"))
+    initial.session.gameId.isNotBlank() shouldBe true
 
     val settings =
       AppSettings(
@@ -282,6 +285,9 @@ class GameStateStoreTest {
       }
     val store = GameStateStore(failingDataStore)
 
-    store.load() shouldBe PersistedData()
+    val loaded = store.load()
+    loaded.copy(session = loaded.session.copy(gameId = "default")) shouldBe
+      PersistedData(session = GameSession(gameId = "default"))
+    loaded.session.gameId.isNotBlank() shouldBe true
   }
 }

@@ -57,7 +57,9 @@ object SetupPlayers {
     if (!current.isBot) return players
     val nextType = PlayerType.Bot(intelligence)
     if (current.type == nextType) return players
-    return players.toMutableList().apply { this[index] = current.copy(type = nextType) }
+    return players.toMutableList().apply {
+      this[index] = current.copy(type = nextType, profileId = null)
+    }
   }
 
   fun updateColor(players: List<SetupPlayer>, index: Int, colorIndex: Int): List<SetupPlayer> {

@@ -101,9 +101,11 @@ class GameStateCodecTest {
         rollSequence = 39,
         lastScoreSnapshot = gameOverSnapshot,
       )
+    val gameId = "game-over-roundtrip"
     val encoded =
       GameStateCodec.encodeSession(
         GameSession(
+          gameId = gameId,
           state = gameOverState,
           lastScoredCells =
             listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)),
@@ -113,6 +115,7 @@ class GameStateCodecTest {
 
     GameStateCodec.decodeSession(encoded) shouldBe
       GameSession(
+        gameId = gameId,
         state = gameOverState,
         lastScoredCells = emptyList(),
         lastPlayers = listOf(SetupPlayer("Solo")),
@@ -289,9 +292,75 @@ class GameStateCodecTest {
   @Test
   fun decodeSessionReturnsDefaultForBlankMalformedAndEmptyJson() {
     val invalidInputs = listOf(null, "", "   ", "{bad json", "[]", "null", "{}")
+    val defaultSession = GameSession()
     for (raw in invalidInputs) {
-      GameStateCodec.decodeSession(raw) shouldBe GameSession()
+      val decoded = GameStateCodec.decodeSession(raw)
+      decoded.copy(gameId = defaultSession.gameId) shouldBe defaultSession
+      decoded.gameId.isNotBlank() shouldBe true
     }
+  }
+
+  @Test
+  fun decodeSessionFailsGracefullyWhenGameIdOrProfileIdMissingAndAcceptsExplicitNullProfileId() {
+    val missingGameId =
+      """
+      {
+        "state": {
+          "phase": "PLAYING",
+          "players": [{"name": "Alice", "profile_id": null, "scores": {"ONES": 3}}],
+          "current_player_index": 0,
+          "dice": [1, 2, 3, 4, 5],
+          "held": [false, false, false, false, false],
+          "roll_count": 0,
+          "roll_sequence": 1,
+          "show_dice_before_roll": false
+        }
+      }
+      """
+        .trimIndent()
+    GameStateCodec.decodeSession(missingGameId).state shouldBe YahtzeeGameState()
+
+    GameStateCodec.decodeSession(sessionJson(gameId = "")).state shouldBe YahtzeeGameState()
+    GameStateCodec.decodeSession(sessionJson(gameId = "   ")).state shouldBe YahtzeeGameState()
+
+    val missingProfileIdInPlayers =
+      sessionJson(
+        playersJson = """[{"name": "Alice", "scores": {"ONES": 3}}]""",
+      )
+    GameStateCodec.decodeSession(missingProfileIdInPlayers).state shouldBe YahtzeeGameState()
+
+    val missingProfileIdInLastPlayers =
+      sessionJson(
+        lastPlayersJson = """[{"name": "Alice"}]""",
+      )
+    GameStateCodec.decodeSession(missingProfileIdInLastPlayers).state shouldBe YahtzeeGameState()
+
+    val explicitNullAndNonNullProfileId =
+      sessionJson(
+        gameId = "game-profile-test",
+        orderRandomized = true,
+        playersJson =
+          """
+          [
+            {"name": "Guest", "profile_id": null, "scores": {"ONES": 3}},
+            {"name": "Alice", "profile_id": 42, "scores": {"TWOS": 6}}
+          ]
+          """
+            .trimIndent(),
+        lastPlayersJson =
+          """
+          [
+            {"name": "Guest", "profile_id": null},
+            {"name": "Alice", "profile_id": 42}
+          ]
+          """
+            .trimIndent(),
+      )
+    val decoded = GameStateCodec.decodeSession(explicitNullAndNonNullProfileId)
+    decoded.gameId shouldBe "game-profile-test"
+    decoded.orderRandomized shouldBe true
+    decoded.state.players.map(PlayerScorecard::profileId) shouldBe listOf(null, 42L)
+    decoded.lastPlayers.map(SetupPlayer::profileId) shouldBe listOf(null, 42L)
   }
 
   @Test
@@ -302,7 +371,11 @@ class GameStateCodecTest {
       )
     GameStateCodec.decodeSession(encodedEmpty).lastPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
 
-    val blankLastPlayers = sessionJson(lastPlayersJson = """[{"name": "   "}, {"name": ""}]""")
+    val blankLastPlayers =
+      sessionJson(
+        lastPlayersJson =
+          """[{"name": "   ", "profile_id": null}, {"name": "", "profile_id": null}]""",
+      )
     GameStateCodec.decodeSession(blankLastPlayers).lastPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
   }
 
@@ -318,7 +391,7 @@ class GameStateCodecTest {
       sessionJson(
         phase = "PLAYING",
         playersJson = "[]",
-        lastPlayersJson = """[{"name": "Alice"}]""",
+        lastPlayersJson = """[{"name": "Alice", "profile_id": null}]""",
       )
     val decoded = GameStateCodec.decodeSession(raw)
 
@@ -332,13 +405,13 @@ class GameStateCodecTest {
     val raw =
       sessionJson(
         playersJson =
-          """[{"name": "Alice", "scores": {"ONES": 4, "UNKNOWN_CAT": 99, "TWOS": -5}}]""",
+          """[{"name": "Alice", "profile_id": null, "scores": {"ONES": 4, "UNKNOWN_CAT": 99, "TWOS": -5}}]""",
         currentPlayerIndex = 7,
         diceJson = "[0, 2, 3, 4, 99]",
         heldJson = "[true, false]",
         rollCount = 10,
         rollSequence = -3,
-        lastPlayersJson = """[{"name": "Alice"}]""",
+        lastPlayersJson = """[{"name": "Alice", "profile_id": null}]""",
       )
     val decoded = GameStateCodec.decodeSession(raw)
 
@@ -359,16 +432,16 @@ class GameStateCodecTest {
         playersJson =
           """
           [
-            {"name": "", "scores": {}},
-            {"name": "   ", "type": "BOT", "bot_intelligence": "FUTURE_TIER", "scores": {}}
+            {"name": "", "profile_id": null, "scores": {}},
+            {"name": "   ", "profile_id": null, "type": "BOT", "bot_intelligence": "FUTURE_TIER", "scores": {}}
           ]
           """
             .trimIndent(),
         lastPlayersJson =
           """
           [
-            {"name": "Alice", "type": "UNKNOWN_TYPE"},
-            {"name": "Bot 1", "type": "BOT", "bot_intelligence": null}
+            {"name": "Alice", "profile_id": null, "type": "UNKNOWN_TYPE"},
+            {"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": null}
           ]
           """
             .trimIndent(),
@@ -398,8 +471,8 @@ class GameStateCodecTest {
         playersJson =
           """
           [
-            {"name": "Alice", "type": "HUMAN", "scores": {}},
-            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "MONKEY", "scores": {}}
+            {"name": "Alice", "profile_id": null, "type": "HUMAN", "scores": {}},
+            {"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": "MONKEY", "scores": {}}
           ]
           """
             .trimIndent(),
@@ -407,8 +480,8 @@ class GameStateCodecTest {
           """
           {
             "players": [
-              {"name": "Alice", "type": "HUMAN", "scores": {}},
-              {"name": "Bot 1", "type": "BOT", "bot_intelligence": "MONKEY", "scores": {}}
+              {"name": "Alice", "profile_id": null, "type": "HUMAN", "scores": {}},
+              {"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": "MONKEY", "scores": {}}
             ],
             "current_player_index": 0,
             "dice": [1, 2, 3, 4, 5],
@@ -427,14 +500,14 @@ class GameStateCodecTest {
     val corruptSnapshots =
       listOf(
         """{"players":[],"current_player_index":0,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":0,"dice":[1,2],"held":[false,false,false,false,false],"roll_count":1}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":0,"dice":[1,2,3,4,7],"held":[false,false,false,false,false],"roll_count":1}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":0,"dice":[0,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":0,"dice":[1,2,3,4,5],"held":[true,false],"roll_count":1}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":0,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":0}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":0,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":4}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":1,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
-        """{"players":[{"name":"Alice","scores":{}}],"current_player_index":-1,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":0,"dice":[1,2],"held":[false,false,false,false,false],"roll_count":1}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":0,"dice":[1,2,3,4,7],"held":[false,false,false,false,false],"roll_count":1}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":0,"dice":[0,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":0,"dice":[1,2,3,4,5],"held":[true,false],"roll_count":1}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":0,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":0}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":0,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":4}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":1,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
+        """{"players":[{"name":"Alice","profile_id":null,"scores":{}}],"current_player_index":-1,"dice":[1,2,3,4,5],"held":[false,false,false,false,false],"roll_count":1}""",
         """"not-an-object"""",
         """{}""",
         """{"players":"bad"}""",
@@ -446,8 +519,8 @@ class GameStateCodecTest {
           playersJson =
             """
             [
-              {"name": "Alice", "scores": {"ONES": 3}},
-              {"name": "Bob", "scores": {"TWOS": 6}}
+              {"name": "Alice", "profile_id": null, "scores": {"ONES": 3}},
+              {"name": "Bob", "profile_id": null, "scores": {"TWOS": 6}}
             ]
             """
               .trimIndent(),
@@ -458,7 +531,8 @@ class GameStateCodecTest {
           rollSequence = 9,
           lastScoreSnapshotJson = badSnapshot,
           lastScoredCellsJson = """[{"player_index": 0, "category": "ONES"}]""",
-          lastPlayersJson = """[{"name": "Alice"}, {"name": "Bob"}]""",
+          lastPlayersJson =
+            """[{"name": "Alice", "profile_id": null}, {"name": "Bob", "profile_id": null}]""",
         )
 
       val decoded = GameStateCodec.decodeSession(raw)
@@ -496,7 +570,7 @@ class GameStateCodecTest {
   fun decodeSessionFiltersInvalidLastScoredCellsElementsWithoutWipingLiveGame() {
     val rawWithMixedElements =
       sessionJson(
-        playersJson = """[{"name": "Alice", "scores": {"ONES": 3}}]""",
+        playersJson = """[{"name": "Alice", "profile_id": null, "scores": {"ONES": 3}}]""",
         lastScoredCellsJson =
           """
           [
@@ -530,8 +604,8 @@ class GameStateCodecTest {
         playersJson =
           """
           [
-            {"name": "Alice", "scores": {"ONES": 3, "SIXES": 18}},
-            {"name": "Bob", "scores": {"TWOS": 6}}
+            {"name": "Alice", "profile_id": null, "scores": {"ONES": 3, "SIXES": 18}},
+            {"name": "Bob", "profile_id": null, "scores": {"TWOS": 6}}
           ]
           """
             .trimIndent(),
@@ -560,12 +634,12 @@ class GameStateCodecTest {
         playersJson =
           """
           [
-            {"name": "Alice", "type": "HUMAN"},
-            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "BEGINNER"},
-            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "MONKEY"},
-            {"name": "Bot 3", "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
-            {"name": "Bot 4", "type": "BOT", "bot_intelligence": "ADVANCED"},
-            {"name": "Bot 5", "type": "BOT", "bot_intelligence": "EXPERT"}
+            {"name": "Alice", "profile_id": null, "type": "HUMAN"},
+            {"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": "BEGINNER"},
+            {"name": "Bot 2", "profile_id": null, "type": "BOT", "bot_intelligence": "MONKEY"},
+            {"name": "Bot 3", "profile_id": null, "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
+            {"name": "Bot 4", "profile_id": null, "type": "BOT", "bot_intelligence": "ADVANCED"},
+            {"name": "Bot 5", "profile_id": null, "type": "BOT", "bot_intelligence": "EXPERT"}
           ]
           """
             .trimIndent(),
@@ -596,8 +670,8 @@ class GameStateCodecTest {
         playersJson =
           """
           [
-            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
-            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "ADVANCED"}
+            {"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
+            {"name": "Bot 2", "profile_id": null, "type": "BOT", "bot_intelligence": "ADVANCED"}
           ]
           """
             .trimIndent(),
@@ -610,8 +684,8 @@ class GameStateCodecTest {
         playersJson =
           """
           [
-            {"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
-            {"name": "Bot 2", "type": "BOT", "bot_intelligence": "ADVANCED"}
+            {"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": "INTERMEDIATE"},
+            {"name": "Bot 2", "profile_id": null, "type": "BOT", "bot_intelligence": "ADVANCED"}
           ]
           """
             .trimIndent(),
@@ -622,7 +696,8 @@ class GameStateCodecTest {
 
     val corruptContainerRaw =
       sessionJson(
-        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"}]""",
+        playersJson =
+          """[{"name": "Bot 1", "profile_id": null, "type": "BOT", "bot_intelligence": "INTERMEDIATE"}]""",
         botProfilesJson = """"corrupt"""",
       )
     val recovered = GameStateCodec.decodeSession(corruptContainerRaw)
@@ -631,8 +706,10 @@ class GameStateCodecTest {
   }
 
   private fun sessionJson(
+    gameId: String = "00000000-0000-0000-0000-000000000001",
+    orderRandomized: Boolean = false,
     phase: String = "PLAYING",
-    playersJson: String = """[{"name": "Alice", "scores": {"ONES": 3}}]""",
+    playersJson: String = """[{"name": "Alice", "profile_id": null, "scores": {"ONES": 3}}]""",
     currentPlayerIndex: Int = 0,
     diceJson: String = "[1, 2, 3, 4, 5]",
     heldJson: String = "[false, false, false, false, false]",
@@ -658,6 +735,8 @@ class GameStateCodecTest {
       }
     }
     val topFields = buildList {
+      add(""""game_id": "$gameId"""")
+      add(""""order_randomized": $orderRandomized""")
       add(""""state": {${stateFields.joinToString(", ")}}""")
       if (lastScoredCellsJson != null) {
         add(""""last_scored_cells": $lastScoredCellsJson""")

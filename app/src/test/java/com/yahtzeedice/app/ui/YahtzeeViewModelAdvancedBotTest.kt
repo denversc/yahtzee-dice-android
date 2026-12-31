@@ -323,6 +323,7 @@ class YahtzeeViewModelAdvancedBotTest {
         )
       advanceUntilIdle()
 
+      mixedVm.setOrderRandomized(false)
       mixedVm.removeSetupPlayer(0)
       repeat(2) { mixedVm.addSetupBot(BotIntelligence.INTERMEDIATE) }
       repeat(BotTemperament.entries.size) { mixedVm.addSetupBot(BotIntelligence.ADVANCED) }

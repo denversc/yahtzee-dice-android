@@ -763,6 +763,7 @@ class YahtzeeViewModelIntermediateBotTest {
       )
     advanceUntilIdle()
 
+    viewModel.setOrderRandomized(false)
     viewModel.removeSetupPlayer(0)
     viewModel.addSetupBot(BotIntelligence.INTERMEDIATE)
     viewModel.addSetupBot(BotIntelligence.ADVANCED)
