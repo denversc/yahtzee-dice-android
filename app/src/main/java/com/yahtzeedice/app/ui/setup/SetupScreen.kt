@@ -163,6 +163,8 @@ fun SetupScreen(
   }
 }
 
+private const val DRAG_SWAP_THRESHOLD_FRACTION = 0.65f
+
 @Composable
 private fun PlayerSetupCard(
   players: List<SetupPlayer>,
@@ -273,7 +275,7 @@ private fun PlayerSetupCard(
                             ?: rowHeightsPx[currentIdx]?.toFloat()
                             ?: break
                         val stride = nextHeight + rowGapPx
-                        if (dragOffsetY >= stride / 2f) {
+                        if (dragOffsetY >= stride * DRAG_SWAP_THRESHOLD_FRACTION) {
                           val displacedSlot = currentIdx
                           latestOnMovePlayer(currentIdx, currentIdx + 1)
                           scope.launch {
@@ -295,7 +297,7 @@ private fun PlayerSetupCard(
                             ?: rowHeightsPx[currentIdx]?.toFloat()
                             ?: break
                         val stride = prevHeight + rowGapPx
-                        if (dragOffsetY <= -stride / 2f) {
+                        if (dragOffsetY <= -stride * DRAG_SWAP_THRESHOLD_FRACTION) {
                           val displacedSlot = currentIdx
                           latestOnMovePlayer(currentIdx, currentIdx - 1)
                           scope.launch {
