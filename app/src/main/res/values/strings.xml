@@ -146,6 +146,7 @@
   <string name="setup_guest_name_placeholder">Guest name…</string>
   <string name="setup_add">Add</string>
   <string name="setup_profiles_label">Profiles</string>
+  <string name="setup_no_saved_profiles">No saved profiles yet</string>
   <string name="setup_no_remaining_profiles">All saved profiles are already in this game</string>
   <string name="setup_add_profile">+ Add Profile</string>
   <string name="setup_create_profile_title">New Player Profile</string>

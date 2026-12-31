@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,17 +80,30 @@ internal fun AddPlayerBottomSheet(
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var guestName by remember { mutableStateOf("") }
-  var showAddBotDialog by remember { mutableStateOf(false) }
-  var showCreateProfileDialog by remember { mutableStateOf(false) }
+  var guestName by rememberSaveable { mutableStateOf("") }
+  var showAddBotDialog by rememberSaveable { mutableStateOf(false) }
+  var showCreateProfileDialog by rememberSaveable { mutableStateOf(false) }
 
   val canAddMore = SetupPlayers.canAdd(players)
   val addedProfileIds = remember(players) { players.mapNotNull { it.profileId }.toSet() }
+  val activeHumanProfiles =
+    remember(activeProfiles) {
+      activeProfiles.filter { it.playerKind == PlayerKind.HUMAN && !it.isArchived }
+    }
   val availableHumanProfiles =
-    remember(activeProfiles, addedProfileIds) {
-      activeProfiles.filter {
-        it.playerKind == PlayerKind.HUMAN && !it.isArchived && it.id !in addedProfileIds
+    remember(activeHumanProfiles, addedProfileIds) {
+      activeHumanProfiles.filter { it.id !in addedProfileIds }
+    }
+  val firstUnusedColorSlot =
+    remember(players, activeHumanProfiles) {
+      val usedColors = buildSet {
+        players.forEach { add(Math.floorMod(it.colorIndex, SetupPlayers.COLOR_SLOT_COUNT)) }
+        activeHumanProfiles.forEach { profile ->
+          profile.colorIndex?.let { add(Math.floorMod(it, SetupPlayers.COLOR_SLOT_COUNT)) }
+        }
       }
+      (0 until SetupPlayers.COLOR_SLOT_COUNT).firstOrNull { it !in usedColors }
+        ?: (players.size % SetupPlayers.COLOR_SLOT_COUNT)
     }
 
   val submitGuest = {
@@ -200,7 +214,14 @@ internal fun AddPlayerBottomSheet(
 
       if (availableHumanProfiles.isEmpty()) {
         Text(
-          text = stringResource(R.string.setup_no_remaining_profiles),
+          text =
+            stringResource(
+              if (activeHumanProfiles.isEmpty()) {
+                R.string.setup_no_saved_profiles
+              } else {
+                R.string.setup_no_remaining_profiles
+              },
+            ),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(vertical = 4.dp),
@@ -249,7 +270,7 @@ internal fun AddPlayerBottomSheet(
 
   if (showCreateProfileDialog) {
     CreateProfileDialog(
-      initialColorIndex = players.size % SetupPlayers.COLOR_SLOT_COUNT,
+      initialColorIndex = firstUnusedColorSlot,
       onCreate = { name, colorIndex ->
         showCreateProfileDialog = false
         onCreateAndAddProfile(name, colorIndex)

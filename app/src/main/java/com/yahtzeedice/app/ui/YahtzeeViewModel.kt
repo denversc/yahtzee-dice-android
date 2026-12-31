@@ -135,6 +135,7 @@ class YahtzeeViewModel(
 
   private val stateLock = Any()
   private val persistenceMutex = Mutex()
+  private val statsWriteMutex = Mutex()
   private var latestSettings: AppSettings? = null
   private var latestSession: GameSession? = null
   private var lastPersistedSettings: AppSettings? = null
@@ -655,7 +656,7 @@ class YahtzeeViewModel(
   fun startGameFromSetup() {
     startSession(
       instantStartVisualState = InstantBotVisualState.BLANK_BOARD,
-      orderRandomizedForSession = { it.orderRandomized },
+      orderRandomizedForSession = { it.orderRandomized && it.setupPlayers.size > 1 },
     ) { current ->
       if (current.setupPlayers.isEmpty()) {
         null
@@ -676,7 +677,7 @@ class YahtzeeViewModel(
     if (matchup.players.isEmpty()) return
     startSession(
       instantStartVisualState = InstantBotVisualState.BLANK_BOARD,
-      orderRandomizedForSession = { it.orderRandomized },
+      orderRandomizedForSession = { it.orderRandomized && matchup.players.size > 1 },
     ) { current ->
       val setupPlayers = buildSetupPlayersFromProfiles(matchup.players)
       val ordered =
@@ -773,7 +774,7 @@ class YahtzeeViewModel(
   fun playAgain() {
     startSession(
       instantStartVisualState = InstantBotVisualState.HOLD_PREVIOUS,
-      orderRandomizedForSession = { currentOrderRandomized },
+      orderRandomizedForSession = { currentOrderRandomized && it.game.players.size > 1 },
     ) { current ->
       if (current.game.players.isEmpty()) {
         null
@@ -1281,26 +1282,26 @@ class YahtzeeViewModel(
   private fun persistCompletedGame(record: CompletedGameRecord) {
     val repo = repository ?: return
     viewModelScope.launch {
-      val resolvedPlayers =
-        record.players.map { seat ->
-          if (
-            seat.playerKind == PlayerKind.BOT &&
-              seat.profileId == null &&
-              seat.botIntelligence != null
-          ) {
-            val botProfile = repo.getBotProfile(seat.botIntelligence!!)
-            seat.copy(profileId = botProfile.id)
-          } else {
-            seat
-          }
+      statsWriteMutex.withLock {
+        runCatching {
+          val resolvedPlayers =
+            record.players.map { seat ->
+              if (seat.playerKind == PlayerKind.BOT && seat.botIntelligence != null) {
+                val botProfile = repo.getBotProfile(seat.botIntelligence!!)
+                seat.copy(profileId = botProfile.id)
+              } else {
+                seat
+              }
+            }
+          repo.upsertCompletedGame(record.copy(players = resolvedPlayers))
         }
-      repo.upsertCompletedGame(record.copy(players = resolvedPlayers))
+      }
     }
   }
 
   private fun deleteCompletedGame(gameId: String) {
     val repo = repository ?: return
-    viewModelScope.launch { repo.deleteGame(gameId) }
+    viewModelScope.launch { statsWriteMutex.withLock { runCatching { repo.deleteGame(gameId) } } }
   }
 
   private fun persistSettings() {
@@ -1354,7 +1355,7 @@ private fun resolveBotProfileIds(
   allProfiles: List<PlayerProfileRecord>,
 ): List<SetupPlayer> = players.map { player ->
   val tier = player.botIntelligence
-  if (tier != null && player.profileId == null) {
+  if (tier != null) {
     val botId =
       allProfiles.firstOrNull { it.playerKind == PlayerKind.BOT && it.botIntelligence == tier }?.id
     player.copy(profileId = botId)

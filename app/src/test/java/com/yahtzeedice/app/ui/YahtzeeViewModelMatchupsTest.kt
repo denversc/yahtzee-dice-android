@@ -156,6 +156,142 @@ class YahtzeeViewModelMatchupsTest {
     setup[2].profileId shouldBe repo.getBotProfile(BotIntelligence.EXPERT).id
     setup.map { it.colorIndex % SetupPlayers.COLOR_SLOT_COUNT }.toSet().size shouldBe 3
   }
+
+  @Test
+  fun changingBotIntelligenceInSetupResolvesNewBotProfileIdOnGameOver() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = FakeGamePersistence(),
+        repository = repo,
+        decisionDispatcher = mainDispatcherRule.dispatcher,
+        nowProvider = { "2026-12-31T18:05:00.000Z" },
+      )
+    advanceUntilIdle()
+
+    viewModel.removeSetupPlayer(0)
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
+    viewModel.uiState.value.setupPlayers.single().profileId shouldBe
+      repo.getBotProfile(BotIntelligence.BEGINNER).id
+
+    viewModel.updateSetupBotIntelligence(0, BotIntelligence.EXPERT)
+    viewModel.uiState.value.setupPlayers.single().profileId shouldBe null
+
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+
+    val startedBot = viewModel.uiState.value.game.players.single()
+    startedBot.botIntelligence shouldBe BotIntelligence.EXPERT
+    startedBot.profileId shouldBe repo.getBotProfile(BotIntelligence.EXPERT).id
+  }
+
+  @Test
+  fun soloGameRecordsOrderRandomizedFalseEvenWhenToggleIsOn() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val alice = repo.createHumanProfile("Alice", colorIndex = 0)
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = FakeGamePersistence(),
+        repository = repo,
+        nowProvider = { "2026-12-31T18:10:00.000Z" },
+      )
+    advanceUntilIdle()
+
+    viewModel.uiState.value.orderRandomized shouldBe true
+    viewModel.removeSetupPlayer(0)
+    viewModel.addSetupProfile(alice)
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+
+    val scoresMissingChance =
+      YahtzeeCategory.entries.filterNot { it == YahtzeeCategory.CHANCE }.associateWith { 5 }
+    val almostDone =
+      viewModel.uiState.value.game.copy(
+        players =
+          listOf(
+            viewModel.uiState.value.game.players.single().copy(scores = scoresMissingChance),
+          ),
+        dice = listOf(1, 2, 3, 4, 5),
+        rollCount = 1,
+      )
+    val finishingViewModel =
+      YahtzeeViewModel(
+        persistence =
+          FakeGamePersistence(
+            PersistedData(
+              session =
+                GameSession(
+                  gameId = "solo-1",
+                  orderRandomized = false,
+                  state = almostDone,
+                ),
+            ),
+          ),
+        repository = repo,
+        nowProvider = { "2026-12-31T18:10:00.000Z" },
+      )
+    advanceUntilIdle()
+
+    // Start a fresh 1-player game with orderRandomized ON and check session flag.
+    viewModel.openNewGameSetup()
+    viewModel.setOrderRandomized(true)
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+
+    finishingViewModel.scoreCategory(YahtzeeCategory.CHANCE)
+    advanceUntilIdle()
+
+    repo.upsertedGames.last().orderRandomized shouldBe false
+  }
+
+  @Test
+  fun finishThenImmediateUndoLeavesNoZombieGame() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val alice = repo.createHumanProfile("Alice", colorIndex = 0)
+    val scoresMissingChance =
+      YahtzeeCategory.entries.filterNot { it == YahtzeeCategory.CHANCE }.associateWith { 5 }
+    val almostDone =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Alice",
+              scores = scoresMissingChance,
+              type = PlayerType.Human,
+              colorIndex = 0,
+              profileId = alice.id,
+            ),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(1, 2, 3, 4, 5),
+        rollCount = 1,
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence =
+          FakeGamePersistence(
+            PersistedData(
+              session =
+                GameSession(
+                  gameId = "zombie-check-1",
+                  orderRandomized = false,
+                  state = almostDone,
+                ),
+            ),
+          ),
+        repository = repo,
+        nowProvider = { "2026-12-31T18:15:00.000Z" },
+      )
+    advanceUntilIdle()
+
+    viewModel.scoreCategory(YahtzeeCategory.CHANCE)
+    viewModel.undoLastScore()
+    advanceUntilIdle()
+
+    repo.liveGames.containsKey("zombie-check-1") shouldBe false
+    repo.deletedGameIds.shouldContainExactly("zombie-check-1")
+  }
 }
 
 private class FakeYahtzeeRepository : YahtzeeRepository {
@@ -177,6 +313,7 @@ private class FakeYahtzeeRepository : YahtzeeRepository {
 
   val upsertedGames = mutableListOf<CompletedGameRecord>()
   val deletedGameIds = mutableListOf<String>()
+  val liveGames = linkedMapOf<String, CompletedGameRecord>()
 
   override fun observeActiveProfiles(): Flow<List<PlayerProfileRecord>> = profilesFlow.map { list ->
     list.filterNot { it.isArchived }
@@ -222,10 +359,12 @@ private class FakeYahtzeeRepository : YahtzeeRepository {
 
   override suspend fun upsertCompletedGame(record: CompletedGameRecord) {
     upsertedGames += record
+    liveGames[record.gameId] = record
   }
 
   override suspend fun deleteGame(gameId: String) {
     deletedGameIds += gameId
+    liveGames.remove(gameId)
   }
 
   override fun observeMatchupDetail(matchupId: Long): Flow<MatchupSummary?> = flowOf(null)

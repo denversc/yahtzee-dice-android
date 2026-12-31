@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.ui.stats
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.data.db.CompletedGameRecord
 import com.yahtzeedice.app.data.db.DeleteProfileResult
+import com.yahtzeedice.app.data.db.GameOutcome
 import com.yahtzeedice.app.data.db.MatchupSummary
 import com.yahtzeedice.app.data.db.PlayerKind
 import com.yahtzeedice.app.data.db.PlayerProfileRecord
@@ -68,7 +72,10 @@ import com.yahtzeedice.app.data.db.YahtzeeRepository
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.ui.setup.CreateProfileDialog
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class StatsTab {
   MATCHUPS,
@@ -84,6 +91,48 @@ private sealed interface StatsDestination {
 
   data class GameDetail(val gameId: String, val subtitle: String) : StatsDestination
 }
+
+private val StatsBackStackSaver =
+  listSaver<List<StatsDestination>, String>(
+    save = { stack ->
+      stack.map { dest ->
+        when (dest) {
+          is StatsDestination.Root -> "R:${dest.tab.name}"
+          is StatsDestination.MatchupDetail -> "M:${dest.matchupId}"
+          is StatsDestination.PlayerDetail -> "P:${dest.profileId}"
+          is StatsDestination.GameDetail -> "G:${dest.gameId}\n${dest.subtitle}"
+        }
+      }
+    },
+    restore = { encoded ->
+      encoded
+        .mapNotNull { entry ->
+          when {
+            entry.startsWith("R:") -> {
+              val tab =
+                StatsTab.entries.firstOrNull { it.name == entry.removePrefix("R:") }
+                  ?: StatsTab.MATCHUPS
+              StatsDestination.Root(tab)
+            }
+            entry.startsWith("M:") ->
+              entry.removePrefix("M:").toLongOrNull()?.let(StatsDestination::MatchupDetail)
+            entry.startsWith("P:") ->
+              entry.removePrefix("P:").toLongOrNull()?.let(StatsDestination::PlayerDetail)
+            entry.startsWith("G:") -> {
+              val payload = entry.removePrefix("G:")
+              val idx = payload.indexOf('\n')
+              if (idx < 0) {
+                StatsDestination.GameDetail(payload, "")
+              } else {
+                StatsDestination.GameDetail(payload.substring(0, idx), payload.substring(idx + 1))
+              }
+            }
+            else -> null
+          }
+        }
+        .ifEmpty { listOf(StatsDestination.Root(StatsTab.MATCHUPS)) }
+    },
+  )
 
 @Composable
 fun StatsScreen(
@@ -104,9 +153,10 @@ fun StatsScreen(
     return
   }
 
-  var backStack by remember {
-    mutableStateOf<List<StatsDestination>>(listOf(StatsDestination.Root(StatsTab.MATCHUPS)))
-  }
+  var backStack by
+    rememberSaveable(stateSaver = StatsBackStackSaver) {
+      mutableStateOf(listOf<StatsDestination>(StatsDestination.Root(StatsTab.MATCHUPS)))
+    }
   val current = backStack.last()
 
   val popBack: () -> Unit = {
@@ -115,6 +165,21 @@ fun StatsScreen(
     } else {
       onNavigateBack()
     }
+  }
+  val popAfterGameDeleted: (Long?) -> Unit = { deletedMatchupId ->
+    val withoutGame = if (backStack.size > 1) backStack.dropLast(1) else backStack
+    val top = withoutGame.lastOrNull()
+    backStack =
+      if (
+        deletedMatchupId != null &&
+          top is StatsDestination.MatchupDetail &&
+          top.matchupId == deletedMatchupId &&
+          withoutGame.size > 1
+      ) {
+        withoutGame.dropLast(1)
+      } else {
+        withoutGame
+      }
   }
   val push: (StatsDestination) -> Unit = { destination -> backStack = backStack + destination }
 
@@ -159,6 +224,7 @@ fun StatsScreen(
           gameId = current.gameId,
           subtitle = current.subtitle,
           repository = repository,
+          onGameDeleted = popAfterGameDeleted,
           onNavigateBack = popBack,
         )
     }
@@ -825,7 +891,11 @@ private fun PlayersTabContent(
       initialColorIndex = activeHumans.size % SetupPlayers.COLOR_SLOT_COUNT,
       onCreate = { name, colorIndex ->
         showCreateDialog = false
-        scope.launch { repository.createHumanProfile(name, colorIndex) }
+        scope.launch {
+          withContext(NonCancellable) {
+            runCatching { repository.createHumanProfile(name, colorIndex) }
+          }
+        }
       },
       onDismiss = { showCreateDialog = false },
     )
@@ -976,6 +1046,12 @@ private fun PlayerDetailView(
       title = (profile?.displayName ?: stats?.displayName ?: "").removeSuffix(" Bot"),
       onNavigateBack = onNavigateBack,
       actions = {
+        if (profile != null && profile.isArchived) {
+          SmallBadge(
+            text = stringResource(R.string.stats_section_archived),
+            modifier = Modifier.padding(end = 6.dp),
+          )
+        }
         if (profile != null && profile.playerKind == PlayerKind.HUMAN) {
           Box {
             IconButton(onClick = { menuExpanded = true }) {
@@ -1109,7 +1185,11 @@ private fun PlayerDetailView(
       confirmLabel = stringResource(R.string.stats_save),
       onCreate = { name, colorIndex ->
         showEditDialog = false
-        scope.launch { repository.updateProfile(profile.id, name, colorIndex) }
+        scope.launch {
+          withContext(NonCancellable) {
+            runCatching { repository.updateProfile(profile.id, name, colorIndex) }
+          }
+        }
       },
       onDismiss = { showEditDialog = false },
     )
@@ -1125,9 +1205,16 @@ private fun PlayerDetailView(
           onClick = {
             showDeleteConfirm = false
             scope.launch {
-              val result = repository.deleteOrArchiveProfile(profile.id)
-              if (result == DeleteProfileResult.Deleted) {
-                onNavigateBack()
+              val result =
+                withContext(NonCancellable) {
+                  runCatching { repository.deleteOrArchiveProfile(profile.id) }.getOrNull()
+                }
+              when (result) {
+                DeleteProfileResult.Deleted -> onNavigateBack()
+                DeleteProfileResult.Archived,
+                DeleteProfileResult.RejectedBuiltInBot,
+                DeleteProfileResult.NotFound,
+                null -> Unit
               }
             }
           },
@@ -1198,6 +1285,7 @@ private fun GameDetailView(
   gameId: String,
   subtitle: String,
   repository: YahtzeeRepository,
+  onGameDeleted: (Long?) -> Unit,
   onNavigateBack: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
@@ -1288,9 +1376,18 @@ private fun GameDetailView(
         TextButton(
           onClick = {
             showDeleteConfirm = false
+            val parentMatchupId = current?.matchupId
             scope.launch {
-              repository.deleteGame(gameId)
-              onNavigateBack()
+              val matchupStillExists =
+                withContext(NonCancellable) {
+                  runCatching {
+                      repository.deleteGame(gameId)
+                      parentMatchupId != null &&
+                        repository.observeMatchupDetail(parentMatchupId).firstOrNull() != null
+                    }
+                    .getOrDefault(true)
+                }
+              onGameDeleted(if (matchupStillExists) null else parentMatchupId)
             }
           },
         ) {
@@ -1311,39 +1408,49 @@ private fun GameDetailView(
 
 @Composable
 private fun ScorecardInspectionTable(game: CompletedGameRecord) {
-  val topScore = game.players.maxOfOrNull { it.grandTotal } ?: 0
+  val categoryWidth = 116.dp
+  val seatWidth = 76.dp
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     shape = RoundedCornerShape(14.dp),
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+    Column(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+    ) {
       // Header row
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.padding(vertical = 6.dp),
       ) {
         Text(
           text = stringResource(R.string.stats_category),
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.weight(1.6f),
+          modifier = Modifier.width(categoryWidth),
         )
         game.players.forEach { seat ->
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(seatWidth).padding(start = 4.dp),
           ) {
             ColorDot(colorIndex = seat.colorIndex, size = 7.dp)
             Spacer(modifier = Modifier.width(3.dp))
             Text(
-              text = seat.displayNameSnapshot.take(4) + " #${seat.seatIndex + 1}",
+              text = seat.displayNameSnapshot,
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
-              overflow = TextOverflow.Clip,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+              text = " #${seat.seatIndex + 1}",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
             )
           }
         }
@@ -1354,32 +1461,38 @@ private fun ScorecardInspectionTable(game: CompletedGameRecord) {
         ScorecardTableRow(
           label = categoryShortLabel(category),
           values = game.players.map { (it.scores[category] ?: 0).toString() },
+          categoryWidth = categoryWidth,
+          seatWidth = seatWidth,
         )
       }
       ScorecardTableRow(
         label = stringResource(R.string.stats_upper_bonus),
         values = game.players.map { it.upperBonus.toString() },
+        categoryWidth = categoryWidth,
+        seatWidth = seatWidth,
         bold = true,
       )
       YahtzeeCategory.lowerCategories.forEach { category ->
         ScorecardTableRow(
           label = categoryShortLabel(category),
           values = game.players.map { (it.scores[category] ?: 0).toString() },
+          categoryWidth = categoryWidth,
+          seatWidth = seatWidth,
         )
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
       ) {
         Text(
           text = stringResource(R.string.stats_total),
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = FontWeight.Bold,
-          modifier = Modifier.weight(1.6f),
+          modifier = Modifier.width(categoryWidth),
         )
         game.players.forEach { seat ->
-          val isWinner = game.players.size > 1 && seat.grandTotal == topScore
+          val isWinner = seat.outcome == GameOutcome.WIN || seat.outcome == GameOutcome.TIE
           Text(
             text = seat.grandTotal.toString(),
             style = MaterialTheme.typography.bodyMedium,
@@ -1391,7 +1504,7 @@ private fun ScorecardInspectionTable(game: CompletedGameRecord) {
                 MaterialTheme.colorScheme.onSurface
               },
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(seatWidth).padding(start = 4.dp),
           )
         }
       }
@@ -1403,17 +1516,19 @@ private fun ScorecardInspectionTable(game: CompletedGameRecord) {
 private fun ScorecardTableRow(
   label: String,
   values: List<String>,
+  categoryWidth: androidx.compose.ui.unit.Dp,
+  seatWidth: androidx.compose.ui.unit.Dp,
   bold: Boolean = false,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    modifier = Modifier.padding(vertical = 4.dp),
   ) {
     Text(
       text = label,
       style = MaterialTheme.typography.bodySmall,
       fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-      modifier = Modifier.weight(1.6f),
+      modifier = Modifier.width(categoryWidth),
     )
     values.forEach { value ->
       Text(
@@ -1421,7 +1536,7 @@ private fun ScorecardTableRow(
         style = MaterialTheme.typography.bodySmall,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         textAlign = TextAlign.End,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.width(seatWidth).padding(start = 4.dp),
       )
     }
   }
