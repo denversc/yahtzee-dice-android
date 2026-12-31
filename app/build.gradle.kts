@@ -1,7 +1,12 @@
+import com.yahtzeedice.buildlogic.ExportReleaseMetadataTask
+import com.yahtzeedice.buildlogic.configureYahtzeeJvmToolchain
+import com.yahtzeedice.buildlogic.resolveBuildTimeUtc
+
 plugins {
-  id("yahtzee.android.application")
+  alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
+  id("yahtzee.build-helpers")
 }
 
 android {
@@ -19,6 +24,7 @@ android {
     targetSdk = 37
     versionCode = 2_000_001
     versionName = "2.0.1-dev"
+    buildConfigField("String", "BUILD_TIME_UTC", "\"${resolveBuildTimeUtc(providers)}\"")
   }
 
   buildTypes {
@@ -42,6 +48,8 @@ android {
   }
 }
 
+configureYahtzeeJvmToolchain()
+
 dependencies {
   implementation(project(":engine"))
   implementation(project(":bot"))
@@ -63,4 +71,12 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotest.assertions.core)
   testImplementation(libs.kotlinx.coroutines.test)
+}
+
+tasks.register<ExportReleaseMetadataTask>("exportReleaseMetadata") {
+  group = "help"
+  description = "Exports release versionName and versionCode for CI."
+  outputs.upToDateWhen { false }
+  appVersionName.set(requireNotNull(android.defaultConfig.versionName))
+  appVersionCode.set(requireNotNull(android.defaultConfig.versionCode))
 }

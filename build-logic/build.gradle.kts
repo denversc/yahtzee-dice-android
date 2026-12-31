@@ -15,19 +15,18 @@ kotlin {
 }
 
 dependencies {
-  implementation(libs.plugins.android.application.toDependency())
   implementation(libs.plugins.kotlin.jvm.toDependency())
 }
 
 gradlePlugin {
   plugins {
+    register("yahtzeeBuildHelpers") {
+      id = "yahtzee.build-helpers"
+      implementationClass = "com.yahtzeedice.buildlogic.YahtzeeBuildHelpersPlugin"
+    }
     register("yahtzeeKotlinJvm") {
       id = "yahtzee.kotlin.jvm"
       implementationClass = "com.yahtzeedice.buildlogic.YahtzeeKotlinJvmPlugin"
-    }
-    register("yahtzeeAndroidApplication") {
-      id = "yahtzee.android.application"
-      implementationClass = "com.yahtzeedice.buildlogic.YahtzeeAndroidApplicationPlugin"
     }
   }
 }
