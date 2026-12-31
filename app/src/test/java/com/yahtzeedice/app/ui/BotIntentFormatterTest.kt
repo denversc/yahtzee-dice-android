@@ -26,6 +26,7 @@ class BotIntentFormatterTest {
         BotIntent.KeepFace(5),
         BotIntent.KeepFace(6),
         BotIntent.KeepHighDice,
+        BotIntent.ChaseChance,
         BotIntent.BoostKickers,
         BotIntent.RerollAll,
         BotIntent.ScoreYahtzee,

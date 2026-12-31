@@ -142,14 +142,12 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Keeping high dice",
       "Saving the high ones",
       "Keeping the big numbers",
-      "Going for Chance",
-      "Maximizing Chance",
+      "Holding the high dice",
       "Stacking high dice",
       "Holding the heavy hitters",
       "Aiming for a high total",
       "Keeping the top dice",
-      "Playing it safe for Chance",
-      "Building a big Chance",
+      "Saving the 5s and 6s",
       "Pushing the total up",
       "Keeping the high rollers",
       "Banking on high dice",
@@ -157,8 +155,34 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Hanging onto high dice",
       "Looking for bigger dice",
       "Going for raw points",
+      "Keeping the top numbers",
+      "Sticking with high dice",
+      "Going heavy on the dice",
+      "Holding onto the big dice",
+    )
+
+  internal val CHASE_CHANCE: List<String> =
+    listOf(
+      "Going for Chance",
+      "Maximizing Chance",
+      "Playing it safe for Chance",
+      "Building a big Chance",
       "Loading up Chance",
       "Padding the Chance score",
+      "Stacking points for Chance",
+      "Chasing a big Chance",
+      "Aiming high for Chance",
+      "Saving high dice for Chance",
+      "Banking points in Chance",
+      "Pushing Chance higher",
+      "Filling up Chance",
+      "Going big on Chance",
+      "Setting up Chance",
+      "Boosting the Chance total",
+      "Hunting a strong Chance",
+      "Hoping for a big Chance",
+      "Squeezing more into Chance",
+      "Rolling for a high Chance",
     )
 
   internal val BOOST_KICKERS: List<String> =
@@ -331,6 +355,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
         KEEP_FACE_TEMPLATES.map { it.replace("{face}", faceName) }
       }
       BotIntent.KeepHighDice -> KEEP_HIGH_DICE
+      BotIntent.ChaseChance -> CHASE_CHANCE
       BotIntent.BoostKickers -> BOOST_KICKERS
       BotIntent.RerollAll -> REROLL_ALL
       BotIntent.ScoreYahtzee -> SCORE_YAHTZEE
