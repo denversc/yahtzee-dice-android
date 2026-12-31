@@ -401,10 +401,25 @@ class GameScreenLogicTest {
         botTier = BotIntelligence.MONKEY,
         showBotChrome = true,
       )
+    val multiAdvancedTurn =
+      YahtzeeRules.startNewGame(
+          listOf(
+            SetupPlayer("Alice", PlayerType.Human),
+            SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.ADVANCED)),
+          ),
+        )
+        .copy(currentPlayerIndex = 1)
+
     gameTopBarModel(multiBotTurn) shouldBe
       GameTopBarModel(
         title = GameTopBarTitle.Player("Expert 1"),
         botTier = BotIntelligence.EXPERT,
+        showBotChrome = true,
+      )
+    gameTopBarModel(multiAdvancedTurn) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Advanced 1"),
+        botTier = BotIntelligence.ADVANCED,
         showBotChrome = true,
       )
   }

@@ -15,8 +15,8 @@ object BotStrategies : BotStrategyResolver {
   /**
    * Returns the [BotStrategy] for [intelligence] and optional seat [profile].
    *
-   * `INTERMEDIATE` and `EXPERT` currently route to [MonkeyBotStrategy] until their dedicated
-   * strategies are implemented.
+   * `INTERMEDIATE`, `ADVANCED`, and `EXPERT` currently route to [MonkeyBotStrategy] until their
+   * dedicated strategies are implemented.
    */
   override fun resolve(
     intelligence: BotIntelligence,
@@ -30,6 +30,7 @@ object BotStrategies : BotStrategyResolver {
         beginnerByPersonality.getValue(personality)
       }
       BotIntelligence.INTERMEDIATE -> MonkeyBotStrategy
+      BotIntelligence.ADVANCED -> MonkeyBotStrategy
       BotIntelligence.EXPERT -> MonkeyBotStrategy
     }
 
@@ -76,6 +77,7 @@ object BotStrategies : BotStrategyResolver {
         BeginnerPersonality.entries.firstOrNull { it.name == token }?.let(BotProfile::Beginner)
       BotIntelligence.MONKEY,
       BotIntelligence.INTERMEDIATE,
+      BotIntelligence.ADVANCED,
       BotIntelligence.EXPERT -> null
     }
 }

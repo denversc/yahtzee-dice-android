@@ -47,6 +47,14 @@ class BotStrategiesTest {
     }
 
     assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.INTERMEDIATE))
+    assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.ADVANCED))
+    assertSame(
+      MonkeyBotStrategy,
+      resolver.resolve(
+        BotIntelligence.ADVANCED,
+        BotProfile.Beginner(BeginnerPersonality.BALANCED),
+      ),
+    )
     assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.EXPERT))
   }
 
@@ -102,6 +110,7 @@ class BotStrategiesTest {
       listOf(
         PlayerScorecard("Alice", type = PlayerType.Human),
         PlayerScorecard("Monkey", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard("Advanced", type = PlayerType.Bot(BotIntelligence.ADVANCED)),
       ),
     ) shouldBe emptyMap()
   }
@@ -119,6 +128,7 @@ class BotStrategiesTest {
     BotStrategies.decodeProfile(BotIntelligence.BEGINNER, "balanced") shouldBe null
     BotStrategies.decodeProfile(BotIntelligence.MONKEY, "BALANCED") shouldBe null
     BotStrategies.decodeProfile(BotIntelligence.INTERMEDIATE, "SAFE_SCORER") shouldBe null
+    BotStrategies.decodeProfile(BotIntelligence.ADVANCED, "UPPER_HUNTER") shouldBe null
     BotStrategies.decodeProfile(BotIntelligence.EXPERT, "HIGH_ROLLER") shouldBe null
   }
 }

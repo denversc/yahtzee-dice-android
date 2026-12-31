@@ -37,6 +37,19 @@ class BotIntentFormatterTest {
         BotIntent.ScratchZero(YahtzeeCategory.ONES),
         BotIntent.ScratchZero(YahtzeeCategory.LARGE_STRAIGHT),
         BotIntent.ScratchZero(YahtzeeCategory.YAHTZEE),
+        BotIntent.ChaseUpperBonus(1),
+        BotIntent.ChaseUpperBonus(2),
+        BotIntent.ChaseUpperBonus(3),
+        BotIntent.ChaseUpperBonus(4),
+        BotIntent.ChaseUpperBonus(5),
+        BotIntent.ChaseUpperBonus(6),
+        BotIntent.ClinchUpperBonus,
+        BotIntent.SmartDump(YahtzeeCategory.ONES),
+        BotIntent.SmartDump(YahtzeeCategory.TWOS),
+        BotIntent.SmartDump(YahtzeeCategory.LARGE_STRAIGHT),
+        BotIntent.SmartDump(YahtzeeCategory.YAHTZEE),
+        BotIntent.ComebackSwing,
+        BotIntent.ProtectLead,
       )
 
     for (intent in allSampleIntents) {
@@ -47,6 +60,8 @@ class BotIntentFormatterTest {
         phrase.isNotBlank() shouldBe true
         phrase shouldNotContain "{face}"
         phrase shouldNotContain "{category}"
+        phrase shouldNotContain "{"
+        phrase shouldNotContain "}"
       }
     }
   }
@@ -64,6 +79,24 @@ class BotIntentFormatterTest {
       for (phrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.ScratchZero(category))) {
         phrase shouldContain category.displayName
       }
+    }
+  }
+
+  @Test
+  fun chaseUpperBonusAndSmartDumpExpandTemplatedPlaceholders() {
+    for (face in 1..6) {
+      val expectedFaceName = YahtzeeCategory.forFace(face).displayName
+      val phrases = CuratedBotIntentFormatter.phrasesFor(BotIntent.ChaseUpperBonus(face))
+      phrases.count { expectedFaceName in it } shouldBe 7
+      phrases.contains("Hunting $expectedFaceName for +35") shouldBe true
+      phrases.contains("Leaning into $expectedFaceName (+35)") shouldBe true
+    }
+
+    for (category in YahtzeeCategory.entries) {
+      val phrases = CuratedBotIntentFormatter.phrasesFor(BotIntent.SmartDump(category))
+      phrases.count { category.displayName in it } shouldBe 9
+      phrases.contains("Smart dump: ${category.displayName}") shouldBe true
+      phrases.contains("Smart pass on ${category.displayName}") shouldBe true
     }
   }
 

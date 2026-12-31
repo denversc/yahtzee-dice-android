@@ -127,6 +127,7 @@ class GameStateCodecTest {
         SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
         SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER)),
         SetupPlayer("Bot 3", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+        SetupPlayer("Bot 4", PlayerType.Bot(BotIntelligence.ADVANCED)),
         SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.EXPERT)),
       )
     val state =
@@ -521,6 +522,13 @@ class GameStateCodecTest {
       )
     GameStateCodec.decodeSession(mixedTypeValueRaw).botProfiles shouldBe
       mapOf(1 to BotProfile.Beginner(BeginnerPersonality.BALANCED))
+
+    val advancedProfileRaw =
+      sessionJson(
+        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "ADVANCED"}]""",
+        botPersonalitiesJson = """{"0": "BALANCED"}""",
+      )
+    GameStateCodec.decodeSession(advancedProfileRaw).botProfiles shouldBe emptyMap()
 
     val corruptContainerRaw =
       sessionJson(

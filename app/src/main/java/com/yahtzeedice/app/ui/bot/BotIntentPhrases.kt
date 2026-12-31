@@ -317,6 +317,126 @@ internal object BotIntentPhrases {
       "Oh well—scratching {category}",
     )
 
+  private val CHASE_UPPER_BONUS_TEMPLATES: List<String> =
+    listOf(
+      "Chasing the Upper Bonus",
+      "Hunting {face} for +35",
+      "Eyes on the +35 bonus",
+      "Building toward 63",
+      "Pushing for the bonus",
+      "Stacking {face} for +35",
+      "Going for the +35!",
+      "Working the Upper Bonus",
+      "Need {face} for the bonus",
+      "Bonus hunt with {face}",
+      "Aiming for that +35",
+      "Chasing +35 with {face}",
+      "Reaching for 63…",
+      "Leaning into {face} (+35)",
+      "Keeping the bonus alive",
+      "Gunning for the +35!",
+      "Feeding the Upper Bonus",
+      "Going after 63!",
+      "Looking for bonus {face}",
+      "Staying on bonus pace",
+    )
+
+  private val CLINCH_UPPER_BONUS: List<String> =
+    listOf(
+      "Upper Bonus locked in!",
+      "Clinching the +35!",
+      "Boom—Upper Bonus!",
+      "Locking in +35 bonus!",
+      "That's the Upper Bonus!",
+      "Bonus secured—+35!",
+      "Hit 63—+35 bonus!",
+      "Claiming the Upper Bonus!",
+      "Banking the +35!",
+      "Nailed the Upper Bonus!",
+      "Crossing 63—+35!",
+      "Upper Bonus in the bag!",
+      "Sealing the +35 bonus!",
+      "Got the Upper Bonus!",
+      "Sweet—+35 Upper Bonus!",
+      "Bonus unlocked—+35!",
+      "Putting +35 on the board!",
+      "Scoring the Upper Bonus!",
+      "Made the 63 mark!",
+      "Hello, +35 bonus!",
+    )
+
+  private val SMART_DUMP_TEMPLATES: List<String> =
+    listOf(
+      "Smart dump: {category}",
+      "Playing the long game",
+      "Saving the good boxes",
+      "Parking it in {category}",
+      "Smart damage control",
+      "Taking the cheap hit",
+      "Protecting prime boxes",
+      "Tactical play: {category}",
+      "Keeping key boxes open",
+      "Clean dump in {category}",
+      "Cutting losses smartly",
+      "Tucking into {category}",
+      "Strategic sacrifice",
+      "Saving better options",
+      "Using {category} as cover",
+      "Dodging a worse hit",
+      "Protecting the scorecard",
+      "Quietly taking {category}",
+      "Stashing in {category}",
+      "Smart pass on {category}",
+    )
+
+  private val COMEBACK_SWING: List<String> =
+    listOf(
+      "Going for the comeback!",
+      "Swinging for the fences!",
+      "Time for a bold move",
+      "Need a big roll here!",
+      "Going all out!",
+      "Playing to catch up",
+      "No holding back now!",
+      "Swinging big!",
+      "Reaching for the rally",
+      "Time to roll big!",
+      "Chasing the next spot",
+      "Going for broke!",
+      "Making a late push!",
+      "Risking it to climb!",
+      "Hunting a big score!",
+      "Rally time!",
+      "Pushing for a comeback",
+      "Shooting for the moon!",
+      "Gotta swing big here",
+      "Trying to close the gap",
+    )
+
+  private val PROTECT_LEAD: List<String> =
+    listOf(
+      "Protecting the lead",
+      "Playing it safe here",
+      "Locking in sure points",
+      "No need to gamble",
+      "Keeping the cushion",
+      "Banking the safe play",
+      "Holding the edge",
+      "Smart, safe play",
+      "Defending the spot",
+      "Taking the sure thing",
+      "Staying out of trouble",
+      "Playing defense here",
+      "Securing the score",
+      "No risky moves now",
+      "Keeping it steady",
+      "Closing it out safely",
+      "Guarding the cushion",
+      "Taking guaranteed points",
+      "Playing it smart",
+      "Locking down the spot",
+    )
+
   fun forIntent(intent: BotIntent): List<String> =
     when (intent) {
       BotIntent.ChaseYahtzee -> CHASE_YAHTZEE
@@ -338,5 +458,16 @@ internal object BotIntentPhrases {
         val categoryName = intent.category.displayName
         SCRATCH_ZERO_TEMPLATES.map { it.replace("{category}", categoryName) }
       }
+      is BotIntent.ChaseUpperBonus -> {
+        val faceName = YahtzeeCategory.forFace(intent.face).displayName
+        CHASE_UPPER_BONUS_TEMPLATES.map { it.replace("{face}", faceName) }
+      }
+      BotIntent.ClinchUpperBonus -> CLINCH_UPPER_BONUS
+      is BotIntent.SmartDump -> {
+        val categoryName = intent.category.displayName
+        SMART_DUMP_TEMPLATES.map { it.replace("{category}", categoryName) }
+      }
+      BotIntent.ComebackSwing -> COMEBACK_SWING
+      BotIntent.ProtectLead -> PROTECT_LEAD
     }
 }
