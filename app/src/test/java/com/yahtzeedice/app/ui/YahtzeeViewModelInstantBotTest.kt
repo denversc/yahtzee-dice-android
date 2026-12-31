@@ -593,6 +593,7 @@ class YahtzeeViewModelInstantBotTest {
     allBotDone.instantBotVisualState shouldBe InstantBotVisualState.NONE
 
     // Case 2: Bot-first + Human setup -> enters BLANK_BOARD, then lands on Human's Turn 1.
+    viewModel.setOrderRandomized(false)
     viewModel.openNewGameSetup()
     viewModel.removeSetupPlayer(1)
     viewModel.addSetupHuman()

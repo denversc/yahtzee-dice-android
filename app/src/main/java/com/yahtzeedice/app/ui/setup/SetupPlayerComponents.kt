@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -130,6 +131,7 @@ internal fun PlayerSetupRow(
     } else {
       HumanSetupField(
         name = player.name,
+        isSavedProfile = player.profileId != null,
         colorIndex = player.colorIndex,
         colorContentDescription = colorDescription,
         colorMenuExpanded = colorMenuExpanded,
@@ -168,6 +170,7 @@ internal fun PlayerSetupRow(
 @Composable
 private fun HumanSetupField(
   name: String,
+  isSavedProfile: Boolean,
   colorIndex: Int,
   colorContentDescription: String,
   colorMenuExpanded: Boolean,
@@ -211,6 +214,19 @@ private fun HumanSetupField(
       }
     },
     singleLine = true,
+    leadingIcon =
+      if (isSavedProfile) {
+        {
+          Icon(
+            imageVector = Icons.Rounded.Person,
+            contentDescription = stringResource(R.string.cd_saved_profile),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+      } else {
+        null
+      },
     trailingIcon = {
       PlayerColorSwatchButton(
         selectedColorIndex = colorIndex,
