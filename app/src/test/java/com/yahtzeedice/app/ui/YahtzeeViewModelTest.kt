@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.ui
 
 import com.yahtzeedice.app.bot.BeginnerPersonality
+import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.data.ActionFeedbackSettings
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
@@ -1389,7 +1390,7 @@ class YahtzeeViewModelTest {
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()
     val roll1Phrase = requireNotNull(viewModel.uiState.value.botStatusText)
-    (roll1Phrase in CuratedBotIntentFormatter.CHASE_YAHTZEE) shouldBe true
+    (roll1Phrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.ChaseYahtzee)) shouldBe true
 
     // Roll 2 fires and is tumbling -> KeepDuringRoll preserves roll1Phrase!
     advanceTimeBy(
@@ -1418,7 +1419,7 @@ class YahtzeeViewModelTest {
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()
     val jackpotPhrase = requireNotNull(viewModel.uiState.value.botStatusText)
-    (jackpotPhrase in CuratedBotIntentFormatter.SCORE_YAHTZEE) shouldBe true
+    (jackpotPhrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.ScoreYahtzee)) shouldBe true
 
     // After PEAK pause, score commits and botStatusText clears.
     advanceTimeBy(timing.peakSuspenseDelayMs)

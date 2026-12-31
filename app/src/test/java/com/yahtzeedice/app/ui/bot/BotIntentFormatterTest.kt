@@ -2,9 +2,11 @@ package com.yahtzeedice.app.ui.bot
 
 import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.engine.YahtzeeCategory
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlin.random.Random
 import org.junit.Test
@@ -46,6 +48,36 @@ class BotIntentFormatterTest {
         phrase shouldNotContain "{face}"
         phrase shouldNotContain "{category}"
       }
+    }
+  }
+
+  @Test
+  fun keepFaceAndScratchZeroExpandCategoryDisplayNames() {
+    for (face in 1..6) {
+      val expectedFaceName = YahtzeeCategory.forFace(face).displayName
+      for (phrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.KeepFace(face))) {
+        phrase shouldContain expectedFaceName
+      }
+    }
+
+    for (category in YahtzeeCategory.entries) {
+      for (phrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.ScratchZero(category))) {
+        phrase shouldContain category.displayName
+      }
+    }
+  }
+
+  @Test
+  fun chaseChanceAndKeepHighDiceHaveDisjointFocusedPhraseBanks() {
+    val chaseChance = CuratedBotIntentFormatter.phrasesFor(BotIntent.ChaseChance)
+    val keepHighDice = CuratedBotIntentFormatter.phrasesFor(BotIntent.KeepHighDice)
+
+    (chaseChance.toSet() intersect keepHighDice.toSet()).shouldBeEmpty()
+    for (phrase in chaseChance) {
+      phrase shouldContain "Chance"
+    }
+    for (phrase in keepHighDice) {
+      phrase shouldNotContain "Chance"
     }
   }
 
