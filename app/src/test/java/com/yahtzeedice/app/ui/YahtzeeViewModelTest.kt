@@ -87,18 +87,14 @@ class YahtzeeViewModelTest {
     }
   }
 
-  /** Deterministic Random feeding queued `nextInt(bound)` and `nextBoolean()` outcomes. */
+  /** Deterministic Random feeding queued `nextInt(bound)` outcomes. */
   private class ScriptedRandom(
     private val ints: ArrayDeque<Int> = ArrayDeque(),
-    private val booleans: ArrayDeque<Boolean> = ArrayDeque(),
   ) : Random() {
     override fun nextBits(bitCount: Int): Int = 0
 
     override fun nextInt(until: Int): Int =
       if (ints.isNotEmpty()) ints.removeFirst().coerceIn(0, until - 1) else 0
-
-    override fun nextBoolean(): Boolean =
-      if (booleans.isNotEmpty()) booleans.removeFirst() else false
   }
 
   @Before
@@ -514,12 +510,11 @@ class YahtzeeViewModelTest {
   @Test
   fun botTurnFollowsSnappyTimingAnimationSettlementAndSequentialHolds() = runTest {
     val timing = BotTurnTiming()
-    // After Roll 1: nextInt(3)=1 (continue), holds = [true, false, true, false, true] (3 toggles).
+    // After Roll 1: nextInt(3)=1 (continue), nextInt(31)=0b10101 (holds = [T, F, T, F, T]).
     // After Roll 2: nextInt(2)=0 (stop & score), nextInt(n)=0 (pick first >0 category).
     val scriptedRandom =
       ScriptedRandom(
-        ints = ArrayDeque(listOf(1, 0, 0)),
-        booleans = ArrayDeque(listOf(true, false, true, false, true)),
+        ints = ArrayDeque(listOf(1, 0b10101, 0, 0)),
       )
     val botGame =
       YahtzeeRules.startNewGame(
