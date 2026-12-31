@@ -647,7 +647,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 4 },
       )
     advanceUntilIdle()
@@ -742,7 +743,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 5 },
       )
     advanceUntilIdle()
@@ -785,7 +787,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 6 },
       )
     advanceUntilIdle()
@@ -836,6 +839,8 @@ class YahtzeeViewModelTest {
         persistence = persistence,
         botTurnTiming = BotTurnTiming(1L, 1L, 1L, 1L, 1L),
         botRandom = rng,
+        botDecisionRandom = Random(54321),
+        decisionDispatcher = testDispatcher,
         nextDie = { rng.nextInt(1, 7) },
       )
     advanceUntilIdle()
@@ -890,7 +895,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 6 },
       )
     advanceUntilIdle()
@@ -972,7 +978,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 6 },
       )
     advanceUntilIdle()
@@ -1026,7 +1033,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 6 },
       )
     advanceUntilIdle()
@@ -1093,7 +1101,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 3 },
       )
     advanceUntilIdle()
@@ -1158,7 +1167,8 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
-        botRandom = scriptedRandom,
+        botDecisionRandom = scriptedRandom,
+        decisionDispatcher = testDispatcher,
         nextDie = { 5 },
       )
     advanceUntilIdle()
@@ -1202,6 +1212,7 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
         nextDie = { rolls.removeFirst() },
       )
     advanceUntilIdle()
@@ -1283,6 +1294,7 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
         nextDie = { rolls.removeFirst() },
       )
     advanceUntilIdle()
@@ -1334,6 +1346,7 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
         nextDie = { rolls.removeFirst() },
       )
     advanceUntilIdle()
@@ -1417,7 +1430,12 @@ class YahtzeeViewModelTest {
           settings = AppSettings(rollAnimationEnabled = true),
         ),
       )
-    val viewModel = YahtzeeViewModel(persistence = persistence, botTurnTiming = timing)
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
+      )
     advanceUntilIdle()
 
     viewModel.setBotExecutionActive(true)
@@ -1458,6 +1476,7 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
         nextDie = { 5 },
       )
     advanceUntilIdle()
@@ -1500,6 +1519,7 @@ class YahtzeeViewModelTest {
         persistence = persistence,
         botTurnTiming = timing,
         botRandom = Random(42),
+        decisionDispatcher = testDispatcher,
         nextDie = { rolls.removeFirst() },
       )
     advanceUntilIdle()
@@ -1579,6 +1599,7 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
         nextDie = { rolls.removeFirst() },
       )
     advanceUntilIdle()
@@ -1669,6 +1690,7 @@ class YahtzeeViewModelTest {
         YahtzeeViewModel(
           persistence = restoredPersistence,
           botTurnTiming = timing,
+          decisionDispatcher = testDispatcher,
           nextDie = { rolls.removeFirst() },
         )
       advanceUntilIdle()
@@ -1712,6 +1734,7 @@ class YahtzeeViewModelTest {
       YahtzeeViewModel(
         persistence = persistence,
         botTurnTiming = timing,
+        decisionDispatcher = testDispatcher,
         nextDie = { rolls.removeFirst() },
       )
     advanceUntilIdle()

@@ -6,11 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.bot.BotStrategies
+import com.yahtzeedice.app.bot.BotStrategyResolver
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
 import com.yahtzeedice.app.data.GameSession
@@ -26,17 +26,17 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.engine.botIntelligenceOrNull
+import com.yahtzeedice.app.ui.bot.BotCommentaryState
+import com.yahtzeedice.app.ui.bot.BotDecisionSnapshot
 import com.yahtzeedice.app.ui.bot.BotIntentFormatter
+import com.yahtzeedice.app.ui.bot.BotTurnRunner
 import com.yahtzeedice.app.ui.bot.CuratedBotIntentFormatter
 import kotlin.random.Random
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,10 +76,13 @@ data class YahtzeeUiState(
 
 class YahtzeeViewModel(
   private val persistence: GamePersistence,
-  private val botTurnTiming: BotTurnTiming = BotTurnTiming(),
+  botTurnTiming: BotTurnTiming = BotTurnTiming(),
   private val botRandom: Random = Random.Default,
-  private val botIntentFormatter: BotIntentFormatter = CuratedBotIntentFormatter,
+  botIntentFormatter: BotIntentFormatter = CuratedBotIntentFormatter,
   private val nextDie: () -> Int = { Random.nextInt(1, 7) },
+  strategyResolver: BotStrategyResolver = BotStrategies,
+  decisionDispatcher: CoroutineDispatcher = Dispatchers.Default,
+  botDecisionRandom: Random = Random.Default,
 ) : ViewModel() {
   private val stateLock = Any()
   private val persistenceMutex = Mutex()
@@ -88,14 +91,50 @@ class YahtzeeViewModel(
   private var lastPersistedSettings: AppSettings? = null
   private var lastPersistedSession: GameSession? = null
   private var isBotExecutionActive: Boolean = false
-  private var botRunnerJob: Job? = null
   private var botProfiles: Map<Int, BotProfile> = emptyMap()
-  private var activeBotIntent: BotIntent? = null
-  private var lastPublishedBotStatusText: String? = null
+  private val botCommentary = BotCommentaryState(formatter = botIntentFormatter, random = botRandom)
 
   private val _settledRollSequence = MutableStateFlow(0)
   private val _uiState = MutableStateFlow(YahtzeeUiState())
   val uiState: StateFlow<YahtzeeUiState> = _uiState.asStateFlow()
+
+  private val botTurnRunner =
+    BotTurnRunner(
+      scope = viewModelScope,
+      stateLock = stateLock,
+      uiState = uiState,
+      settledRollSequence = _settledRollSequence.asStateFlow(),
+      timing = botTurnTiming,
+      strategyResolver = strategyResolver,
+      decisionDispatcher = decisionDispatcher,
+      decisionRandom = botDecisionRandom,
+      host =
+        object : BotTurnRunner.Host {
+          override fun shouldRunBotsLocked(): Boolean = shouldRunBotsLocked(_uiState.value)
+
+          override fun captureDecisionSnapshotLocked(): BotDecisionSnapshot? {
+            val currentGame = _uiState.value.game
+            val tier = currentGame.currentPlayer?.botIntelligence ?: return null
+            return BotDecisionSnapshot(
+              game = currentGame,
+              intelligence = tier,
+              profile = botProfiles[currentGame.currentPlayerIndex],
+            )
+          }
+
+          override fun publishBotIntent(intent: BotIntent?) {
+            this@YahtzeeViewModel.publishBotIntent(intent)
+          }
+
+          override fun roll(): YahtzeeGameState? = performRoll(allowBot = true)
+
+          override fun toggleHold(index: Int): YahtzeeGameState? =
+            performToggleHold(index, allowBot = true, persist = false)
+
+          override fun scoreCategory(category: YahtzeeCategory): YahtzeeGameState? =
+            performScoreCategory(category, allowBot = true)
+        },
+    )
 
   init {
     viewModelScope.launch {
@@ -130,7 +169,7 @@ class YahtzeeViewModel(
               scoreEventSequence = 0,
               botHandoffFeedbackSequence = 0,
             )
-          syncBotRunnerLocked()
+          botTurnRunner.sync()
         }
       }
     }
@@ -140,7 +179,7 @@ class YahtzeeViewModel(
     synchronized(stateLock) {
       if (isBotExecutionActive == active) return
       isBotExecutionActive = active
-      syncBotRunnerLocked()
+      botTurnRunner.sync()
     }
   }
 
@@ -161,7 +200,7 @@ class YahtzeeViewModel(
           false
         } else {
           if (!nextSettings.bots.commentaryEnabled) {
-            activeBotIntent = null
+            botCommentary.clear()
           }
           _uiState.value =
             current.copy(
@@ -272,7 +311,7 @@ class YahtzeeViewModel(
         current.game.players.map(PlayerScorecard::toSetupPlayer).ifEmpty {
           current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
         }
-      activeBotIntent = null
+      botCommentary.clear()
       _uiState.value =
         current.copy(
           setupPlayers = roster,
@@ -281,7 +320,7 @@ class YahtzeeViewModel(
             current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty(),
           botStatusText = null,
         )
-      syncBotRunnerLocked()
+      botTurnRunner.sync()
     }
   }
 
@@ -294,7 +333,7 @@ class YahtzeeViewModel(
           game = current.game.copy(phase = GamePhase.PLAYING),
           canCancelSetup = false,
         )
-      syncBotRunnerLocked()
+      botTurnRunner.sync()
     }
   }
 
@@ -313,7 +352,7 @@ class YahtzeeViewModel(
         val dealtProfiles = BotStrategies.assignProfiles(newGame.players, random = botRandom)
         botProfiles = dealtProfiles
         _settledRollSequence.value = newGame.rollSequence
-        activeBotIntent = null
+        botCommentary.clear()
         _uiState.value =
           current.copy(
             game = newGame,
@@ -329,7 +368,7 @@ class YahtzeeViewModel(
             lastPlayers = sanitizedPlayers,
             botProfiles = dealtProfiles,
           )
-        restartBotRunnerLocked()
+        botTurnRunner.restart()
         true
       }
     if (started) {
@@ -342,7 +381,7 @@ class YahtzeeViewModel(
   }
 
   fun toggleHold(index: Int) {
-    performToggleHold(index, allowBot = false)
+    performToggleHold(index, allowBot = false, persist = true)
   }
 
   fun scoreCategory(category: YahtzeeCategory) {
@@ -363,8 +402,12 @@ class YahtzeeViewModel(
       YahtzeeRules.roll(it, nextDie = nextDie)
     }
 
-  private fun performToggleHold(index: Int, allowBot: Boolean): YahtzeeGameState? =
-    updateGame(allowBot = allowBot) { YahtzeeRules.toggleHold(it, index) }
+  private fun performToggleHold(
+    index: Int,
+    allowBot: Boolean,
+    persist: Boolean = !allowBot,
+  ): YahtzeeGameState? =
+    updateGame(allowBot = allowBot, persist = persist) { YahtzeeRules.toggleHold(it, index) }
 
   private fun performScoreCategory(
     category: YahtzeeCategory,
@@ -383,6 +426,7 @@ class YahtzeeViewModel(
   private fun updateGame(
     allowBot: Boolean = false,
     incrementScoreEvent: Boolean = false,
+    persist: Boolean = true,
     nextLastScoredCells:
       ((YahtzeeGameState, YahtzeeGameState, List<LastScoredCell>) -> List<LastScoredCell>)? =
       null,
@@ -413,11 +457,9 @@ class YahtzeeViewModel(
             } else {
               current.botHandoffFeedbackSequence
             }
-          val players =
-            next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
           val clearStatus = shouldClearBotStatus(current.game, next)
           if (clearStatus) {
-            activeBotIntent = null
+            botCommentary.clear()
           }
           _uiState.value =
             current.copy(
@@ -427,18 +469,22 @@ class YahtzeeViewModel(
               botHandoffFeedbackSequence = nextBotHandoffSeq,
               botStatusText = if (clearStatus) null else current.botStatusText,
             )
-          latestSession =
-            GameSession(
-              state = next,
-              lastScoredCells = nextCells,
-              lastPlayers = players,
-              botProfiles = botProfiles,
-            )
-          syncBotRunnerLocked()
+          if (persist) {
+            val players =
+              next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
+            latestSession =
+              GameSession(
+                state = next,
+                lastScoredCells = nextCells,
+                lastPlayers = players,
+                botProfiles = botProfiles,
+              )
+          }
+          botTurnRunner.sync()
           next
         }
       }
-    if (updatedState != null) {
+    if (persist && updatedState != null) {
       persistSession()
     }
     return updatedState
@@ -450,160 +496,20 @@ class YahtzeeViewModel(
       state.game.phase == GamePhase.PLAYING &&
       state.game.isCurrentPlayerBot
 
-  private fun restartBotRunnerLocked() {
-    botRunnerJob?.cancel()
-    botRunnerJob = null
-    syncBotRunnerLocked()
-  }
-
-  private fun syncBotRunnerLocked() {
-    val shouldRun = shouldRunBotsLocked(_uiState.value)
-    if (!shouldRun) {
-      botRunnerJob?.cancel()
-      botRunnerJob = null
-    } else if (botRunnerJob?.isActive != true) {
-      botRunnerJob = viewModelScope.launch { runBotTurnsLoop() }
-    }
-  }
-
-  private suspend fun runBotTurnsLoop() {
-    val currentJob = currentCoroutineContext()[Job]
-    var completedBotTurnInLoop = false
-    try {
-      while (true) {
-        val snapshot =
-          synchronized(stateLock) {
-            if (botRunnerJob !== currentJob || !shouldRunBotsLocked(_uiState.value)) return
-            _uiState.value
-          }
-        val game = snapshot.game
-
-        if (game.rollCount == 0) {
-          val startDelayMs =
-            if (completedBotTurnInLoop) {
-              botTurnTiming.botToBotTurnStartDelayMs
-            } else {
-              botTurnTiming.turnStartDelayMs
-            }
-          delay(startDelayMs)
-          performRoll(allowBot = true) ?: return
-          continue
-        }
-
-        waitForRollVisualReadability(game.rollSequence)
-
-        val (stateForDecision, intelligence, profile) =
-          synchronized(stateLock) {
-            if (botRunnerJob !== currentJob || !shouldRunBotsLocked(_uiState.value)) return
-            val currentGame = _uiState.value.game
-            val tier = currentGame.currentPlayer?.botIntelligence ?: return
-            val assigned = botProfiles[currentGame.currentPlayerIndex]
-            Triple(currentGame, tier, assigned)
-          }
-        if (stateForDecision.rollCount <= 0) continue
-
-        val strategy = BotStrategies.resolve(intelligence, profile)
-        when (val decision = strategy.decide(stateForDecision, botRandom)) {
-          is BotDecision.Score -> {
-            val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
-            if (decision.intent != null) {
-              publishBotIntent(decision.intent)
-            } else if (suspenseDelayMs > 0L) {
-              publishBotIntent(null)
-            }
-            if (suspenseDelayMs > 0L) {
-              delay(suspenseDelayMs)
-            }
-            performScoreCategory(decision.category, allowBot = true) ?: return
-            completedBotTurnInLoop = true
-          }
-          is BotDecision.HoldAndRoll -> {
-            publishBotIntent(decision.intent)
-            val unholdIndices =
-              (0 until YahtzeeRules.DICE_COUNT).filter {
-                stateForDecision.held[it] && !decision.targetHeld[it]
-              }
-            val holdIndices =
-              (0 until YahtzeeRules.DICE_COUNT).filter {
-                !stateForDecision.held[it] && decision.targetHeld[it]
-              }
-            val changedIndices = unholdIndices + holdIndices
-            if (changedIndices.isNotEmpty()) {
-              changedIndices.forEachIndexed { stepIdx, dieIdx ->
-                if (stepIdx > 0) {
-                  delay(botTurnTiming.betweenHoldTogglesDelayMs)
-                }
-                performToggleHold(dieIdx, allowBot = true) ?: return
-              }
-              delay(botTurnTiming.afterHoldsBeforeRollDelayMs)
-            }
-            val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
-            if (suspenseDelayMs > 0L) {
-              delay(suspenseDelayMs)
-            }
-            performRoll(allowBot = true) ?: return
-          }
-        }
-      }
-    } finally {
-      synchronized(stateLock) {
-        if (botRunnerJob === currentJob) {
-          botRunnerJob = null
-        }
-      }
-    }
-  }
-
   private fun publishBotIntent(intent: BotIntent?) {
     synchronized(stateLock) {
       val current = _uiState.value
       if (!shouldRunBotsLocked(current)) return
-      if (intent == null || !current.settings.bots.commentaryEnabled) {
-        activeBotIntent = null
-        if (current.botStatusText != null) {
-          _uiState.value = current.copy(botStatusText = null)
-        }
-        return
-      }
-      if (intent == activeBotIntent && current.botStatusText != null) {
-        return
-      }
       val nextText =
-        botIntentFormatter.format(
+        botCommentary.publish(
           intent = intent,
-          previousText = lastPublishedBotStatusText,
-          random = botRandom,
+          commentaryEnabled = current.settings.bots.commentaryEnabled,
+          currentStatusText = current.botStatusText,
         )
-      activeBotIntent = intent
-      lastPublishedBotStatusText = nextText
       if (nextText != current.botStatusText) {
         _uiState.value = current.copy(botStatusText = nextText)
       }
     }
-  }
-
-  private fun currentSuspenseDelayMs(pacing: BotDecisionPacing): Long {
-    val animEnabled = synchronized(stateLock) { _uiState.value.settings.rollAnimationEnabled }
-    return if (animEnabled) botTurnTiming.suspenseDelayMs(pacing) else 0L
-  }
-
-  private suspend fun waitForRollVisualReadability(rollSequence: Int) {
-    val animEnabled = synchronized(stateLock) { _uiState.value.settings.rollAnimationEnabled }
-    if (animEnabled) {
-      combine(_settledRollSequence, _uiState) { settledSeq, ui ->
-          settledSeq >= rollSequence || !ui.settings.rollAnimationEnabled
-        }
-        .first { it }
-    }
-    val postDelay =
-      synchronized(stateLock) {
-        if (_uiState.value.settings.rollAnimationEnabled) {
-          botTurnTiming.postSettleDelayMs
-        } else {
-          botTurnTiming.postSnappedRollDelayMs
-        }
-      }
-    delay(postDelay)
   }
 
   private fun persistSettings() {
