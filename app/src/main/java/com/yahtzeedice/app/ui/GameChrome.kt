@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
@@ -33,6 +34,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +82,7 @@ internal fun GameTopBar(
   game: YahtzeeGameState,
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
+  onStatsClick: () -> Unit,
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
   playerAccentPalette: PlayerAccentPalette? = null,
@@ -157,6 +160,19 @@ internal fun GameTopBar(
           onClick = {
             menuExpanded = false
             onNewGameClick()
+          },
+        )
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.menu_stats)) },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.BarChart,
+              contentDescription = null,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onStatsClick()
           },
         )
         DropdownMenuItem(
@@ -390,6 +406,7 @@ private fun resolveRollButtonLabel(label: RollButtonLabel): String =
 @Composable
 internal fun GameOverBanner(
   onPlayAgain: () -> Unit,
+  onStatsClick: () -> Unit,
   modifier: Modifier = Modifier,
   playAgainEnabled: Boolean = true,
 ) {
@@ -416,11 +433,23 @@ internal fun GameOverBanner(
             Spacer(modifier = Modifier.width(10.dp))
             GameOverTitleText()
           }
-          PlayAgainButton(
-            onPlayAgain = onPlayAgain,
-            enabled = playAgainEnabled,
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
-          )
+          ) {
+            OutlinedButton(
+              onClick = onStatsClick,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.weight(1f),
+            ) {
+              Text(stringResource(R.string.action_stats), maxLines = 1, softWrap = false)
+            }
+            PlayAgainButton(
+              onPlayAgain = onPlayAgain,
+              enabled = playAgainEnabled,
+              modifier = Modifier.weight(1f),
+            )
+          }
         }
       } else {
         Row(
@@ -430,7 +459,14 @@ internal fun GameOverBanner(
           GameOverTrophyIcon(size = 32.dp)
           Spacer(modifier = Modifier.width(12.dp))
           GameOverTitleText(modifier = Modifier.weight(1f))
-          Spacer(modifier = Modifier.width(12.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          OutlinedButton(
+            onClick = onStatsClick,
+            shape = RoundedCornerShape(10.dp),
+          ) {
+            Text(stringResource(R.string.action_stats), maxLines = 1, softWrap = false)
+          }
+          Spacer(modifier = Modifier.width(8.dp))
           PlayAgainButton(onPlayAgain = onPlayAgain, enabled = playAgainEnabled)
         }
       }

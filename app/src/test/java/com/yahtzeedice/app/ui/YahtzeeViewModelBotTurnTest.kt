@@ -395,6 +395,7 @@ class YahtzeeViewModelBotTurnTest {
     viewModel.uiState.value.game.players[0].scores.isEmpty() shouldBe true
 
     // Resetting mid-suspense via startGameFromSetup() also restarts cleanly and completes the turn.
+    viewModel.setOrderRandomized(false)
     viewModel.startGameFromSetup()
     advanceTimeBy(timing.turnStartDelayMs)
     runCurrent()

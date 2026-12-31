@@ -186,6 +186,7 @@ fun GameScreen(
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
   onPlayAgain: () -> Unit,
+  onStatsClick: () -> Unit = {},
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
   botStatusText: String? = null,
@@ -296,6 +297,7 @@ fun GameScreen(
           onUndo()
         },
         onNewGameClick = onNewGameClick,
+        onStatsClick = onStatsClick,
         onHelpClick = onHelpClick,
         onSettingsClick = onSettingsClick,
       )
@@ -384,6 +386,7 @@ fun GameScreen(
           onRoll()
         },
         onPlayAgain = onPlayAgain,
+        onStatsClick = onStatsClick,
       )
     }
 
@@ -422,6 +425,7 @@ private fun GameBottomSlot(
   onToggleHold: (Int) -> Unit,
   onRoll: () -> Unit,
   onPlayAgain: () -> Unit,
+  onStatsClick: () -> Unit,
 ) {
   if (instantBotVisualState == InstantBotVisualState.BLANK_BOARD) {
     // Keep exact bottom-slot height while opening instant bots finish so scorecard rows never jump.
@@ -435,6 +439,7 @@ private fun GameBottomSlot(
       BottomActionSlotSpacer()
       GameOverBanner(
         onPlayAgain = onPlayAgain,
+        onStatsClick = onStatsClick,
         playAgainEnabled = instantBotVisualState == InstantBotVisualState.NONE,
         modifier = Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding),
       )

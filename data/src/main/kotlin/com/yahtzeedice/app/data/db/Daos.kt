@@ -134,6 +134,9 @@ interface CompletedGameDao {
   @Query("SELECT * FROM completed_games WHERE game_id = :gameId LIMIT 1")
   suspend fun getByGameId(gameId: String): CompletedGameEntity?
 
+  @Query("SELECT * FROM completed_games WHERE game_id = :gameId LIMIT 1")
+  fun observeByGameId(gameId: String): Flow<CompletedGameEntity?>
+
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertGame(entity: CompletedGameEntity): Long
 

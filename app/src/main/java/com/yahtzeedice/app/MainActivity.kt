@@ -32,6 +32,7 @@ import com.yahtzeedice.app.ui.help.ScoringHelpScreen
 import com.yahtzeedice.app.ui.horizontalParallaxTransition
 import com.yahtzeedice.app.ui.settings.SettingsScreen
 import com.yahtzeedice.app.ui.setup.SetupScreen
+import com.yahtzeedice.app.ui.stats.StatsScreen
 import com.yahtzeedice.app.ui.theme.YahtzeeTheme
 import com.yahtzeedice.app.ui.theme.isDarkTheme
 
@@ -67,6 +68,7 @@ private enum class AppOverlay {
   NONE,
   SETTINGS,
   HELP,
+  STATS,
 }
 
 @Composable
@@ -122,18 +124,34 @@ private fun YahtzeeApp(
               onNavigateBack = { activeOverlay = AppOverlay.NONE },
             )
           AppOverlay.HELP -> ScoringHelpScreen(onNavigateBack = { activeOverlay = AppOverlay.NONE })
+          AppOverlay.STATS ->
+            StatsScreen(
+              repository = viewModel.statsRepository,
+              onPlayMatchup = { matchup ->
+                viewModel.startMatchup(matchup)
+                activeOverlay = AppOverlay.NONE
+              },
+              onNavigateBack = { activeOverlay = AppOverlay.NONE },
+            )
           AppOverlay.NONE ->
             when (uiState.game.phase) {
               GamePhase.SETUP ->
                 SetupScreen(
                   players = uiState.setupPlayers,
+                  activeProfiles = uiState.activeProfiles,
+                  orderRandomized = uiState.orderRandomized,
                   defaultBotIntelligence = uiState.defaultBotIntelligence,
                   canCancel = uiState.canCancelSetup,
+                  onOrderRandomizedChange = viewModel::setOrderRandomized,
                   onNameChange = viewModel::updateSetupPlayerName,
                   onBotIntelligenceChange = viewModel::updateSetupBotIntelligence,
                   onColorChange = viewModel::updateSetupPlayerColor,
                   onMovePlayer = viewModel::moveSetupPlayer,
-                  onAddHuman = viewModel::addSetupHuman,
+                  onAddGuest = viewModel::addSetupGuest,
+                  onAddProfile = viewModel::addSetupProfile,
+                  onCreateAndAddProfile = { name, colorIndex ->
+                    viewModel.createAndAddHumanProfile(name = name, colorIndex = colorIndex)
+                  },
                   onAddBot = viewModel::addSetupBot,
                   onRemovePlayer = viewModel::removeSetupPlayer,
                   onStartGame = viewModel::startGameFromSetup,
@@ -158,6 +176,7 @@ private fun YahtzeeApp(
                   onUndo = viewModel::undoLastScore,
                   onNewGameClick = viewModel::openNewGameSetup,
                   onPlayAgain = viewModel::playAgain,
+                  onStatsClick = { activeOverlay = AppOverlay.STATS },
                   onHelpClick = { activeOverlay = AppOverlay.HELP },
                   onSettingsClick = { activeOverlay = AppOverlay.SETTINGS },
                   onRollAnimationSettled = viewModel::onRollAnimationSettled,

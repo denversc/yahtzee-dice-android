@@ -19,15 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.data.db.PlayerProfileRecord
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
@@ -71,13 +75,18 @@ import kotlinx.coroutines.launch
 @Composable
 fun SetupScreen(
   players: List<SetupPlayer>,
+  activeProfiles: List<PlayerProfileRecord>,
+  orderRandomized: Boolean,
   defaultBotIntelligence: BotIntelligence?,
   canCancel: Boolean,
+  onOrderRandomizedChange: (Boolean) -> Unit,
   onNameChange: (Int, String) -> Unit,
   onBotIntelligenceChange: (Int, BotIntelligence) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
-  onAddHuman: () -> Unit,
+  onAddGuest: (String) -> Boolean,
+  onAddProfile: (PlayerProfileRecord) -> Boolean,
+  onCreateAndAddProfile: (String, Int?) -> Unit,
   onAddBot: (BotIntelligence) -> Unit,
   onRemovePlayer: (Int) -> Unit,
   onStartGame: () -> Unit,
@@ -115,12 +124,17 @@ fun SetupScreen(
 
       PlayerSetupCard(
         players = players,
+        activeProfiles = activeProfiles,
+        orderRandomized = orderRandomized,
         defaultBotIntelligence = defaultBotIntelligence,
+        onOrderRandomizedChange = onOrderRandomizedChange,
         onNameChange = onNameChange,
         onBotIntelligenceChange = onBotIntelligenceChange,
         onColorChange = onColorChange,
         onMovePlayer = onMovePlayer,
-        onAddHuman = onAddHuman,
+        onAddGuest = onAddGuest,
+        onAddProfile = onAddProfile,
+        onCreateAndAddProfile = onCreateAndAddProfile,
         onAddBot = onAddBot,
         onRemovePlayer = onRemovePlayer,
       )
@@ -172,12 +186,17 @@ private const val DRAG_SWAP_THRESHOLD_FRACTION = 0.65f
 @Composable
 private fun PlayerSetupCard(
   players: List<SetupPlayer>,
+  activeProfiles: List<PlayerProfileRecord>,
+  orderRandomized: Boolean,
   defaultBotIntelligence: BotIntelligence?,
+  onOrderRandomizedChange: (Boolean) -> Unit,
   onNameChange: (Int, String) -> Unit,
   onBotIntelligenceChange: (Int, BotIntelligence) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
-  onAddHuman: () -> Unit,
+  onAddGuest: (String) -> Boolean,
+  onAddProfile: (PlayerProfileRecord) -> Boolean,
+  onCreateAndAddProfile: (String, Int?) -> Unit,
   onAddBot: (BotIntelligence) -> Unit,
   onRemovePlayer: (Int) -> Unit,
 ) {
@@ -188,7 +207,7 @@ private fun PlayerSetupCard(
   val rowGapPx = with(density) { 2.dp.toPx() }
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
   var pendingAutoFocusIndex by remember { mutableStateOf<Int?>(null) }
-  var showAddBotDialog by remember { mutableStateOf(false) }
+  var showAddPlayerSheet by remember { mutableStateOf(false) }
   var draggingIndex by remember { mutableStateOf<Int?>(null) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
   val rowHeightsPx = remember { mutableStateMapOf<Int, Int>() }
@@ -222,22 +241,31 @@ private fun PlayerSetupCard(
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
         ) {
           Text(
-            text = stringResource(R.string.setup_players_heading),
+            text =
+              "${stringResource(R.string.setup_players_heading)} (${players.size}/${YahtzeeRules.MAX_PLAYERS})",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
-          Text(
-            text =
-              stringResource(
-                R.string.setup_players_count,
-                players.size,
-                YahtzeeRules.MAX_PLAYERS,
-              ),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          FilterChip(
+            selected = orderRandomized,
+            onClick = { onOrderRandomizedChange(!orderRandomized) },
+            label = {
+              Text(
+                text = stringResource(R.string.setup_randomize_order),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+              )
+            },
+            leadingIcon = {
+              Icon(
+                imageVector = if (orderRandomized) Icons.Rounded.Check else Icons.Rounded.SwapHoriz,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
           )
         }
 
@@ -249,7 +277,7 @@ private fun PlayerSetupCard(
           )
         } else {
           val lastHumanIndex = players.indexOfLast { !it.isBot }
-          val canReorder = players.size > 1
+          val canReorder = players.size > 1 && !orderRandomized
           players.forEachIndexed { index, player ->
             val nextHumanIndex = (index + 1..players.lastIndex).firstOrNull { !players[it].isBot }
             val isDragging = draggingIndex == index
@@ -385,69 +413,31 @@ private fun PlayerSetupCard(
         }
 
         if (SetupPlayers.canAdd(players)) {
-          val addHumanLabel = stringResource(R.string.setup_add_human)
-          val addBotLabel = stringResource(R.string.setup_add_bot)
-          val handleAddHuman = {
-            pendingAutoFocusIndex = players.size
-            onAddHuman()
-          }
-          val handleAddBot = {
-            if (defaultBotIntelligence != null) {
-              onAddBot(defaultBotIntelligence)
-            } else {
+          Spacer(modifier = Modifier.height(6.dp))
+          AddPlayerButton(
+            label = stringResource(R.string.setup_add_player),
+            icon = Icons.Filled.Add,
+            onClick = {
               focusManager.clearFocus()
-              showAddBotDialog = true
-            }
-          }
-          if (stackCompact) {
-            Column(
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              AddPlayerButton(
-                label = addHumanLabel,
-                icon = Icons.Filled.Add,
-                onClick = handleAddHuman,
-                modifier = Modifier.fillMaxWidth(),
-              )
-              AddPlayerButton(
-                label = addBotLabel,
-                icon = Icons.Rounded.SmartToy,
-                onClick = handleAddBot,
-                modifier = Modifier.fillMaxWidth(),
-              )
-            }
-          } else {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              AddPlayerButton(
-                label = addHumanLabel,
-                icon = Icons.Filled.Add,
-                onClick = handleAddHuman,
-                modifier = Modifier.weight(1f),
-              )
-              AddPlayerButton(
-                label = addBotLabel,
-                icon = Icons.Rounded.SmartToy,
-                onClick = handleAddBot,
-                modifier = Modifier.weight(1f),
-              )
-            }
-          }
+              showAddPlayerSheet = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
         }
       }
     }
   }
 
-  if (showAddBotDialog) {
-    AddBotDifficultyDialog(
-      onSelect = { tier ->
-        showAddBotDialog = false
-        onAddBot(tier)
-      },
-      onDismiss = { showAddBotDialog = false },
+  if (showAddPlayerSheet) {
+    AddPlayerBottomSheet(
+      players = players,
+      activeProfiles = activeProfiles,
+      defaultBotIntelligence = defaultBotIntelligence,
+      onAddGuest = onAddGuest,
+      onAddBot = onAddBot,
+      onAddProfile = onAddProfile,
+      onCreateAndAddProfile = onCreateAndAddProfile,
+      onDismiss = { showAddPlayerSheet = false },
     )
   }
 }

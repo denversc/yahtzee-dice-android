@@ -21,6 +21,8 @@ interface YahtzeeRepository {
 
   fun observeAllProfiles(includeArchived: Boolean = true): Flow<List<PlayerProfileRecord>>
 
+  suspend fun getBotProfile(intelligence: BotIntelligence): PlayerProfileRecord
+
   suspend fun createHumanProfile(name: String, colorIndex: Int?): PlayerProfileRecord
 
   suspend fun updateProfile(id: Long, name: String, colorIndex: Int?)
@@ -63,6 +65,8 @@ interface YahtzeeRepository {
     limit: Int = DEFAULT_RECENT_GAMES_LIMIT,
   ): Flow<List<CompletedGameRecord>>
 
+  fun observeGameDetail(gameId: String): Flow<CompletedGameRecord?>
+
   companion object {
     const val DEFAULT_RECENT_GAMES_LIMIT = 20
   }
@@ -84,6 +88,12 @@ class RoomYahtzeeRepository(
     profileDao.observeAllProfiles(includeArchived).map { rows ->
       rows.map(PlayerProfileEntity::toRecord)
     }
+
+  override suspend fun getBotProfile(intelligence: BotIntelligence): PlayerProfileRecord =
+    checkNotNull(profileDao.getBotProfile(intelligence.name)) {
+        "Built-in bot profile missing for intelligence=${intelligence.name}"
+      }
+      .toRecord()
 
   override suspend fun createHumanProfile(name: String, colorIndex: Int?): PlayerProfileRecord {
     val trimmed = name.trim()
@@ -416,6 +426,29 @@ class RoomYahtzeeRepository(
                 players = resultsByGame[game.id].orEmpty().map(GamePlayerResultEntity::toRecord),
               )
             }
+          }
+        }
+      }
+    }
+
+  override fun observeGameDetail(gameId: String): Flow<CompletedGameRecord?> =
+    gameDao.observeByGameId(gameId).map { game ->
+      if (game == null) {
+        null
+      } else {
+        database.useReaderConnection { transactor ->
+          transactor.deferredTransaction {
+            val results = gameDao.getResultsForGames(listOf(game.id))
+            CompletedGameRecord(
+              gameId = game.gameId,
+              orderRandomized = game.orderRandomized,
+              completedAt = game.completedAt,
+              matchupId = game.matchupId,
+              hasGuestPlayer = game.hasGuestPlayer,
+              winningScore = game.winningScore,
+              winnerCount = game.winnerCount,
+              players = results.map(GamePlayerResultEntity::toRecord),
+            )
           }
         }
       }
