@@ -303,6 +303,7 @@ fun GameScreen(
           helpSheetTarget = target
         },
         activeBotPalette = activeBotPalette,
+        turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         modifier =
           Modifier.weight(1f)
             .fillMaxWidth()

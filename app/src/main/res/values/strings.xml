@@ -19,6 +19,8 @@
   <string name="settings_full_screen_subtitle">Keep the navigation bar visible</string>
   <string name="settings_roll_animation_label">Dice Animation</string>
   <string name="settings_roll_animation_subtitle">Animate tumbling dice when rolling</string>
+  <string name="settings_turn_transition_animation_label">Turn Transition Animation</string>
+  <string name="settings_turn_transition_animation_subtitle">Slide the active player highlight across columns</string>
   <string name="settings_bot_commentary_label">Bot Commentary</string>
   <string name="settings_bot_commentary_subtitle">Show what bots are aiming for during their turns</string>
   <string name="settings_bot_turn_animation_label">Bot Turn Animation</string>

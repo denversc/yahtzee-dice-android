@@ -1,5 +1,8 @@
 package com.yahtzeedice.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,8 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +42,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -116,6 +123,7 @@ internal fun ScorecardSection(
   onRowLongPress: (ScoringHelpTarget) -> Unit,
   modifier: Modifier = Modifier,
   activeBotPalette: BotAccentPalette? = null,
+  turnTransitionAnimationEnabled: Boolean = true,
 ) {
   val isDark = LocalIsDarkTheme.current
   val fontScale = LocalDensity.current.fontScale
@@ -147,6 +155,52 @@ internal fun ScorecardSection(
 
   val outlineCoords = remember { ColumnOutlineCoords() }
   var outlineLayoutTick by remember { mutableIntStateOf(0) }
+
+  var fromPlayerIndex by remember { mutableIntStateOf(activePlayerIndex) }
+  var fromAccentColor by remember { mutableStateOf(columnAccentColor) }
+  var transitionIsForward by remember { mutableStateOf(true) }
+  var transitionIsWrap by remember { mutableStateOf(false) }
+  val transitionProgress = remember { Animatable(1f) }
+  var trackedActiveIndex by remember { mutableIntStateOf(activePlayerIndex) }
+  var trackedAccentColor by remember { mutableStateOf(columnAccentColor) }
+
+  LaunchedEffect(activePlayerIndex, playerCount, turnTransitionAnimationEnabled) {
+    val prev = trackedActiveIndex
+    val prevColor = trackedAccentColor
+    trackedActiveIndex = activePlayerIndex
+    trackedAccentColor = columnAccentColor
+
+    if (
+      !turnTransitionAnimationEnabled ||
+        playerCount <= 1 ||
+        prev !in 0 until playerCount ||
+        activePlayerIndex !in 0 until playerCount ||
+        prev == activePlayerIndex
+    ) {
+      fromPlayerIndex = activePlayerIndex
+      fromAccentColor = columnAccentColor
+      transitionIsWrap = false
+      transitionProgress.snapTo(1f)
+      return@LaunchedEffect
+    }
+
+    val isWrapForward = prev == playerCount - 1 && activePlayerIndex == 0
+    val isWrapBackward = prev == 0 && activePlayerIndex == playerCount - 1
+    fromPlayerIndex = prev
+    fromAccentColor = prevColor
+    transitionIsWrap = isWrapForward || isWrapBackward
+    transitionIsForward =
+      when {
+        isWrapForward -> true
+        isWrapBackward -> false
+        else -> activePlayerIndex > prev
+      }
+    transitionProgress.snapTo(0f)
+    transitionProgress.animateTo(
+      targetValue = 1f,
+      animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+    )
+  }
 
   BoxWithConstraints(
     modifier = modifier.clipToBounds(),
@@ -307,24 +361,82 @@ internal fun ScorecardSection(
             val strokePx = 2.dp.toPx()
             val halfStroke = strokePx * 0.5f
             val cornerPx = 12.dp.toPx()
-            highlightedPlayers.forEach { colIndex ->
-              val leftInRoot = outlineCoords.columnLeftInRoot.getOrNull(colIndex) ?: return@forEach
-              val rightInRoot =
-                outlineCoords.columnRightInRoot.getOrNull(colIndex) ?: return@forEach
-              val left = leftInRoot - rootOffset.x
-              val right = rightInRoot - rootOffset.x
-              if (right <= left) return@forEach
+
+            fun drawColumnFrame(left: Float, width: Float, color: Color) {
               drawRoundRect(
-                color = columnAccentColor,
+                color = color,
                 topLeft = Offset(left + halfStroke, upperTop + halfStroke),
                 size =
                   Size(
-                    width = (right - left - strokePx).coerceAtLeast(1f),
+                    width = (width - strokePx).coerceAtLeast(1f),
                     height = (totalBottom - upperTop - strokePx).coerceAtLeast(1f),
                   ),
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
                 style = Stroke(width = strokePx),
               )
+            }
+
+            if (
+              playerCount > 1 &&
+                game.phase == GamePhase.PLAYING &&
+                turnTransitionAnimationEnabled &&
+                fromPlayerIndex in 0 until playerCount &&
+                activePlayerIndex in 0 until playerCount &&
+                fromPlayerIndex != activePlayerIndex &&
+                transitionProgress.value < 1f
+            ) {
+              val t = transitionProgress.value
+              val areaLeft =
+                (outlineCoords.columnLeftInRoot.getOrNull(0) ?: return@Canvas) - rootOffset.x
+              val areaRight =
+                (outlineCoords.columnRightInRoot.getOrNull(playerCount - 1) ?: return@Canvas) -
+                  rootOffset.x
+              val fromLeft =
+                (outlineCoords.columnLeftInRoot.getOrNull(fromPlayerIndex) ?: return@Canvas) -
+                  rootOffset.x
+              val fromRight =
+                (outlineCoords.columnRightInRoot.getOrNull(fromPlayerIndex) ?: return@Canvas) -
+                  rootOffset.x
+              val toLeft =
+                (outlineCoords.columnLeftInRoot.getOrNull(activePlayerIndex) ?: return@Canvas) -
+                  rootOffset.x
+              val toRight =
+                (outlineCoords.columnRightInRoot.getOrNull(activePlayerIndex) ?: return@Canvas) -
+                  rootOffset.x
+              val fromWidth = (fromRight - fromLeft).coerceAtLeast(1f)
+              val toWidth = (toRight - toLeft).coerceAtLeast(1f)
+              val frameColor = lerp(fromAccentColor, columnAccentColor, t)
+
+              clipRect(left = areaLeft, top = 0f, right = areaRight, bottom = size.height) {
+                if (transitionIsWrap) {
+                  if (transitionIsForward) {
+                    val exitLeft = fromLeft + (areaRight - fromLeft) * t
+                    val enterLeft = (areaLeft - toWidth) + (toLeft - (areaLeft - toWidth)) * t
+                    drawColumnFrame(exitLeft, fromWidth, frameColor)
+                    drawColumnFrame(enterLeft, toWidth, frameColor)
+                  } else {
+                    val exitLeft = fromLeft + ((areaLeft - fromWidth) - fromLeft) * t
+                    val enterLeft = areaRight + (toLeft - areaRight) * t
+                    drawColumnFrame(exitLeft, fromWidth, frameColor)
+                    drawColumnFrame(enterLeft, toWidth, frameColor)
+                  }
+                } else {
+                  val curLeft = fromLeft + (toLeft - fromLeft) * t
+                  val curWidth = fromWidth + (toWidth - fromWidth) * t
+                  drawColumnFrame(curLeft, curWidth, frameColor)
+                }
+              }
+            } else {
+              highlightedPlayers.forEach { colIndex ->
+                val leftInRoot =
+                  outlineCoords.columnLeftInRoot.getOrNull(colIndex) ?: return@forEach
+                val rightInRoot =
+                  outlineCoords.columnRightInRoot.getOrNull(colIndex) ?: return@forEach
+                val left = leftInRoot - rootOffset.x
+                val right = rightInRoot - rootOffset.x
+                if (right <= left) return@forEach
+                drawColumnFrame(left, right - left, columnAccentColor)
+              }
             }
           }
         }

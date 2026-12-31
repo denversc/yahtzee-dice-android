@@ -40,6 +40,8 @@ data class AppSettings(
   @SerialName("theme_mode") val themeMode: ThemeMode = ThemeMode.SYSTEM,
   @SerialName("hide_status_bar") val hideStatusBar: Boolean = true,
   @SerialName("roll_animation_enabled") val rollAnimationEnabled: Boolean = true,
+  @SerialName("turn_transition_animation_enabled")
+  val turnTransitionAnimationEnabled: Boolean = true,
   @SerialName("bots") val bots: BotSettings = BotSettings(),
   @SerialName("vibration") val vibration: VibrationSettings = VibrationSettings(),
   @SerialName("sound") val sound: ActionFeedbackSettings = ActionFeedbackSettings(),
