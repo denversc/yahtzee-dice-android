@@ -25,5 +25,11 @@ enum class YahtzeeCategory(
   companion object {
     val upperCategories: List<YahtzeeCategory> = entries.filter { it.isUpper }
     val lowerCategories: List<YahtzeeCategory> = entries.filter { !it.isUpper }
+
+    /** Returns the upper-section category corresponding to die [face] (`1..6`). */
+    fun forFace(face: Int): YahtzeeCategory {
+      require(face in 1..6) { "Die face must be in 1..6, got $face" }
+      return upperCategories[face - 1]
+    }
   }
 }
