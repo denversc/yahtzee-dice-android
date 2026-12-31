@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.room.Room
 import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotProfile
@@ -1331,8 +1332,14 @@ class YahtzeeViewModel(
       val appContext = context.applicationContext
       return viewModelFactory {
         initializer {
-          val dbPath = appContext.getDatabasePath(YahtzeeDatabase.DEFAULT_DB_NAME).absolutePath
-          val database = YahtzeeDatabase.build(dbPath)
+          val database =
+            YahtzeeDatabase.configureAndBuild(
+              Room.databaseBuilder(
+                appContext,
+                YahtzeeDatabase::class.java,
+                YahtzeeDatabase.DEFAULT_DB_NAME,
+              ),
+            )
           val repository = RoomYahtzeeRepository(database)
           YahtzeeViewModel(
             persistence = GameStateStore.fromContext(appContext),

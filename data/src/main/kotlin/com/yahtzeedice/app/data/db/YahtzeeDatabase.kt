@@ -37,17 +37,24 @@ abstract class YahtzeeDatabase : RoomDatabase() {
       dbPath: String,
       nowProvider: () -> String = Rfc3339Timestamps::now,
     ): YahtzeeDatabase =
-      Room.databaseBuilder<YahtzeeDatabase>(name = dbPath)
-        .setDriver(foreignKeysDriver())
-        .setQueryCoroutineContext(Dispatchers.IO)
-        .addCallback(seedBotsCallback(nowProvider))
-        .build()
+      configureAndBuild(Room.databaseBuilder<YahtzeeDatabase>(name = dbPath), nowProvider)
 
     fun buildInMemory(
       nowProvider: () -> String = Rfc3339Timestamps::now,
     ): YahtzeeDatabase =
-      Room.inMemoryDatabaseBuilder<YahtzeeDatabase>()
+      configureAndBuild(Room.inMemoryDatabaseBuilder<YahtzeeDatabase>(), nowProvider)
+
+    /**
+     * Applies the shared driver, coroutine context, and bot-seeding callback to a platform-created
+     * [RoomDatabase.Builder] (e.g. Android's `Room.databaseBuilder(context, ...)` in `:app`).
+     */
+    fun configureAndBuild(
+      builder: Builder<YahtzeeDatabase>,
+      nowProvider: () -> String = Rfc3339Timestamps::now,
+    ): YahtzeeDatabase =
+      builder
         .setDriver(foreignKeysDriver())
+        .setQueryCoroutineContext(Dispatchers.IO)
         .addCallback(seedBotsCallback(nowProvider))
         .build()
 
