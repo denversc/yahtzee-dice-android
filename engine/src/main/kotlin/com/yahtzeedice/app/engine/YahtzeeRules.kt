@@ -113,12 +113,21 @@ object YahtzeeRules {
   fun startNewGame(players: List<SetupPlayer>): YahtzeeGameState {
     val clamped = players.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
+    val botCountsByTier = mutableMapOf<BotIntelligence, Int>()
     val scorecards = clamped.mapIndexed { index, raw ->
-      val trimmed = raw.name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
-      PlayerScorecard(
-        name = trimmed.ifEmpty { SetupPlayers.defaultName(raw.type, index + 1) },
-        type = raw.type,
-      )
+      val name =
+        when (val type = raw.type) {
+          is PlayerType.Bot -> {
+            val number = (botCountsByTier[type.intelligence] ?: 0) + 1
+            botCountsByTier[type.intelligence] = number
+            "${type.intelligence.displayName} $number"
+          }
+          PlayerType.Human -> {
+            val trimmed = raw.name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+            trimmed.ifEmpty { SetupPlayers.defaultName(PlayerType.Human, index + 1) }
+          }
+        }
+      PlayerScorecard(name = name, type = raw.type)
     }
     return YahtzeeGameState(
       phase = GamePhase.PLAYING,

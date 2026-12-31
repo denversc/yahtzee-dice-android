@@ -391,19 +391,19 @@ class GameScreenLogicTest {
 
     gameTopBarModel(soloBot) shouldBe
       GameTopBarModel(
-        title = GameTopBarTitle.Player("Bot 1"),
+        title = GameTopBarTitle.Player("Monkey 1"),
         botTier = BotIntelligence.MONKEY,
         showBotChrome = true,
       )
     gameTopBarModel(soloBot.copy(phase = GamePhase.GAME_OVER)) shouldBe
       GameTopBarModel(
-        title = GameTopBarTitle.Player("Bot 1"),
+        title = GameTopBarTitle.Player("Monkey 1"),
         botTier = BotIntelligence.MONKEY,
         showBotChrome = true,
       )
     gameTopBarModel(multiBotTurn) shouldBe
       GameTopBarModel(
-        title = GameTopBarTitle.Player("Bot 2"),
+        title = GameTopBarTitle.Player("Expert 1"),
         botTier = BotIntelligence.EXPERT,
         showBotChrome = true,
       )
@@ -450,8 +450,8 @@ class GameScreenLogicTest {
         listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))),
       )
 
-    botStatusLabel(botGame) shouldBe BotStatusLabel.Playing("Bot 1")
-    botStatusLabel(botGame, botStatusText = "   ") shouldBe BotStatusLabel.Playing("Bot 1")
+    botStatusLabel(botGame) shouldBe BotStatusLabel.Playing("Beginner 1")
+    botStatusLabel(botGame, botStatusText = "   ") shouldBe BotStatusLabel.Playing("Beginner 1")
     botStatusLabel(botGame, botStatusText = "Chasing Full House") shouldBe
       BotStatusLabel.Custom("Chasing Full House")
     botStatusLabel(YahtzeeGameState()) shouldBe BotStatusLabel.Playing("")

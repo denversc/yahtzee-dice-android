@@ -16,10 +16,14 @@ class SetupPlayersTest {
   }
 
   @Test
-  fun canAddAndCanRemoveRespectMinAndMaxPlayerBounds() {
+  fun canAddAndCanRemoveRespectEmptyAndMaxPlayerBounds() {
+    val empty = emptyList<SetupPlayer>()
+    SetupPlayers.canAdd(empty) shouldBe true
+    SetupPlayers.canRemove(empty) shouldBe false
+
     val single = SetupPlayers.DEFAULT_PLAYERS
     SetupPlayers.canAdd(single) shouldBe true
-    SetupPlayers.canRemove(single) shouldBe false
+    SetupPlayers.canRemove(single) shouldBe true
 
     val mid =
       listOf(
@@ -36,16 +40,20 @@ class SetupPlayersTest {
   }
 
   @Test
-  fun updateNameUpdatesTargetIndexPreservesTypeAndClampsToMaxLength() {
+  fun updateNameUpdatesHumansIgnoresBotsAndClampsToMaxLength() {
     val players =
       listOf(
         SetupPlayer("Player 1", PlayerType.Human),
         SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Player 2", PlayerType.Human),
       )
-    SetupPlayers.updateName(players, 1, "Robo ") shouldBe
+    assertSame(players, SetupPlayers.updateName(players, 1, "Robo "))
+
+    SetupPlayers.updateName(players, 2, "Alice ") shouldBe
       listOf(
         SetupPlayer("Player 1", PlayerType.Human),
-        SetupPlayer("Robo ", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Alice ", PlayerType.Human),
       )
 
     val oversized = "a".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH + 25)
@@ -167,9 +175,14 @@ class SetupPlayersTest {
   }
 
   @Test
-  fun removePlayerRespectsMinPlayersAndIndexBounds() {
+  fun removePlayerAllowsDeletingLastPlayerAndRespectsIndexBounds() {
+    val empty = emptyList<SetupPlayer>()
+    assertSame(empty, SetupPlayers.removePlayer(empty, 0))
+
     val single = listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)))
-    assertSame(single, SetupPlayers.removePlayer(single, 0))
+    SetupPlayers.removePlayer(single, 0) shouldBe emptyList()
+    assertSame(single, SetupPlayers.removePlayer(single, -1))
+    assertSame(single, SetupPlayers.removePlayer(single, 1))
 
     val pair =
       listOf(SetupPlayer("Alice"), SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)))

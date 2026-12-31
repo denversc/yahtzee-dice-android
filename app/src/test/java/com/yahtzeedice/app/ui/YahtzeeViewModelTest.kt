@@ -178,12 +178,18 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.setupPlayers[0].name shouldBe
       "X".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
 
-    // Respects MAX_PLAYERS and MIN_PLAYERS bounds.
+    // Respects MAX_PLAYERS bound and allows deleting down to zero players.
     repeat(10) { viewModel.addSetupBot() }
     viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MAX_PLAYERS
 
     repeat(10) { viewModel.removeSetupPlayer(0) }
-    viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MIN_PLAYERS
+    viewModel.uiState.value.setupPlayers shouldBe emptyList()
+
+    // Starting a game with no players is a no-op.
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.SETUP
+    viewModel.uiState.value.game.players shouldBe emptyList()
   }
 
   @Test

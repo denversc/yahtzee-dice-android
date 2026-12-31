@@ -299,8 +299,7 @@ class YahtzeeViewModel(
 
   fun startGameFromSetup() {
     startSession { current ->
-      val roster = current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
-      YahtzeeRules.startNewGame(roster)
+      if (current.setupPlayers.isEmpty()) null else YahtzeeRules.startNewGame(current.setupPlayers)
     }
   }
 

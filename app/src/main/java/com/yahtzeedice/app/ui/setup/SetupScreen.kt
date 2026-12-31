@@ -95,6 +95,7 @@ fun SetupScreen(
 
     Button(
       onClick = onStartGame,
+      enabled = players.isNotEmpty(),
       shape = RoundedCornerShape(14.dp),
       modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
     ) {
@@ -132,7 +133,6 @@ private fun PlayerSetupCard(
   val focusManager = LocalFocusManager.current
   val fontScale = LocalDensity.current.fontScale
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
-  val canRemove = SetupPlayers.canRemove(players)
 
   ElevatedCard(
     shape = RoundedCornerShape(20.dp),
@@ -168,20 +168,29 @@ private fun PlayerSetupCard(
           )
         }
 
-        players.forEachIndexed { index, player ->
-          PlayerSetupRow(
-            index = index,
-            isLast = index == players.lastIndex,
-            player = player,
-            canRemove = canRemove,
-            stackTierChipBelow = stackCompact,
-            focusRequester = focusRequesters[index],
-            onNextFocus = { focusRequesters.getOrNull(index + 1)?.requestFocus() },
-            onDoneFocus = { focusManager.clearFocus() },
-            onNameChange = { onNameChange(index, it) },
-            onTypeChange = { onTypeChange(index, it) },
-            onRemove = { onRemovePlayer(index) },
+        if (players.isEmpty()) {
+          Text(
+            text = stringResource(R.string.setup_empty_players_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        } else {
+          val lastHumanIndex = players.indexOfLast { !it.isBot }
+          players.forEachIndexed { index, player ->
+            val nextHumanIndex = (index + 1..players.lastIndex).firstOrNull { !players[it].isBot }
+            PlayerSetupRow(
+              index = index,
+              isLast = index == lastHumanIndex,
+              player = player,
+              stackTierChipBelow = stackCompact,
+              focusRequester = focusRequesters[index],
+              onNextFocus = { nextHumanIndex?.let { focusRequesters[it].requestFocus() } },
+              onDoneFocus = { focusManager.clearFocus() },
+              onNameChange = { onNameChange(index, it) },
+              onTypeChange = { onTypeChange(index, it) },
+              onRemove = { onRemovePlayer(index) },
+            )
+          }
         }
 
         if (SetupPlayers.canAdd(players)) {

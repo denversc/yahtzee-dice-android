@@ -1,15 +1,14 @@
 package com.yahtzeedice.app.ui.setup
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,11 +18,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,20 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.BotIntelligence
@@ -60,25 +51,11 @@ import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.ui.bot.BotTierBadge
 import com.yahtzeedice.app.ui.bot.presentation
 
-private val AVATAR_BUTTON_SIZE = 44.dp
-private val AVATAR_ROW_GAP = 8.dp
-private val STACKED_CHIP_START_PADDING = AVATAR_BUTTON_SIZE + AVATAR_ROW_GAP
-private val AVATAR_BUTTON_SHAPE = RoundedCornerShape(12.dp)
-
-private data class AvatarButtonStyle(
-  val containerColor: Color,
-  val borderColor: Color,
-  val borderWidth: Dp,
-  val icon: ImageVector,
-  val iconTint: Color,
-)
-
 @Composable
 internal fun PlayerSetupRow(
   index: Int,
   isLast: Boolean,
   player: SetupPlayer,
-  canRemove: Boolean,
   stackTierChipBelow: Boolean,
   focusRequester: FocusRequester,
   onNextFocus: () -> Unit,
@@ -89,68 +66,26 @@ internal fun PlayerSetupRow(
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
   val tier = player.botIntelligence
-  val typeDescription =
-    if (tier != null) {
-      val tierLabel = stringResource(tier.presentation().labelRes)
-      stringResource(R.string.cd_setup_player_type_bot, index + 1, tierLabel)
-    } else {
-      stringResource(R.string.cd_setup_player_type_human, index + 1)
-    }
 
-  Column(
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Box {
-        PlayerTypeAvatarButton(
-          isBot = player.isBot,
-          contentDescription = typeDescription,
-          onClick = { menuExpanded = true },
-        )
-
-        PlayerTypeDropdownMenu(
-          expanded = menuExpanded,
-          currentType = player.type,
-          onSelect = { selectedType ->
-            menuExpanded = false
-            onTypeChange(selectedType)
-          },
-          onDismiss = { menuExpanded = false },
-        )
-      }
-
-      Spacer(modifier = Modifier.width(AVATAR_ROW_GAP))
-
+    if (tier != null) {
+      BotSetupCard(
+        tier = tier,
+        stackTierChipBelow = stackTierChipBelow,
+        expanded = menuExpanded,
+        onExpandChange = { menuExpanded = it },
+        onSelect = onTypeChange,
+        modifier = Modifier.weight(1f),
+      )
+    } else {
       OutlinedTextField(
         value = player.name,
         onValueChange = onNameChange,
         singleLine = true,
-        label = {
-          Text(
-            if (player.isBot) {
-              stringResource(R.string.setup_bot_field_label)
-            } else {
-              stringResource(R.string.setup_player_field_label, index + 1)
-            },
-          )
-        },
-        trailingIcon =
-          if (tier != null && !stackTierChipBelow) {
-            {
-              BotTierBadge(
-                tier = tier,
-                verticalPadding = 5.dp,
-                onClick = { menuExpanded = true },
-                modifier = Modifier.padding(end = 8.dp),
-              )
-            }
-          } else {
-            null
-          },
+        label = { Text(stringResource(R.string.setup_player_field_label, index + 1)) },
         keyboardOptions =
           KeyboardOptions(
             capitalization = KeyboardCapitalization.Words,
@@ -163,33 +98,73 @@ internal fun PlayerSetupRow(
           ),
         modifier = Modifier.weight(1f).focusRequester(focusRequester),
       )
-
-      if (canRemove) {
-        Spacer(modifier = Modifier.width(4.dp))
-        IconButton(onClick = onRemove) {
-          Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription =
-              if (player.isBot) {
-                stringResource(R.string.cd_setup_remove_bot, index + 1)
-              } else {
-                stringResource(R.string.cd_setup_remove_player, index + 1)
-              },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
     }
 
-    if (tier != null && stackTierChipBelow) {
+    Spacer(modifier = Modifier.width(4.dp))
+    IconButton(onClick = onRemove) {
+      Icon(
+        imageVector = Icons.Filled.Close,
+        contentDescription =
+          if (player.isBot) {
+            stringResource(R.string.cd_setup_remove_bot, index + 1)
+          } else {
+            stringResource(R.string.cd_setup_remove_player, index + 1)
+          },
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
+private fun BotSetupCard(
+  tier: BotIntelligence,
+  stackTierChipBelow: Boolean,
+  expanded: Boolean,
+  onExpandChange: (Boolean) -> Unit,
+  onSelect: (PlayerType) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(4.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
+    modifier = modifier.heightIn(min = 56.dp),
+  ) {
+    if (stackTierChipBelow) {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+      ) {
+        Text(
+          text = stringResource(R.string.setup_bot_field_label),
+          style = MaterialTheme.typography.bodyLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        BotTierSelector(
+          tier = tier,
+          expanded = expanded,
+          onExpandChange = onExpandChange,
+          onSelect = onSelect,
+        )
+      }
+    } else {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = STACKED_CHIP_START_PADDING),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier =
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
       ) {
-        BotTierBadge(
+        Text(
+          text = stringResource(R.string.setup_bot_field_label),
+          style = MaterialTheme.typography.bodyLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        BotTierSelector(
           tier = tier,
-          verticalPadding = 5.dp,
-          onClick = { menuExpanded = true },
+          expanded = expanded,
+          onExpandChange = onExpandChange,
+          onSelect = onSelect,
         )
       }
     }
@@ -197,129 +172,84 @@ internal fun PlayerSetupRow(
 }
 
 @Composable
-private fun PlayerTypeAvatarButton(
-  isBot: Boolean,
-  contentDescription: String,
-  onClick: () -> Unit,
+private fun BotTierSelector(
+  tier: BotIntelligence,
+  expanded: Boolean,
+  onExpandChange: (Boolean) -> Unit,
+  onSelect: (PlayerType) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val colorScheme = MaterialTheme.colorScheme
-  val style =
-    if (isBot) {
-      AvatarButtonStyle(
-        containerColor = colorScheme.primaryContainer,
-        borderColor = colorScheme.primary,
-        borderWidth = 1.2.dp,
-        icon = Icons.Rounded.SmartToy,
-        iconTint = colorScheme.primary,
-      )
-    } else {
-      AvatarButtonStyle(
-        containerColor = colorScheme.surfaceContainerHighest,
-        borderColor = colorScheme.outlineVariant,
-        borderWidth = 1.dp,
-        icon = Icons.Rounded.Person,
-        iconTint = colorScheme.onSurfaceVariant,
-      )
-    }
+  Box(modifier = modifier) {
+    BotTierBadge(
+      tier = tier,
+      verticalPadding = 5.dp,
+      onClick = { onExpandChange(true) },
+    )
 
-  Surface(
-    shape = AVATAR_BUTTON_SHAPE,
-    color = style.containerColor,
-    border = BorderStroke(width = style.borderWidth, color = style.borderColor),
-    modifier =
-      modifier
-        .size(AVATAR_BUTTON_SIZE)
-        .clip(AVATAR_BUTTON_SHAPE)
-        .semantics { this.contentDescription = contentDescription }
-        .clickable(role = Role.DropdownList, onClick = onClick),
-  ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-      Icon(
-        imageVector = style.icon,
-        contentDescription = null,
-        tint = style.iconTint,
-        modifier = Modifier.size(21.dp),
-      )
-    }
+    BotTierDropdownMenu(
+      expanded = expanded,
+      currentTier = tier,
+      onSelect = { selectedTier ->
+        onExpandChange(false)
+        onSelect(PlayerType.Bot(selectedTier))
+      },
+      onDismiss = { onExpandChange(false) },
+    )
   }
 }
 
 @Composable
-private fun PlayerTypeDropdownMenu(
+private fun BotTierDropdownMenu(
   expanded: Boolean,
-  currentType: PlayerType,
-  onSelect: (PlayerType) -> Unit,
+  currentTier: BotIntelligence,
+  onSelect: (BotIntelligence) -> Unit,
   onDismiss: () -> Unit,
 ) {
   DropdownMenu(
     expanded = expanded,
     onDismissRequest = onDismiss,
   ) {
-    PlayerTypeMenuItem(
-      label = stringResource(R.string.setup_player_type_human),
-      subtitle = null,
-      icon = Icons.Rounded.Person,
-      iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-      selected = currentType == PlayerType.Human,
-      onClick = { onSelect(PlayerType.Human) },
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
     BotIntelligence.entries.forEach { tier ->
-      val optionType = PlayerType.Bot(tier)
       val presentation = tier.presentation()
-      PlayerTypeMenuItem(
+      BotTierMenuItem(
         label = stringResource(presentation.labelRes),
         subtitle = stringResource(presentation.subtitleRes),
-        icon = Icons.Rounded.SmartToy,
-        iconTint = MaterialTheme.colorScheme.primary,
-        selected = currentType == optionType,
-        onClick = { onSelect(optionType) },
+        selected = currentTier == tier,
+        onClick = { onSelect(tier) },
       )
     }
   }
 }
 
 @Composable
-private fun PlayerTypeMenuItem(
+private fun BotTierMenuItem(
   label: String,
-  subtitle: String?,
-  icon: ImageVector,
-  iconTint: Color,
+  subtitle: String,
   selected: Boolean,
   onClick: () -> Unit,
 ) {
   DropdownMenuItem(
     text = {
-      if (subtitle != null) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-          modifier = Modifier.padding(vertical = 2.dp),
-        ) {
-          Text(
-            text = label,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-          )
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      } else {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(vertical = 2.dp),
+      ) {
         Text(
           text = label,
           fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     },
     leadingIcon = {
       Icon(
-        imageVector = icon,
+        imageVector = Icons.Rounded.SmartToy,
         contentDescription = null,
-        tint = iconTint,
+        tint = MaterialTheme.colorScheme.primary,
       )
     },
     trailingIcon =

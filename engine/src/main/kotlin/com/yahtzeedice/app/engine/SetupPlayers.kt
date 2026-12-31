@@ -15,10 +15,11 @@ object SetupPlayers {
 
   fun canAdd(players: List<SetupPlayer>): Boolean = players.size < YahtzeeRules.MAX_PLAYERS
 
-  fun canRemove(players: List<SetupPlayer>): Boolean = players.size > YahtzeeRules.MIN_PLAYERS
+  fun canRemove(players: List<SetupPlayer>): Boolean = players.isNotEmpty()
 
   fun updateName(players: List<SetupPlayer>, index: Int, name: String): List<SetupPlayer> {
     if (index !in players.indices) return players
+    if (players[index].isBot) return players
     val clamped = name.take(MAX_PLAYER_NAME_LENGTH)
     if (players[index].name == clamped) return players
     return players.toMutableList().apply { this[index] = this[index].copy(name = clamped) }
