@@ -20,14 +20,6 @@ internal fun BotsSettingsPage(
           checked = settings.commentaryEnabled,
           onToggle = { onUpdateBots { it.copy(commentaryEnabled = !it.commentaryEnabled) } },
         ),
-        ToggleRowItem(
-          title = stringResource(R.string.settings_bot_turn_animation_label),
-          subtitle = stringResource(R.string.settings_bot_turn_animation_subtitle),
-          checked = settings.turnAnimationEnabled,
-          onToggle = {
-            onUpdateBots { it.copy(turnAnimationEnabled = !it.turnAnimationEnabled) }
-          },
-        ),
       ),
   )
 }

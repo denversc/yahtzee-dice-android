@@ -119,6 +119,16 @@ internal fun AppearanceSettingsPage(
             }
           },
         ),
+        ToggleRowItem(
+          title = stringResource(R.string.settings_bot_turn_animation_label),
+          subtitle = stringResource(R.string.settings_bot_turn_animation_subtitle),
+          checked = settings.bots.turnAnimationEnabled,
+          onToggle = {
+            onUpdateSettings {
+              it.copy(bots = it.bots.copy(turnAnimationEnabled = !it.bots.turnAnimationEnabled))
+            }
+          },
+        ),
       ),
   )
 }
