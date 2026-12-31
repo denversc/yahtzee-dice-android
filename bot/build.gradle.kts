@@ -1,3 +1,14 @@
-plugins { id("yahtzee.kotlin.jvm") }
+import com.yahtzeedice.buildlogic.configureYahtzeeJvmToolchain
 
-dependencies { implementation(project(":engine")) }
+plugins {
+  alias(libs.plugins.kotlin.jvm)
+  id("yahtzee.build-helpers")
+}
+
+configureYahtzeeJvmToolchain()
+
+dependencies {
+  implementation(project(":engine"))
+  testImplementation(libs.junit)
+  testImplementation(libs.kotest.assertions.core)
+}

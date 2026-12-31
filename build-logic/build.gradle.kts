@@ -24,10 +24,6 @@ gradlePlugin {
       id = "yahtzee.build-helpers"
       implementationClass = "com.yahtzeedice.buildlogic.YahtzeeBuildHelpersPlugin"
     }
-    register("yahtzeeKotlinJvm") {
-      id = "yahtzee.kotlin.jvm"
-      implementationClass = "com.yahtzeedice.buildlogic.YahtzeeKotlinJvmPlugin"
-    }
   }
 }
 
