@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -45,8 +43,6 @@ import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.ui.horizontalParallaxTransition
-
-private val HUB_CARD_SHAPE = RoundedCornerShape(16.dp)
 
 private enum class SettingsSubpage(
   val titleRes: Int,
@@ -130,74 +126,37 @@ fun SettingsScreen(
       transitionSpec = { horizontalParallaxTransition(entering = targetState != null) },
       label = "settings_subpage",
     ) { subpage ->
-      when (subpage) {
-        null ->
-          SettingsHubPage(
-            innerPadding = innerPadding,
-            onSubpageClick = { activeSubpage = it },
-          )
-        SettingsSubpage.APPEARANCE ->
-          AppearanceSettingsPage(
-            themeMode = settings.themeMode,
-            hideStatusBar = settings.hideStatusBar,
-            rollAnimationEnabled = settings.rollAnimationEnabled,
-            innerPadding = innerPadding,
-            onThemeModeSelected = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
-            onHideStatusBarChanged = { enabled ->
-              onUpdateSettings { it.copy(hideStatusBar = enabled) }
-            },
-            onRollAnimationChanged = { enabled ->
-              onUpdateSettings { it.copy(rollAnimationEnabled = enabled) }
-            },
-          )
-        SettingsSubpage.BOTS ->
-          BotsSettingsPage(
-            botCommentaryEnabled = settings.bots.commentaryEnabled,
-            botTurnAnimationEnabled = settings.bots.turnAnimationEnabled,
-            innerPadding = innerPadding,
-            onBotCommentaryChanged = { enabled ->
-              onUpdateSettings { it.copy(bots = it.bots.copy(commentaryEnabled = enabled)) }
-            },
-            onBotTurnAnimationChanged = { enabled ->
-              onUpdateSettings { it.copy(bots = it.bots.copy(turnAnimationEnabled = enabled)) }
-            },
-          )
-        SettingsSubpage.VIBRATION ->
-          FeedbackSettingsPage(
-            settings = settings.vibration.actions,
-            items = VIBRATION_FEEDBACK_ITEMS,
-            innerPadding = innerPadding,
-            onSettingsChanged = { transform ->
-              onUpdateSettings {
-                it.copy(vibration = it.vibration.copy(actions = transform(it.vibration.actions)))
-              }
-            },
-            extraToggles =
-              listOf(
-                ExtraFeedbackToggle(
-                  titleRes = R.string.settings_vibrate_after_bot_label,
-                  subtitleRes = R.string.settings_vibrate_after_bot_subtitle,
-                  checked = settings.vibration.afterBotTurn,
-                  onToggle = {
-                    onUpdateSettings {
-                      it.copy(
-                        vibration = it.vibration.copy(afterBotTurn = !it.vibration.afterBotTurn),
-                      )
-                    }
-                  },
-                ),
-              ),
-          )
-        SettingsSubpage.SOUND ->
-          FeedbackSettingsPage(
-            settings = settings.sound,
-            items = SOUND_FEEDBACK_ITEMS,
-            innerPadding = innerPadding,
-            onSettingsChanged = { transform ->
-              onUpdateSettings { it.copy(sound = transform(it.sound)) }
-            },
-          )
-        SettingsSubpage.ABOUT -> AboutSettingsPage(innerPadding = innerPadding)
+      SettingsSubpageColumn(innerPadding = innerPadding) {
+        when (subpage) {
+          null -> SettingsHubPage(onSubpageClick = { activeSubpage = it })
+          SettingsSubpage.APPEARANCE ->
+            AppearanceSettingsPage(
+              settings = settings,
+              onUpdateSettings = onUpdateSettings,
+            )
+          SettingsSubpage.BOTS ->
+            BotsSettingsPage(
+              settings = settings.bots,
+              onUpdateBots = { transform ->
+                onUpdateSettings { it.copy(bots = transform(it.bots)) }
+              },
+            )
+          SettingsSubpage.VIBRATION ->
+            VibrationSettingsPage(
+              settings = settings.vibration,
+              onUpdateVibration = { transform ->
+                onUpdateSettings { it.copy(vibration = transform(it.vibration)) }
+              },
+            )
+          SettingsSubpage.SOUND ->
+            SoundSettingsPage(
+              settings = settings.sound,
+              onUpdateSound = { transform ->
+                onUpdateSettings { it.copy(sound = transform(it.sound)) }
+              },
+            )
+          SettingsSubpage.ABOUT -> AboutSettingsPage()
+        }
       }
     }
   }
@@ -205,13 +164,10 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsHubPage(
-  innerPadding: PaddingValues,
   onSubpageClick: (SettingsSubpage) -> Unit,
 ) {
-  SettingsSubpageColumn(innerPadding = innerPadding) {
-    SettingsHubCard(subpages = PRIMARY_HUB_SUBPAGES, onSubpageClick = onSubpageClick)
-    SettingsHubCard(subpages = META_HUB_SUBPAGES, onSubpageClick = onSubpageClick)
-  }
+  SettingsHubCard(subpages = PRIMARY_HUB_SUBPAGES, onSubpageClick = onSubpageClick)
+  SettingsHubCard(subpages = META_HUB_SUBPAGES, onSubpageClick = onSubpageClick)
 }
 
 @Composable
@@ -221,7 +177,7 @@ private fun SettingsHubCard(
 ) {
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = HUB_CARD_SHAPE,
+    shape = SETTINGS_CARD_SHAPE,
     color = MaterialTheme.colorScheme.surfaceContainerLow,
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
