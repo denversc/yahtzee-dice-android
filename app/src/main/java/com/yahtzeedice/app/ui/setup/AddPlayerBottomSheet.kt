@@ -214,7 +214,9 @@ internal fun AddPlayerBottomSheet(
             ProfilePickerRow(
               profile = profile,
               enabled = canAddMore,
-              onClick = { onAddProfile(profile) },
+              onClick = {
+                onAddProfile(profile)
+              },
             )
           }
         }

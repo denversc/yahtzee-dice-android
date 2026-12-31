@@ -32,6 +32,7 @@ import com.yahtzeedice.app.ui.help.ScoringHelpScreen
 import com.yahtzeedice.app.ui.horizontalParallaxTransition
 import com.yahtzeedice.app.ui.settings.SettingsScreen
 import com.yahtzeedice.app.ui.setup.SetupScreen
+import com.yahtzeedice.app.ui.stats.StatsScreen
 import com.yahtzeedice.app.ui.theme.YahtzeeTheme
 import com.yahtzeedice.app.ui.theme.isDarkTheme
 
@@ -67,6 +68,7 @@ private enum class AppOverlay {
   NONE,
   SETTINGS,
   HELP,
+  STATS,
 }
 
 @Composable
@@ -122,6 +124,15 @@ private fun YahtzeeApp(
               onNavigateBack = { activeOverlay = AppOverlay.NONE },
             )
           AppOverlay.HELP -> ScoringHelpScreen(onNavigateBack = { activeOverlay = AppOverlay.NONE })
+          AppOverlay.STATS ->
+            StatsScreen(
+              repository = viewModel.statsRepository,
+              onPlayMatchup = { matchup ->
+                viewModel.startMatchup(matchup)
+                activeOverlay = AppOverlay.NONE
+              },
+              onNavigateBack = { activeOverlay = AppOverlay.NONE },
+            )
           AppOverlay.NONE ->
             when (uiState.game.phase) {
               GamePhase.SETUP ->
@@ -165,6 +176,7 @@ private fun YahtzeeApp(
                   onUndo = viewModel::undoLastScore,
                   onNewGameClick = viewModel::openNewGameSetup,
                   onPlayAgain = viewModel::playAgain,
+                  onStatsClick = { activeOverlay = AppOverlay.STATS },
                   onHelpClick = { activeOverlay = AppOverlay.HELP },
                   onSettingsClick = { activeOverlay = AppOverlay.SETTINGS },
                   onRollAnimationSettled = viewModel::onRollAnimationSettled,
