@@ -3,7 +3,6 @@ package com.yahtzeedice.app.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.bot.IntermediateTemperament
 import com.yahtzeedice.app.engine.BotIntelligence
@@ -64,7 +63,7 @@ class GameStateStoreTest {
         players =
           listOf(
             PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.CHANCE to 21)),
-            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
+            PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
           ),
         currentPlayerIndex = 1,
         dice = listOf(1, 2, 3, 4, 5),
@@ -76,14 +75,14 @@ class GameStateStoreTest {
     val lastPlayers =
       listOf(
         SetupPlayer("Alice", PlayerType.Human),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
       )
     val session =
       GameSession(
         state = gameState,
         lastScoredCells = lastScoredCells,
         lastPlayers = lastPlayers,
-        botProfiles = mapOf(1 to BotProfile.Beginner(BeginnerPersonality.UPPER_HUNTER)),
+        botProfiles = mapOf(1 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED)),
       )
 
     store.saveSettings(settings)
@@ -144,7 +143,6 @@ class GameStateStoreTest {
       )
     val botProfiles =
       mapOf(
-        0 to BotProfile.Beginner(BeginnerPersonality.UPPER_HUNTER),
         1 to BotProfile.Intermediate(IntermediateTemperament.BALANCED),
         2 to BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE),
         3 to BotProfile.Intermediate(IntermediateTemperament.CONSERVATIVE),
@@ -186,6 +184,7 @@ class GameStateStoreTest {
         session = session,
         settings = AppSettings(),
       )
+    loaded.session.botProfiles[0] shouldBe null
     loaded.session.botProfiles[5] shouldBe null
     loaded.session.state.players[5].botIntelligence shouldBe BotIntelligence.ADVANCED
   }

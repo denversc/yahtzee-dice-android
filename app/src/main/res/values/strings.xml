@@ -49,7 +49,7 @@
   <string name="bot_tier_monkey_label">Monkey</string>
   <string name="bot_tier_monkey_subtitle">Rolls and picks randomly</string>
   <string name="bot_tier_beginner_label">Beginner</string>
-  <string name="bot_tier_beginner_subtitle">Chases patterns with playful quirks</string>
+  <string name="bot_tier_beginner_subtitle">Chases simple matches and plays casually</string>
   <string name="bot_tier_intermediate_label">Intermediate</string>
   <string name="bot_tier_intermediate_subtitle">Protects key boxes and plays the score</string>
   <string name="bot_tier_advanced_label">Advanced</string>

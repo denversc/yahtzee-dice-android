@@ -99,11 +99,15 @@ internal fun simulateAverageGrandTotal(
 internal class ScriptedRandom(
   private val intSequence: Iterator<Int> = emptyList<Int>().iterator(),
   private val booleanSequence: Iterator<Boolean> = emptyList<Boolean>().iterator(),
+  private val floatSequence: Iterator<Float> = emptyList<Float>().iterator(),
 ) : Random() {
   var intCalls: Int = 0
     private set
 
   var booleanCalls: Int = 0
+    private set
+
+  var floatCalls: Int = 0
     private set
 
   val intBounds: MutableList<Int> = mutableListOf()
@@ -123,5 +127,10 @@ internal class ScriptedRandom(
   override fun nextBoolean(): Boolean {
     booleanCalls += 1
     return booleanSequence.next()
+  }
+
+  override fun nextFloat(): Float {
+    floatCalls += 1
+    return floatSequence.next()
   }
 }

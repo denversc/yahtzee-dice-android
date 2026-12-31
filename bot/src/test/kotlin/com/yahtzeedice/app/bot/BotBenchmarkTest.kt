@@ -43,31 +43,23 @@ class BotBenchmarkTest {
   }
 
   @Test
-  fun allBeginnerPersonalitiesDecisivelyBeatMonkeyAndStayInBeginnerBand() {
-    val gameCount = 1_500
+  fun beginnerSitsCleanlyMidpointBetweenMonkeyAndIntermediate() {
+    val gameCount = 2_000
     val monkeyAvg = simulateAverageGrandTotal(MonkeyBotStrategy, gameCount, Random(2026))
-    val averagesByPersonality =
-      BeginnerPersonality.entries.associateWith { personality ->
-        simulateAverageGrandTotal(BeginnerBotStrategy(personality), gameCount, Random(2026))
-      }
-    val balancedAvg = averagesByPersonality.getValue(BeginnerPersonality.BALANCED)
+    val beginnerAvg = simulateAverageGrandTotal(BeginnerBotStrategy, gameCount, Random(2026))
 
-    // Balanced Beginner should decisively outperform Monkey (~204 avg vs ~97 avg).
-    balancedAvg shouldBeGreaterThan (monkeyAvg + 50.0)
-    balancedAvg shouldBeGreaterThan 140.0
-
-    // Every personality must remain genuinely skill-neutral within the Beginner band.
-    for ((_, avg) in averagesByPersonality) {
-      avg shouldBeGreaterThan (monkeyAvg + 45.0)
-      avg shouldBeGreaterThan 140.0
-      (abs(avg - balancedAvg) < 15.0).shouldBeTrue()
-    }
+    // Weakened Beginner sits cleanly in the midpoint band (~155–170) between Monkey (~97) and
+    // Intermediate (~226).
+    monkeyAvg shouldBeLessThan 110.0
+    beginnerAvg shouldBeGreaterThan (monkeyAvg + 50.0)
+    beginnerAvg shouldBeGreaterThan 155.0
+    beginnerAvg shouldBeLessThan 170.0
   }
 
   @Test
   fun allIntermediateTemperamentsDecisivelyBeatBeginnerAndStayTightlyGrouped() {
     val gameCount = 2_000
-    val beginnerStats = simulateSoloStats(BeginnerBotStrategy.DEFAULT, gameCount, Random(2026))
+    val beginnerStats = simulateSoloStats(BeginnerBotStrategy, gameCount, Random(2026))
     val statsByTemperament =
       IntermediateTemperament.entries.associateWith { temperament ->
         simulateSoloStats(IntermediateBotStrategy(temperament), gameCount, Random(2026))
@@ -75,14 +67,14 @@ class BotBenchmarkTest {
     val balancedIntermediateAvg =
       statsByTemperament.getValue(IntermediateTemperament.BALANCED).avgGrandTotal
 
-    // Every Intermediate temperament decisively outperforms Beginner (+15+ pts above Beginner,
-    // staying below ~235 so crisp headroom remains for Advanced and Expert), hits the +35 Upper
-    // Bonus dramatically more often, protects Chance better, and stays within +-8 pts of BALANCED.
+    // Every Intermediate temperament decisively outperforms weakened Beginner (+45+ pts above
+    // Beginner, staying below ~235 for Advanced/Expert headroom), hits the +35 Upper Bonus far
+    // more often, protects Chance better, and stays within +-8 pts of BALANCED.
     for ((_, stats) in statsByTemperament) {
-      stats.avgGrandTotal shouldBeGreaterThan (beginnerStats.avgGrandTotal + 15.0)
+      stats.avgGrandTotal shouldBeGreaterThan (beginnerStats.avgGrandTotal + 45.0)
       stats.avgGrandTotal shouldBeLessThan 235.0
-      stats.upperBonusRate shouldBeGreaterThan (beginnerStats.upperBonusRate + 0.25)
-      stats.avgChance shouldBeGreaterThan (beginnerStats.avgChance + 2.0)
+      stats.upperBonusRate shouldBeGreaterThan (beginnerStats.upperBonusRate + 0.30)
+      stats.avgChance shouldBeGreaterThan (beginnerStats.avgChance + 2.5)
       (abs(stats.avgGrandTotal - balancedIntermediateAvg) <= 8.0).shouldBeTrue()
     }
   }
@@ -133,7 +125,7 @@ class BotBenchmarkTest {
     }
     val firstPlaceRate4p = intermediateFirsts4p.toDouble() / fourPlayerGames
 
-    winRate2p shouldBeGreaterThan 0.60
-    firstPlaceRate4p shouldBeGreaterThan 0.62
+    winRate2p shouldBeGreaterThan 0.75
+    firstPlaceRate4p shouldBeGreaterThan 0.80
   }
 }

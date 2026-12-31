@@ -17,8 +17,7 @@ import org.junit.Test
 class BotStrategyContractTest {
 
   private val allStrategies: List<BotStrategy> =
-    listOf(MonkeyBotStrategy, BeginnerBotStrategy.DEFAULT, IntermediateBotStrategy.DEFAULT) +
-      BeginnerPersonality.entries.map(::BeginnerBotStrategy) +
+    listOf(MonkeyBotStrategy, BeginnerBotStrategy, IntermediateBotStrategy.DEFAULT) +
       IntermediateTemperament.entries.map(::IntermediateBotStrategy)
 
   @Test

@@ -14,7 +14,7 @@ import org.junit.Test
 class BotStrategiesTest {
 
   @Test
-  fun resolveRoutesMonkeyBeginnerProfilesAndPlaceholderTiers() {
+  fun resolveRoutesMonkeyBeginnerIntermediateProfilesAndPlaceholderTiers() {
     val resolver: BotStrategyResolver = BotStrategies
 
     assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.MONKEY))
@@ -23,32 +23,14 @@ class BotStrategiesTest {
       MonkeyBotStrategy,
       resolver.resolve(
         BotIntelligence.MONKEY,
-        BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER),
+        BotProfile.Intermediate(IntermediateTemperament.CONSERVATIVE),
       ),
     )
 
-    val defaultBeginner =
-      resolver.resolve(BotIntelligence.BEGINNER).shouldBeInstanceOf<BeginnerBotStrategy>()
-    defaultBeginner.personality shouldBe BeginnerPersonality.BALANCED
+    assertSame(BeginnerBotStrategy, resolver.resolve(BotIntelligence.BEGINNER))
+    assertSame(BeginnerBotStrategy, resolver.resolve(BotIntelligence.BEGINNER, null))
     assertSame(
-      defaultBeginner,
-      resolver.resolve(BotIntelligence.BEGINNER, BotProfile.Beginner(BeginnerPersonality.BALANCED)),
-    )
-
-    for (personality in BeginnerPersonality.entries) {
-      val profile = BotProfile.Beginner(personality)
-      val first =
-        resolver
-          .resolve(BotIntelligence.BEGINNER, profile)
-          .shouldBeInstanceOf<BeginnerBotStrategy>()
-      val second = resolver.resolve(BotIntelligence.BEGINNER, profile)
-      first.personality shouldBe personality
-      assertSame(first, second)
-    }
-
-    // Mismatched profile type on Beginner falls back to BALANCED.
-    assertSame(
-      defaultBeginner,
+      BeginnerBotStrategy,
       resolver.resolve(
         BotIntelligence.BEGINNER,
         BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE),
@@ -63,13 +45,6 @@ class BotStrategiesTest {
       resolver.resolve(
         BotIntelligence.INTERMEDIATE,
         BotProfile.Intermediate(IntermediateTemperament.BALANCED),
-      ),
-    )
-    assertSame(
-      defaultIntermediate,
-      resolver.resolve(
-        BotIntelligence.INTERMEDIATE,
-        BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER),
       ),
     )
 
@@ -98,7 +73,7 @@ class BotStrategiesTest {
   @Test
   fun botStrategyResolverSupportsSamConversionAndOneArgOverload() {
     var capturedTier: BotIntelligence? = null
-    var capturedProfile: BotProfile? = BotProfile.Beginner(BeginnerPersonality.HIGH_ROLLER)
+    var capturedProfile: BotProfile? = BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE)
     val customResolver = BotStrategyResolver { tier, profile ->
       capturedTier = tier
       capturedProfile = profile
@@ -111,14 +86,12 @@ class BotStrategiesTest {
   }
 
   @Test
-  fun assignProfilesDealsUniqueBeginnerAndIntermediateProfilesAndPreservesValidExistingEntries() {
+  fun assignProfilesDealsOnlyIntermediateProfilesAndPreservesValidExistingEntries() {
     val sixBeginnerBots =
       List(YahtzeeRules.MAX_PLAYERS) { idx ->
         PlayerScorecard("Bot ${idx + 1}", type = PlayerType.Bot(BotIntelligence.BEGINNER))
       }
-    val dealt = BotStrategies.assignProfiles(sixBeginnerBots, random = Random(99))
-    dealt.keys shouldBe (0 until 6).toSet()
-    dealt.values.toSet() shouldBe BeginnerPersonality.entries.map(BotProfile::Beginner).toSet()
+    BotStrategies.assignProfiles(sixBeginnerBots, random = Random(99)) shouldBe emptyMap()
 
     val fourIntermediateBots =
       List(4) { idx ->
@@ -146,18 +119,15 @@ class BotStrategiesTest {
         players = mixed,
         existing =
           mapOf(
-            0 to BotProfile.Beginner(BeginnerPersonality.BALANCED), // Human -> ignored
-            1 to BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER), // Monkey -> ignored
-            2 to BotProfile.Beginner(BeginnerPersonality.YAHTZEE_DREAMER), // Kept
+            0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED), // Human -> ignored
+            1 to BotProfile.Intermediate(IntermediateTemperament.CONSERVATIVE), // Monkey -> ignored
+            2 to BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE), // Beginner -> ignored
             4 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED), // Kept
-            5 to BotProfile.Beginner(BeginnerPersonality.HIGH_ROLLER), // Wrong tier -> replaced
-            9 to BotProfile.Beginner(BeginnerPersonality.HIGH_ROLLER), // Out of range -> ignored
+            9 to BotProfile.Intermediate(IntermediateTemperament.AGGRESSIVE), // Out of range
           ),
         random = Random(7),
       )
-    preserved.keys shouldBe setOf(2, 3, 4, 5)
-    preserved[2] shouldBe BotProfile.Beginner(BeginnerPersonality.YAHTZEE_DREAMER)
-    (preserved[3] != BotProfile.Beginner(BeginnerPersonality.YAHTZEE_DREAMER)).shouldBeTrue()
+    preserved.keys shouldBe setOf(4, 5)
     preserved[4] shouldBe BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED)
     val seat5 = preserved[5].shouldBeInstanceOf<BotProfile.Intermediate>()
     (seat5.temperament != IntermediateTemperament.BONUS_MINDED).shouldBeTrue()
@@ -166,6 +136,7 @@ class BotStrategiesTest {
       listOf(
         PlayerScorecard("Alice", type = PlayerType.Human),
         PlayerScorecard("Monkey", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard("Beginner", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
         PlayerScorecard("Advanced", type = PlayerType.Bot(BotIntelligence.ADVANCED)),
         PlayerScorecard("Expert", type = PlayerType.Bot(BotIntelligence.EXPERT)),
       ),
@@ -173,14 +144,7 @@ class BotStrategiesTest {
   }
 
   @Test
-  fun encodeAndDecodeProfilePreserveExactWireTokensAndValidateTier() {
-    for (personality in BeginnerPersonality.entries) {
-      val profile = BotProfile.Beginner(personality)
-      val token = BotStrategies.encodeProfile(profile)
-      token shouldBe personality.name
-      BotStrategies.decodeProfile(BotIntelligence.BEGINNER, token) shouldBe profile
-    }
-
+  fun encodeAndDecodeProfilePreserveExactWireTokensAndIgnoreLegacyBeginnerTokens() {
     for (temperament in IntermediateTemperament.entries) {
       val profile = BotProfile.Intermediate(temperament)
       val token = BotStrategies.encodeProfile(profile)
@@ -188,9 +152,22 @@ class BotStrategiesTest {
       BotStrategies.decodeProfile(BotIntelligence.INTERMEDIATE, token) shouldBe profile
     }
 
+    // Legacy persisted Beginner personality tokens cleanly decode to null.
+    val legacyBeginnerTokens =
+      listOf(
+        "BALANCED",
+        "STRAIGHT_FAN",
+        "SAFE_SCORER",
+        "YAHTZEE_DREAMER",
+        "UPPER_HUNTER",
+        "HIGH_ROLLER",
+      )
+    for (token in legacyBeginnerTokens) {
+      BotStrategies.decodeProfile(BotIntelligence.BEGINNER, token) shouldBe null
+    }
     BotStrategies.decodeProfile(BotIntelligence.BEGINNER, "UNKNOWN") shouldBe null
-    BotStrategies.decodeProfile(BotIntelligence.BEGINNER, "balanced") shouldBe null
     BotStrategies.decodeProfile(BotIntelligence.BEGINNER, "AGGRESSIVE") shouldBe null
+
     BotStrategies.decodeProfile(BotIntelligence.MONKEY, "BALANCED") shouldBe null
     BotStrategies.decodeProfile(BotIntelligence.INTERMEDIATE, "SAFE_SCORER") shouldBe null
     BotStrategies.decodeProfile(BotIntelligence.INTERMEDIATE, "balanced") shouldBe null

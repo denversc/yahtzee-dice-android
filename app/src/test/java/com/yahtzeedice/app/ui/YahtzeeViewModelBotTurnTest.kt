@@ -1,10 +1,8 @@
 package com.yahtzeedice.app.ui
 
-import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.BotIntent
-import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.bot.BotStrategy
 import com.yahtzeedice.app.bot.BotStrategyResolver
 import com.yahtzeedice.app.data.AppSettings
@@ -631,23 +629,32 @@ class YahtzeeViewModelBotTurnTest {
   @Test
   fun beginnerStickyHoldSkipsToggleDelaysWhenRerollProducesDuplicateFace() = runTest {
     val timing = BotTurnTiming()
+    // Small Straight is already filled while Large Straight is open:
     // Roll 1: [1, 5, 3, 4, 6] -> holds 3-4-5-6 at [F, T, T, T, T].
     // Roll 2 (rerolling index 0): rolls 3 -> [3, 5, 3, 4, 6].
     //   Sticky keeps [F, T, T, T, T] (0 changed indices) and immediately rolls Roll 3 with no
     //   hold-toggle or afterHoldsBeforeRollDelayMs wait.
-    // Roll 3 (rerolling index 0): rolls 1 -> [1, 5, 3, 4, 6] -> scores Small Straight.
+    // Roll 3 (rerolling index 0): rolls 1 -> [1, 5, 3, 4, 6] -> scores a Roll 3 category.
     val rolls = ArrayDeque(listOf(1, 5, 3, 4, 6, 3, 1))
     val botGame =
-      YahtzeeRules.startNewGame(
-        listOf(
-          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
-          SetupPlayer("Alice", PlayerType.Human),
-        ),
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = mapOf(YahtzeeCategory.SMALL_STRAIGHT to 30),
+              type = PlayerType.Bot(BotIntelligence.BEGINNER),
+              colorIndex = 0,
+            ),
+            PlayerScorecard(name = "Alice", type = PlayerType.Human, colorIndex = 1),
+          ),
+        currentPlayerIndex = 0,
+        rollCount = 0,
       )
     val viewModel =
       createBotViewModel(
         game = botGame,
-        botProfiles = mapOf(0 to BotProfile.Beginner(BeginnerPersonality.BALANCED)),
         settings = AppSettings(rollAnimationEnabled = false),
         botTurnTiming = timing,
         decisionDispatcher = mainDispatcherRule.dispatcher,
