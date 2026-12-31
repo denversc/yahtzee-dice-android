@@ -2,6 +2,7 @@
 <resources>
   <string name="app_name">Yahtzee Dice</string>
   <string name="navigate_back">Back</string>
+  <string name="held_badge">HELD</string>
   <string name="version_label">Yahtzee Dice v%1$s</string>
   <string name="settings_title">Settings</string>
   <string name="settings_section_appearance">Appearance</string>
