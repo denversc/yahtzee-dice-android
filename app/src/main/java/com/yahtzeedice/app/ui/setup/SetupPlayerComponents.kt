@@ -2,7 +2,6 @@ package com.yahtzeedice.app.ui.setup
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -171,6 +171,7 @@ private fun HumanSetupField(
   modifier: Modifier = Modifier,
 ) {
   var textFieldValue by remember { mutableStateOf(TextFieldValue(text = name)) }
+  val activePalette = rememberPlayerPalette(colorIndex)
 
   LaunchedEffect(name) {
     if (name != textFieldValue.text) {
@@ -200,6 +201,14 @@ private fun HumanSetupField(
     },
     singleLine = true,
     label = { Text(stringResource(R.string.setup_player_field_label)) },
+    colors =
+      OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = activePalette.accent,
+        unfocusedBorderColor = activePalette.accent.copy(alpha = 0.7f),
+        focusedLabelColor = activePalette.accent,
+        unfocusedLabelColor = activePalette.accent.copy(alpha = 0.85f),
+        cursorColor = activePalette.accent,
+      ),
     trailingIcon = {
       PlayerColorSwatchButton(
         selectedColorIndex = colorIndex,
@@ -240,11 +249,12 @@ private fun BotSetupCard(
 ) {
   val tierLabel = stringResource(tier.presentation().labelRes)
   val clickDescription = stringResource(R.string.bot_tier_change_description, tierLabel)
+  val activePalette = rememberPlayerPalette(colorIndex)
   Surface(
     onClick = { onExpandChange(true) },
     shape = RoundedCornerShape(4.dp),
     color = Color.Transparent,
-    border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
+    border = BorderStroke(width = 1.dp, color = activePalette.accent.copy(alpha = 0.7f)),
     modifier =
       modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
         contentDescription = clickDescription
@@ -281,7 +291,7 @@ private fun BotSetupCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier =
-          Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
       ) {
         BotCardLabel()
         Row(
@@ -308,6 +318,28 @@ private fun BotSetupCard(
 }
 
 @Composable
+private fun rememberPlayerPalette(colorIndex: Int) =
+  rememberPlayerPalettes()[Math.floorMod(colorIndex, SetupPlayers.COLOR_SLOT_COUNT)]
+
+@Composable
+private fun rememberPlayerPalettes() =
+  with(MaterialTheme.colorScheme) {
+    val isDark = LocalIsDarkTheme.current
+    remember(primary, onPrimary, primaryContainer, onPrimaryContainer, isDark) {
+      List(SetupPlayers.COLOR_SLOT_COUNT) { slot ->
+        harmonizedBotAccentPalette(
+          primary = primary,
+          onPrimary = onPrimary,
+          primaryContainer = primaryContainer,
+          onPrimaryContainer = onPrimaryContainer,
+          botOrdinal = slot,
+          isDark = isDark,
+        )
+      }
+    }
+  }
+
+@Composable
 private fun PlayerColorSwatchButton(
   selectedColorIndex: Int,
   contentDescription: String,
@@ -316,28 +348,8 @@ private fun PlayerColorSwatchButton(
   onSelectColor: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val colorScheme = MaterialTheme.colorScheme
-  val isDark = LocalIsDarkTheme.current
   val normalizedSelected = Math.floorMod(selectedColorIndex, SetupPlayers.COLOR_SLOT_COUNT)
-  val palettes =
-    remember(
-      colorScheme.primary,
-      colorScheme.onPrimary,
-      colorScheme.primaryContainer,
-      colorScheme.onPrimaryContainer,
-      isDark,
-    ) {
-      List(SetupPlayers.COLOR_SLOT_COUNT) { slot ->
-        harmonizedBotAccentPalette(
-          primary = colorScheme.primary,
-          onPrimary = colorScheme.onPrimary,
-          primaryContainer = colorScheme.primaryContainer,
-          onPrimaryContainer = colorScheme.onPrimaryContainer,
-          botOrdinal = slot,
-          isDark = isDark,
-        )
-      }
-    }
+  val palettes = rememberPlayerPalettes()
   val activePalette = palettes[normalizedSelected]
 
   Box(modifier = modifier) {
@@ -374,17 +386,6 @@ private fun PlayerColorSwatchButton(
                   Modifier.size(36.dp)
                     .clip(CircleShape)
                     .background(palette.accent)
-                    .then(
-                      if (isSelected) {
-                        Modifier.border(
-                          width = 2.dp,
-                          color = colorScheme.onSurface,
-                          shape = CircleShape,
-                        )
-                      } else {
-                        Modifier
-                      },
-                    )
                     .semantics { this.contentDescription = optionDescription }
                     .clickable(
                       role = Role.Button,
