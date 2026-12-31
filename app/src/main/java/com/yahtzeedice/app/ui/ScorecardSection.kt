@@ -206,7 +206,6 @@ internal fun ScorecardSection(
             bonusPopScaleProvider = bonusPopScaleProvider,
             metrics = metrics,
             colors = colors,
-            isSinglePlayer = true,
             onBonusCellPositioned = onBonusCellPositioned,
             onScoreCategory = onScoreCategory,
             onRowLongPress = onRowLongPress,
@@ -283,7 +282,6 @@ internal fun ScorecardSection(
             bonusPopScaleProvider = bonusPopScaleProvider,
             metrics = metrics,
             colors = colors,
-            isSinglePlayer = false,
             onBonusCellPositioned = onBonusCellPositioned,
             onScoreCategory = onScoreCategory,
             onRowLongPress = onRowLongPress,
@@ -330,8 +328,8 @@ internal fun ScorecardSection(
         // Continuous 2.dp primary frame around highlighted player column(s) from Upper through TOT.
         if (highlightedPlayers.isNotEmpty()) {
           Canvas(modifier = Modifier.matchParentSize()) {
-            val tick = outlineLayoutTick
-            if (tick < 0) return@Canvas
+            // Read layout tick so Compose redraws when measured column bounds change.
+            @Suppress("UNUSED_EXPRESSION") outlineLayoutTick
             val rootOffset = outlineCoords.sectionRootOffset
             val upperTop = outlineCoords.upperCardTopInRoot - rootOffset.y
             val totalBottom = outlineCoords.totalCardBottomInRoot - rootOffset.y
@@ -375,7 +373,8 @@ private fun MultiplayerHeaderStrip(
 ) {
   val playerCount = players.size
   val headerLabels = multiplayerHeaderLabels(players)
-  val botIconSize = (headerFontSize.value * 1.05f).dp.coerceIn(10.dp, 14.dp)
+  val botIconSize =
+    with(LocalDensity.current) { (headerFontSize * 1.05f).toDp() }.coerceIn(10.dp, 16.dp)
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
@@ -466,7 +465,6 @@ private fun UpperScorecardCard(
   bonusPopScaleProvider: () -> Float,
   metrics: ScorecardMetrics,
   colors: ScorecardColors,
-  isSinglePlayer: Boolean,
   onBonusCellPositioned: (Int, Offset) -> Unit,
   onScoreCategory: (YahtzeeCategory) -> Unit,
   onRowLongPress: (ScoringHelpTarget) -> Unit,
@@ -477,7 +475,7 @@ private fun UpperScorecardCard(
   val iconColWidth = metrics.iconColWidthDp.dp
   val iconSize = metrics.iconSizeDp.dp
   val cellFontSize = metrics.cellFontSizeSp.sp
-  val bonusProgressFontSize = metrics.bonusProgressFontSizeSp(isSinglePlayer).sp
+  val bonusProgressFontSize = metrics.bonusProgressFontSizeSp.sp
   val minRowHeight = metrics.minRowHeightDp.dp
   val surfaceModifier =
     if (onUpperTopPositioned != null) {

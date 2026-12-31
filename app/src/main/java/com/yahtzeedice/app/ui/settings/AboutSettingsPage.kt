@@ -59,16 +59,8 @@ private val ABOUT_ICON_SIZE = 72.dp
 private val ABOUT_ICON_LAYER_SIZE = 108.dp
 private val ABOUT_ICON_SHAPE = RoundedCornerShape(18.dp)
 
-internal data class AppBuildInfo(
-  val versionName: String = BuildConfig.VERSION_NAME,
-  val buildTimeUtc: String = BuildConfig.BUILD_TIME_UTC,
-)
-
 @Composable
-internal fun AboutSettingsPage(
-  innerPadding: PaddingValues,
-  buildInfo: AppBuildInfo = AppBuildInfo(),
-) {
+internal fun AboutSettingsPage(innerPadding: PaddingValues) {
   SettingsSubpageColumn(innerPadding = innerPadding) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -92,11 +84,11 @@ internal fun AboutSettingsPage(
       }
       Spacer(modifier = Modifier.size(6.dp))
       Text(
-        text = stringResource(R.string.version_label, buildInfo.versionName),
+        text = stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
         style = MaterialTheme.typography.titleMedium,
       )
       Text(
-        text = buildInfo.buildTimeUtc,
+        text = BuildConfig.BUILD_TIME_UTC,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

@@ -19,20 +19,15 @@ private const val SAVED_CATEGORY_PREFIX = "CAT:"
 /** Precomputed scorecard sizing and typography metrics in pure dp/sp units. */
 data class ScorecardMetrics(
   val useScroll: Boolean,
-  val rowHeightDp: Float,
   val minRowHeightDp: Float,
   val iconSizeDp: Float,
   val iconColWidthDp: Float,
   val cellFontSizeSp: Float,
-  val soloBonusProgressFontSizeSp: Float,
-  val multiBonusProgressFontSizeSp: Float,
+  val bonusProgressFontSizeSp: Float,
   val headerFontSizeSp: Float,
   val pillWidthDp: Float,
   val pillHeightDp: Float,
-) {
-  fun bonusProgressFontSizeSp(isSinglePlayer: Boolean): Float =
-    if (isSinglePlayer) soloBonusProgressFontSizeSp else multiBonusProgressFontSizeSp
-}
+)
 
 /**
  * Computes responsive scorecard geometry and typography for [playerCount] players within the
@@ -74,19 +69,17 @@ fun computeScorecardMetrics(
     val cellFontSizeSp = targetFontDp / safeFontScale
     // Clamp bonus progress floor in dp BEFORE dividing by fontScale so "36/63" never exceeds
     // regular score text at large system font scales.
-    val soloBonusProgressFontSizeSp = (targetFontDp * 0.62f).coerceAtLeast(13f) / safeFontScale
+    val bonusProgressFontSizeSp = (targetFontDp * 0.62f).coerceAtLeast(13f) / safeFontScale
     val pillHeightDp = (rowHeightDp * 0.72f).coerceIn(28f, 54f)
     val pillWidthDp = (rowHeightDp * 1.25f).coerceIn(56f, 96f)
 
     return ScorecardMetrics(
       useScroll = useScroll,
-      rowHeightDp = rowHeightDp,
       minRowHeightDp = minRowHeightDp,
       iconSizeDp = iconSizeDp,
       iconColWidthDp = iconColWidthDp,
       cellFontSizeSp = cellFontSizeSp,
-      soloBonusProgressFontSizeSp = soloBonusProgressFontSizeSp,
-      multiBonusProgressFontSizeSp = soloBonusProgressFontSizeSp,
+      bonusProgressFontSizeSp = bonusProgressFontSizeSp,
       headerFontSizeSp = 12f,
       pillWidthDp = pillWidthDp,
       pillHeightDp = pillHeightDp,
@@ -118,22 +111,19 @@ fun computeScorecardMetrics(
   val baseDp = (if (safePlayerCount == 2) 14f else 13f) * safeFontScale
   val targetFontDp = min(maxOf(matchIconDp, baseDp), maxRowFontDp).coerceAtLeast(14f)
   val cellFontSizeSp = targetFontDp / safeFontScale
-  val soloBonusProgressFontSizeSp = (targetFontDp * 0.62f).coerceAtLeast(13f) / safeFontScale
   val fitProgressDp = ((estimatedColWidthDp - 8f) / 3.05f).coerceAtLeast(11f)
-  val multiBonusProgressFontSizeSp = min(targetFontDp, fitProgressDp) / safeFontScale
+  val bonusProgressFontSizeSp = min(targetFontDp, fitProgressDp) / safeFontScale
   val pillHeightDp =
     (rowHeightDp - 8f).coerceAtLeast(targetFontDp + 8f).coerceAtMost(rowHeightDp - 4f)
   val pillWidthDp = (estimatedColWidthDp * 0.80f).coerceIn(42f, 90f)
 
   return ScorecardMetrics(
     useScroll = useScroll,
-    rowHeightDp = rowHeightDp,
     minRowHeightDp = minRowHeightDp,
     iconSizeDp = iconSizeDp,
     iconColWidthDp = iconColWidthDp,
     cellFontSizeSp = cellFontSizeSp,
-    soloBonusProgressFontSizeSp = soloBonusProgressFontSizeSp,
-    multiBonusProgressFontSizeSp = multiBonusProgressFontSizeSp,
+    bonusProgressFontSizeSp = bonusProgressFontSizeSp,
     headerFontSizeSp = headerFontSizeSp,
     pillWidthDp = pillWidthDp,
     pillHeightDp = pillHeightDp,
@@ -223,15 +213,6 @@ fun detectNewUpperBonusPlayer(
     }
   }
   return null
-}
-
-/** Returns whether recording [category] on the current turn will fill the final open cell. */
-fun willScoringFinishGame(game: YahtzeeGameState, category: YahtzeeCategory): Boolean {
-  val player = game.currentPlayer ?: return false
-  if (category in player.scores) return false
-  val totalSlots = game.players.size * YahtzeeCategory.entries.size
-  val filledSlots = game.players.sumOf { it.scores.size }
-  return filledSlots + 1 >= totalSlots
 }
 
 /**

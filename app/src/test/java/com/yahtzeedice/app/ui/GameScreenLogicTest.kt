@@ -43,8 +43,7 @@ class GameScreenLogicTest {
 
           // Bug Fix #8: clamping in dp before dividing by fontScale guarantees bonus progress
           // never exceeds regular score text even at 2.0x fontScale.
-          metrics.soloBonusProgressFontSizeSp shouldBeLessThanOrEqual metrics.cellFontSizeSp
-          metrics.multiBonusProgressFontSizeSp shouldBeLessThanOrEqual metrics.cellFontSizeSp
+          metrics.bonusProgressFontSizeSp shouldBeLessThanOrEqual metrics.cellFontSizeSp
           metrics.iconSizeDp shouldBeGreaterThanOrEqual 21f
           metrics.iconColWidthDp shouldBeGreaterThanOrEqual MIN_ICON_COLUMN_WIDTH_DP
           metrics.minRowHeightDp shouldBeGreaterThanOrEqual MIN_ROW_HEIGHT_DP
@@ -66,8 +65,8 @@ class GameScreenLogicTest {
       )
     compactSolo2x.useScroll.shouldBeTrue()
     // Rendered dp sizes = sp * fontScale; regular score is ~20.16dp and bonus progress is 13dp.
-    compactSolo2x.soloBonusProgressFontSizeSp shouldBeLessThanOrEqual compactSolo2x.cellFontSizeSp
-    (compactSolo2x.soloBonusProgressFontSizeSp * 2.0f) shouldBe 13f
+    compactSolo2x.bonusProgressFontSizeSp shouldBeLessThanOrEqual compactSolo2x.cellFontSizeSp
+    (compactSolo2x.bonusProgressFontSizeSp * 2.0f) shouldBe 13f
 
     val tallSolo1x =
       computeScorecardMetrics(
@@ -220,55 +219,6 @@ class GameScreenLogicTest {
     // Restart / Play Again (all reset to 0) does not fire.
     detectNewUpperBonusPlayer(listOf(35, 35), listOf(PlayerScorecard("Alice"), bobNoBonus))
       .shouldBeNull()
-  }
-
-  @Test
-  fun willScoringFinishGameDetectsFinalOpenSlotOnly() {
-    val twelveScores =
-      YahtzeeCategory.entries.filter { it != YahtzeeCategory.CHANCE }.associateWith { 10 }
-    val elevenScores =
-      YahtzeeCategory.entries
-        .filter { it != YahtzeeCategory.CHANCE && it != YahtzeeCategory.YAHTZEE }
-        .associateWith { 10 }
-    val completeScores = YahtzeeCategory.entries.associateWith { 10 }
-
-    val soloFinalTurn =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players = listOf(PlayerScorecard("Solo", scores = twelveScores)),
-        currentPlayerIndex = 0,
-        rollCount = 1,
-      )
-    willScoringFinishGame(soloFinalTurn, YahtzeeCategory.CHANCE).shouldBeTrue()
-    willScoringFinishGame(soloFinalTurn, YahtzeeCategory.ONES).shouldBeFalse()
-
-    val soloNotFinal =
-      soloFinalTurn.copy(players = listOf(PlayerScorecard("Solo", scores = elevenScores)))
-    willScoringFinishGame(soloNotFinal, YahtzeeCategory.CHANCE).shouldBeFalse()
-
-    val multiFinalTurn =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(
-            PlayerScorecard("Alice", scores = completeScores),
-            PlayerScorecard("Bob", scores = twelveScores),
-          ),
-        currentPlayerIndex = 1,
-        rollCount = 1,
-      )
-    willScoringFinishGame(multiFinalTurn, YahtzeeCategory.CHANCE).shouldBeTrue()
-
-    val multiSecondToLast =
-      multiFinalTurn.copy(
-        players =
-          listOf(
-            PlayerScorecard("Alice", scores = twelveScores),
-            PlayerScorecard("Bob", scores = twelveScores),
-          ),
-        currentPlayerIndex = 0,
-      )
-    willScoringFinishGame(multiSecondToLast, YahtzeeCategory.CHANCE).shouldBeFalse()
   }
 
   @Test

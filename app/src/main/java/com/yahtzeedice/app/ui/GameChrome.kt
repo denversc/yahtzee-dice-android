@@ -85,7 +85,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -114,8 +113,6 @@ internal fun Modifier.soundGatedClickable(
   enabled: Boolean,
   role: Role? = null,
   mergeDescendants: Boolean = false,
-  contentDescription: String? = null,
-  onClickLabel: String? = null,
   onLongClickLabel: String? = null,
   onClick: () -> Unit,
   onLongClick: (() -> Unit)? = null,
@@ -125,8 +122,6 @@ internal fun Modifier.soundGatedClickable(
       enabled = enabled,
       role = role,
       mergeDescendants = mergeDescendants,
-      contentDescription = contentDescription,
-      onClickLabel = onClickLabel,
       onLongClickLabel = onLongClickLabel,
       onClick = onClick,
       onLongClick = onLongClick,
@@ -136,8 +131,6 @@ private data class SoundGatedClickableElement(
   val enabled: Boolean,
   val role: Role?,
   val mergeDescendants: Boolean,
-  val contentDescription: String?,
-  val onClickLabel: String?,
   val onLongClickLabel: String?,
   val onClick: () -> Unit,
   val onLongClick: (() -> Unit)?,
@@ -147,8 +140,6 @@ private data class SoundGatedClickableElement(
       enabled = enabled,
       nodeRole = role,
       mergeDescendants = mergeDescendants,
-      nodeContentDescription = contentDescription,
-      onClickLabel = onClickLabel,
       onLongClickLabel = onLongClickLabel,
       onClickAction = onClick,
       onLongClickAction = onLongClick,
@@ -159,8 +150,6 @@ private data class SoundGatedClickableElement(
       enabled = enabled,
       role = role,
       mergeDescendants = mergeDescendants,
-      contentDescription = contentDescription,
-      onClickLabel = onClickLabel,
       onLongClickLabel = onLongClickLabel,
       onClick = onClick,
       onLongClick = onLongClick,
@@ -172,8 +161,6 @@ private data class SoundGatedClickableElement(
     properties["enabled"] = enabled
     properties["role"] = role
     properties["mergeDescendants"] = mergeDescendants
-    properties["contentDescription"] = contentDescription
-    properties["onClickLabel"] = onClickLabel
     properties["onLongClickLabel"] = onLongClickLabel
     properties["onClick"] = onClick
     properties["onLongClick"] = onLongClick
@@ -184,8 +171,6 @@ private class SoundGatedClickableNode(
   private var enabled: Boolean,
   private var nodeRole: Role?,
   private var mergeDescendants: Boolean,
-  private var nodeContentDescription: String?,
-  private var onClickLabel: String?,
   private var onLongClickLabel: String?,
   private var onClickAction: () -> Unit,
   private var onLongClickAction: (() -> Unit)?,
@@ -249,8 +234,6 @@ private class SoundGatedClickableNode(
     enabled: Boolean,
     role: Role?,
     mergeDescendants: Boolean,
-    contentDescription: String?,
-    onClickLabel: String?,
     onLongClickLabel: String?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
@@ -263,8 +246,6 @@ private class SoundGatedClickableNode(
       this.enabled != enabled ||
         this.nodeRole != role ||
         this.mergeDescendants != mergeDescendants ||
-        this.nodeContentDescription != contentDescription ||
-        this.onClickLabel != onClickLabel ||
         this.onLongClickLabel != onLongClickLabel ||
         longClickPresenceChanged
 
@@ -275,8 +256,6 @@ private class SoundGatedClickableNode(
     this.enabled = enabled
     this.nodeRole = role
     this.mergeDescendants = mergeDescendants
-    this.nodeContentDescription = contentDescription
-    this.onClickLabel = onClickLabel
     this.onLongClickLabel = onLongClickLabel
     this.onClickAction = onClick
     this.onLongClickAction = onLongClick
@@ -298,9 +277,8 @@ private class SoundGatedClickableNode(
 
   override fun SemanticsPropertyReceiver.applySemantics() {
     nodeRole?.let { role = it }
-    nodeContentDescription?.let { contentDescription = it }
     if (enabled) {
-      onClick(label = onClickLabel) {
+      onClick {
         onClickAction()
         true
       }

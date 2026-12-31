@@ -16,7 +16,7 @@ import kotlin.math.sin
  * - 3 bots: `0°, 120°, 240°` (exact triadic symmetry)
  * - 6 bots: uniform `60°` wheel coverage with `120°–180°` jumps between consecutive bots `1→5`.
  */
-internal val BOT_ACCENT_HUE_OFFSETS_DEG = floatArrayOf(0f, 120f, 240f, 60f, 180f, 300f)
+private val BOT_ACCENT_HUE_OFFSETS_DEG = floatArrayOf(0f, 120f, 240f, 60f, 180f, 300f)
 
 private const val MONOCHROME_CHROMA_THRESHOLD = 0.055f
 private const val ACHROMATIC_HUE_THRESHOLD = 0.01f
@@ -185,4 +185,4 @@ private fun srgbChannelToLinear(c: Double): Double =
   if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
 
 private fun linearToSrgbChannel(c: Double): Double =
-  if (c <= 0.0031308) 12.92 * c else 1.055 * c.coerceAtLeast(0.0).pow(1.0 / 2.4) - 0.055
+  if (c <= 0.0031308) 12.92 * c else 1.055 * c.pow(1.0 / 2.4) - 0.055

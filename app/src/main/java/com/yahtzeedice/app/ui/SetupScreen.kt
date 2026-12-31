@@ -83,7 +83,6 @@ fun SetupScreen(
   onRemovePlayer: (Int) -> Unit,
   onStartGame: () -> Unit,
   onCancel: () -> Unit,
-  versionName: String = BuildConfig.VERSION_NAME,
 ) {
   BackHandler(enabled = canCancel, onBack = onCancel)
 
@@ -145,7 +144,7 @@ fun SetupScreen(
 
     Spacer(modifier = Modifier.height(20.dp))
     Text(
-      text = "v$versionName",
+      text = "v${BuildConfig.VERSION_NAME}",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
