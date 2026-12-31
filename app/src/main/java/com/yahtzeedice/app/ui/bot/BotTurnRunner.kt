@@ -14,6 +14,7 @@ import com.yahtzeedice.app.ui.YahtzeeUiState
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -80,7 +81,11 @@ internal class BotTurnRunner(
       botRunnerJob?.cancel()
       botRunnerJob = null
     } else if (botRunnerJob?.isActive != true) {
-      botRunnerJob = scope.launch { runBotTurnsLoop() }
+      // Assign botRunnerJob before starting so eager dispatchers (Android's
+      // Dispatchers.Main.immediate) observe botRunnerJob === currentJob on entry.
+      val job = scope.launch(start = CoroutineStart.LAZY) { runBotTurnsLoop() }
+      botRunnerJob = job
+      job.start()
     }
   }
 

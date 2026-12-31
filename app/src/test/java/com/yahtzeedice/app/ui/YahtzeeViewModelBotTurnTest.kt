@@ -22,12 +22,15 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.bot.BotIntentFormatter
 import io.kotest.matchers.shouldBe
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
@@ -839,5 +842,48 @@ class YahtzeeViewModelBotTurnTest {
         PlayerType.Bot(BotIntelligence.EXPERT),
       )
     replayed.game.players.all { it.isComplete } shouldBe true
+  }
+
+  @Test
+  fun soloBotGameStartsAutomaticallyUnderEagerMainDispatcher() = runTest {
+    val eagerDispatcher = UnconfinedTestDispatcher(testScheduler)
+    Dispatchers.setMain(eagerDispatcher)
+    try {
+      val dieRng = Random(42)
+      val persistence =
+        FakeGamePersistence(
+          PersistedData(
+            session =
+              GameSession(
+                state = YahtzeeGameState(phase = GamePhase.SETUP),
+                lastPlayers =
+                  listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))),
+              ),
+            settings = AppSettings(rollAnimationEnabled = false),
+          ),
+        )
+      val viewModel =
+        YahtzeeViewModel(
+          persistence = persistence,
+          botTurnTiming = FAST_BOT_TURN_TIMING,
+          botRandom = Random(42),
+          botDecisionRandom = Random(99),
+          decisionDispatcher = eagerDispatcher,
+          nextDie = { dieRng.nextInt(1, 7) },
+        )
+      viewModel.setBotExecutionActive(true)
+      viewModel.startGameFromSetup()
+
+      // Advance past the initial turn-start delay so the solo bot must roll on its own.
+      advanceTimeBy(FAST_BOT_TURN_TIMING.turnStartDelayMs)
+      runCurrent()
+      viewModel.uiState.value.game.rollCount shouldBe 1
+
+      advanceUntilIdle()
+      viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
+      viewModel.uiState.value.game.players.single().isComplete shouldBe true
+    } finally {
+      Dispatchers.setMain(mainDispatcherRule.dispatcher)
+    }
   }
 }
