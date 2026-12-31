@@ -150,9 +150,9 @@ internal fun BotStatusCard(
       null
     }
 
-  // One-bounce interior sheen at the start of every bot turn (Human -> Bot, Bot -> Bot, or Turn 1
-  // of a new game / Play Again), never replaying on rotation, overlay returns, or cold app resume,
-  // and continuing cleanly after the bot begins rolling.
+  // One left-to-right interior sheen at the start of every bot turn (Human -> Bot, Bot -> Bot, or
+  // Turn 1 of a new game / Play Again), never replaying on rotation, overlay returns, or cold app
+  // resume, and continuing cleanly after the bot begins rolling.
   val sweepProgress = remember { Animatable(0f) }
   LaunchedEffect(turnStartSequence) {
     if (turnStartSequence <= 0 || !latestConsumeTurnSheen(turnStartSequence)) {
@@ -165,11 +165,6 @@ internal fun BotStatusCard(
     sweepProgress.snapTo(0f)
     sweepProgress.animateTo(
       targetValue = 1f,
-      animationSpec =
-        tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
-    )
-    sweepProgress.animateTo(
-      targetValue = 0f,
       animationSpec =
         tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
     )
