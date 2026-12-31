@@ -6,8 +6,10 @@ subproject).
 
 ## Overview & Design Philosophy
 
-**Beginner** sits above **Monkey** (pure random play) and below future **Intermediate** (strategic
-human) and **Expert** (near-optimal solver) tiers.
+**Beginner** is Tier 2 of the 5-tier bot intelligence ladder (**Monkey**, **Beginner**,
+**Intermediate**, **Advanced**, **Expert**), sitting above **Monkey** (pure random play) and below
+**Intermediate** (see [bot-intermediate.md](bot-intermediate.md)) and future **Advanced** and
+**Expert** tiers.
 
 - **Archetype (`Greedy`)**: Plays like an intuitive casual player focused purely on maximizing the
   current turn's hand and immediate score. It does **not** perform long-term planning—specifically,
@@ -16,8 +18,10 @@ human) and **Expert** (near-optimal solver) tiers.
 - **Scorecard awareness (`Aware`)**: Before holding dice toward any pattern, Beginner checks whether
   at least one category that rewards that pattern is still open on its scorecard, so it never wastes
   rolls chasing already-filled categories.
-- **Determinism**: Given the same `(scorecard, dice, held, rollCount)`, `BeginnerBotStrategy.decide`
-  is completely deterministic and ignores the `Random` parameter.
+- **Reproducibility**: Given the same `(state, personality, random)` seed,
+  `BeginnerBotStrategy.decide` is reproducible—using `random` only for subtle near-tie randomization
+  (see [Personality](#personality-tiebreaks--quirks-hidden-pergamepersisted-nearties) below) so
+  multi-bot games stay varied without drifting out of the Beginner strength band.
 
 ## Decision Flow
 
@@ -231,10 +235,13 @@ per-bot quirks with near-tie randomization:
 
 ## Tier Routing
 
-In `BotStrategies.forIntelligence`:
+In `BotStrategies.resolve`:
 
 - `BotIntelligence.MONKEY` → `MonkeyBotStrategy`
 - `BotIntelligence.BEGINNER` → `BeginnerBotStrategy`
-- `BotIntelligence.INTERMEDIATE` → `MonkeyBotStrategy` _(placeholder until Intermediate is
+- `BotIntelligence.INTERMEDIATE` → `IntermediateBotStrategy` _(see
+  [bot-intermediate.md](bot-intermediate.md))_
+- `BotIntelligence.ADVANCED` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Advanced is
   implemented)_
-- `BotIntelligence.EXPERT` → `MonkeyBotStrategy` _(placeholder until Expert is implemented)_
+- `BotIntelligence.EXPERT` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Expert is
+  implemented)_
