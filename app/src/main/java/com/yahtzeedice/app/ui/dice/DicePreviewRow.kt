@@ -54,7 +54,7 @@ fun StaticDicePreviewRow(
       val w = size.width
       val h = size.height
       val count = faces.size.coerceAtMost(DiceTrayShaderController.MAX_DICE)
-      if (w <= 0f || h <= 0f || count == 0) return@Canvas
+      if (w <= 0f || h <= 0f) return@Canvas
 
       val hPadPx = horizontalPad.toPx()
       val spacingPx = spacing.toPx()

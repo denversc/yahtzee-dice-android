@@ -87,9 +87,6 @@ class DiceTrayShaderControllerTest {
     sink.values["uCamZ"] shouldBe listOf(4f)
     controller.setCameraZ(9.2f)
     sink.values["uCamZ"] shouldBe listOf(9.2f)
-
-    controller.setShadowColor(-0.5f, 0.4f, 1.8f)
-    sink.values["uShadowColor"] shouldBe listOf(0f, 0.4f, 1f)
   }
 
   @Test

@@ -51,7 +51,7 @@ class DiePhysicsTest {
       val lx = rows[2]
       val ly = rows[5]
       val lz = rows[8]
-      val expected = Quat.faceNormal(face)
+      val expected = faceNormal(face)
       assertNear(lx, expected[0], 1e-4f, "inv face $face x")
       assertNear(ly, expected[1], 1e-4f, "inv face $face y")
       assertNear(lz, expected[2], 1e-4f, "inv face $face z")
@@ -102,7 +102,7 @@ class DiePhysicsTest {
       assertNear(end.heightNorm, 0f, 1e-5f, "height")
       assertNear(end.offsetXNorm, 0f, 1e-5f, "offsetX")
       assertNear(end.offsetYNorm, 0f, 1e-5f, "offsetY")
-      val n = Quat.faceNormal(face)
+      val n = faceNormal(face)
       val worldN = end.rotation.rotateVec(n[0], n[1], n[2])
       assertNear(worldN[2], 1f, 1e-4f, "final normal z for face $face")
     }
@@ -221,12 +221,22 @@ class DiePhysicsTest {
   }
 
   @Test
-  fun targetForFaceAndFaceNormalRejectInvalidFaces() {
+  fun targetForFaceRejectsInvalidFaces() {
     for (invalidFace in listOf(-1, 0, 7, 42)) {
       shouldThrow<IllegalArgumentException> { Quat.targetForFace(invalidFace) }
-      shouldThrow<IllegalArgumentException> { Quat.faceNormal(invalidFace) }
     }
   }
+
+  private fun faceNormal(face: Int): FloatArray =
+    when (face) {
+      1 -> floatArrayOf(0f, 0f, 1f)
+      6 -> floatArrayOf(0f, 0f, -1f)
+      2 -> floatArrayOf(0f, 1f, 0f)
+      5 -> floatArrayOf(0f, -1f, 0f)
+      3 -> floatArrayOf(1f, 0f, 0f)
+      4 -> floatArrayOf(-1f, 0f, 0f)
+      else -> throw IllegalArgumentException("Unexpected face $face")
+    }
 
   /**
    * Local right-handed `(u, v, n)` basis for each die face matching `pipField()` in the AGSL
@@ -234,12 +244,12 @@ class DiePhysicsTest {
    */
   private fun shaderFaceBasis(face: Int): Triple<FloatArray, FloatArray, FloatArray> =
     when (face) {
-      1 -> Triple(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 1f, 0f), Quat.faceNormal(1))
-      6 -> Triple(floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, 1f, 0f), Quat.faceNormal(6))
-      2 -> Triple(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 0f, -1f), Quat.faceNormal(2))
-      5 -> Triple(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 0f, 1f), Quat.faceNormal(5))
-      3 -> Triple(floatArrayOf(0f, 0f, -1f), floatArrayOf(0f, 1f, 0f), Quat.faceNormal(3))
-      4 -> Triple(floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 1f, 0f), Quat.faceNormal(4))
+      1 -> Triple(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 1f, 0f), faceNormal(1))
+      6 -> Triple(floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, 1f, 0f), faceNormal(6))
+      2 -> Triple(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 0f, -1f), faceNormal(2))
+      5 -> Triple(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 0f, 1f), faceNormal(5))
+      3 -> Triple(floatArrayOf(0f, 0f, -1f), floatArrayOf(0f, 1f, 0f), faceNormal(3))
+      4 -> Triple(floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 1f, 0f), faceNormal(4))
       else -> throw IllegalArgumentException("Unexpected face $face")
     }
 

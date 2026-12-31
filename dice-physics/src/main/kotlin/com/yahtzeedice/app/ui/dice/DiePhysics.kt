@@ -112,18 +112,6 @@ data class Quat(
       if (yawRad == 0f) return base
       return (fromUnitAxisAngle(0f, 0f, 1f, yawRad) * base).normalized()
     }
-
-    /** Local outward normal vector for [face] (1..6) matching [targetForFace]. */
-    fun faceNormal(face: Int): FloatArray =
-      when (face) {
-        1 -> floatArrayOf(0f, 0f, 1f)
-        6 -> floatArrayOf(0f, 0f, -1f)
-        2 -> floatArrayOf(0f, 1f, 0f)
-        5 -> floatArrayOf(0f, -1f, 0f)
-        3 -> floatArrayOf(1f, 0f, 0f)
-        4 -> floatArrayOf(-1f, 0f, 0f)
-        else -> throw IllegalArgumentException("Die face must be in 1..6, got $face")
-      }
   }
 }
 
@@ -232,8 +220,8 @@ private constructor(
   }
 
   companion object {
-    const val BASE_DURATION_SEC = 0.40f
-    const val STAGGER_WINDOW_SEC = 0.35f
+    private const val BASE_DURATION_SEC = 0.40f
+    private const val STAGGER_WINDOW_SEC = 0.35f
     private const val ROCK_FRACTION = 0.14f
     private const val ANGULAR_SAMPLES = 80
 

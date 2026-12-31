@@ -367,7 +367,7 @@ internal interface UniformSink {
   fun setFloatUniform(name: String, v1: Float, v2: Float, v3: Float)
 }
 
-internal class RuntimeShaderUniformSink(val shader: RuntimeShader) : UniformSink {
+internal class RuntimeShaderUniformSink(private val shader: RuntimeShader) : UniformSink {
   override fun setFloatUniform(name: String, v: Float) {
     shader.setFloatUniform(name, v)
   }
@@ -418,11 +418,11 @@ private constructor(
     sink.setFloatUniform("uCamZ", camZ.coerceAtLeast(4f))
   }
 
-  fun setDarkMode(isDark: Boolean) {
+  private fun setDarkMode(isDark: Boolean) {
     sink.setFloatUniform("uDarkMode", if (isDark) 1f else 0f)
   }
 
-  fun setShadowColor(r: Float, g: Float, b: Float) {
+  private fun setShadowColor(r: Float, g: Float, b: Float) {
     sink.setFloatUniform(
       "uShadowColor",
       r.coerceIn(0f, 1f),

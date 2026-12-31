@@ -473,10 +473,10 @@ private fun DiceTrayShaderCanvas(
 ) {
   Canvas(modifier = modifier) {
     // State reads guarantee Compose redraws the mutated RuntimeShader on every animation frame.
-    val tick = frameTickProvider()
+    frameTickProvider().let {}
     val slotSize = slotSizePxProvider()
     val rootOffset = trayRootOffsetProvider()
-    if (tick < 0 || slotSize <= 0f) return@Canvas
+    if (slotSize <= 0f) return@Canvas
 
     // Settled dice fill the full slot (1.0x) to cover dashed outlines completely; held dice
     // stay at the exact same 1.0x size inside their OuterRing.
