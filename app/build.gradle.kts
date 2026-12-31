@@ -96,12 +96,6 @@ android {
   lint {
     warningsAsErrors = true
   }
-
-  packaging {
-    resources {
-      excludes += "/META-INF/{AL2.0,LGPL2.1}"
-    }
-  }
 }
 
 kotlin {
@@ -120,6 +114,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
 
   implementation(platform(libs.androidx.compose.bom))
