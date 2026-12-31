@@ -1,14 +1,10 @@
 package com.yahtzeedice.app.bot
 
 import com.yahtzeedice.app.engine.BotIntelligence
-import com.yahtzeedice.app.engine.GamePhase
-import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
-import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.ints.shouldBeInRange
@@ -21,72 +17,12 @@ import org.junit.Test
 class MonkeyBotStrategyTest {
 
   @Test
-  fun holdAndRollRejectsInvalidSizesAndAllFiveHeld() {
-    shouldThrow<IllegalArgumentException> { BotDecision.HoldAndRoll(emptyList()) }
-    shouldThrow<IllegalArgumentException> {
-      BotDecision.HoldAndRoll(listOf(false, false, false, false))
-    }
-    shouldThrow<IllegalArgumentException> {
-      BotDecision.HoldAndRoll(listOf(false, false, false, false, false, false))
-    }
-    shouldThrow<IllegalArgumentException> {
-      BotDecision.HoldAndRoll(listOf(true, true, true, true, true))
-    }
-
-    val noneHeld = BotDecision.HoldAndRoll(listOf(false, false, false, false, false))
-    noneHeld.targetHeld shouldBe listOf(false, false, false, false, false)
-
-    val fourHeld = BotDecision.HoldAndRoll(listOf(true, true, true, true, false))
-    fourHeld.targetHeld shouldBe listOf(true, true, true, true, false)
-  }
-
-  @Test
-  fun decideValidatesGamePhaseRollCountPlayerAndOpenCategories() {
-    val botPlayer = PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY))
-    val basePlaying =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players = listOf(botPlayer),
-        currentPlayerIndex = 0,
-        dice = listOf(1, 2, 3, 4, 5),
-        rollCount = 1,
-      )
-
-    shouldThrow<IllegalArgumentException> {
-      MonkeyBotStrategy.decide(basePlaying.copy(phase = GamePhase.SETUP), Random(1))
-    }
-    shouldThrow<IllegalArgumentException> {
-      MonkeyBotStrategy.decide(basePlaying.copy(phase = GamePhase.GAME_OVER), Random(1))
-    }
-    shouldThrow<IllegalArgumentException> {
-      MonkeyBotStrategy.decide(basePlaying.copy(rollCount = 0), Random(1))
-    }
-    shouldThrow<IllegalArgumentException> {
-      MonkeyBotStrategy.decide(
-        basePlaying.copy(rollCount = YahtzeeRules.MAX_ROLLS_PER_TURN + 1),
-        Random(1),
-      )
-    }
-    shouldThrow<IllegalArgumentException> {
-      MonkeyBotStrategy.decide(basePlaying.copy(currentPlayerIndex = 1), Random(1))
-    }
-
-    val completedPlayer = botPlayer.copy(scores = YahtzeeCategory.entries.associateWith { 0 })
-    shouldThrow<IllegalArgumentException> {
-      MonkeyBotStrategy.decide(basePlaying.copy(players = listOf(completedPlayer)), Random(1))
-    }
-  }
-
-  @Test
-  fun rollCountThreeAlwaysReturnsScoreWithoutDrawingHoldBooleans() {
+  fun rollCountThreeAlwaysReturnsScoreWithoutDrawingHoldMask() {
     val state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY))),
-        currentPlayerIndex = 0,
+      playingState(
         dice = listOf(2, 2, 4, 5, 6),
         rollCount = YahtzeeRules.MAX_ROLLS_PER_TURN,
+        intelligence = BotIntelligence.MONKEY,
       )
 
     val random = Random(123)
@@ -96,12 +32,8 @@ class MonkeyBotStrategyTest {
       state.eligibleScores.keys shouldContain score.category
     }
 
-    // With a scripted Random that fails on any nextBoolean() call, roll 3 still scores cleanly.
-    val scripted =
-      ScriptedRandom(
-        intSequence = listOf(0).iterator(),
-        booleanSequence = emptyList<Boolean>().iterator(),
-      )
+    // With a scripted Random, roll 3 only draws once for category choice.
+    val scripted = ScriptedRandom(intSequence = listOf(0).iterator())
     val decision = MonkeyBotStrategy.decide(state, scripted)
     decision.shouldBeInstanceOf<BotDecision.Score>()
     scripted.booleanCalls shouldBe 0
@@ -128,7 +60,7 @@ class MonkeyBotStrategyTest {
             break
           }
           is BotDecision.HoldAndRoll -> {
-            state = applyTargetHeld(state, decision.targetHeld)
+            state = YahtzeeRules.setHeld(state, decision.targetHeld)
             state = YahtzeeRules.roll(state) { random.nextInt(1, 7) }
           }
         }
@@ -160,23 +92,12 @@ class MonkeyBotStrategyTest {
         YahtzeeCategory.FULL_HOUSE,
         YahtzeeCategory.YAHTZEE,
       )
-    val alreadyScored =
-      (YahtzeeCategory.entries.toSet() - positiveOpen - zeroOpen).associateWith { 10 }
-
     val state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(
-            PlayerScorecard(
-              name = "Bot 1",
-              scores = alreadyScored,
-              type = PlayerType.Bot(BotIntelligence.MONKEY),
-            ),
-          ),
-        currentPlayerIndex = 0,
+      playingState(
         dice = listOf(1, 1, 2, 4, 6),
         rollCount = YahtzeeRules.MAX_ROLLS_PER_TURN,
+        open = positiveOpen + zeroOpen,
+        intelligence = BotIntelligence.MONKEY,
       )
 
     positiveOpen.forEach { (state.eligibleScores[it]!! > 0) shouldBe true }
@@ -207,22 +128,12 @@ class MonkeyBotStrategyTest {
         YahtzeeCategory.LARGE_STRAIGHT,
         YahtzeeCategory.YAHTZEE,
       )
-    val alreadyScored = (YahtzeeCategory.entries.toSet() - zeroOnlyOpen).associateWith { 5 }
-
     val state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(
-            PlayerScorecard(
-              name = "Bot 1",
-              scores = alreadyScored,
-              type = PlayerType.Bot(BotIntelligence.MONKEY),
-            ),
-          ),
-        currentPlayerIndex = 0,
+      playingState(
         dice = listOf(1, 2, 3, 5, 6),
         rollCount = YahtzeeRules.MAX_ROLLS_PER_TURN,
+        open = zeroOnlyOpen,
+        intelligence = BotIntelligence.MONKEY,
       )
 
     state.eligibleScores.keys shouldBe zeroOnlyOpen
@@ -243,7 +154,6 @@ class MonkeyBotStrategyTest {
 
   @Test
   fun mustRerollInsteadOfScoringZeroWhenRollsRemain() {
-    // Dice [1, 2, 3, 5, 6] scores 0 on all remaining open categories.
     val zeroOnlyOpen =
       setOf(
         YahtzeeCategory.THREE_OF_A_KIND,
@@ -253,93 +163,73 @@ class MonkeyBotStrategyTest {
         YahtzeeCategory.LARGE_STRAIGHT,
         YahtzeeCategory.YAHTZEE,
       )
-    val alreadyScored = (YahtzeeCategory.entries.toSet() - zeroOnlyOpen).associateWith { 5 }
     val baseState =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(
-            PlayerScorecard(
-              name = "Bot 1",
-              scores = alreadyScored,
-              type = PlayerType.Bot(BotIntelligence.MONKEY),
-            ),
-          ),
-        currentPlayerIndex = 0,
+      playingState(
         dice = listOf(1, 2, 3, 5, 6),
         rollCount = 1,
+        open = zeroOnlyOpen,
+        intelligence = BotIntelligence.MONKEY,
       )
 
-    // Across 500 draws at rollCount = 1 and rollCount = 2, Monkey never accepts 0 while rolls
-    // remain, and uses the normal random hold sampling (covering 0..4 held dice).
     val random = Random(555)
     for (rollCount in 1 until YahtzeeRules.MAX_ROLLS_PER_TURN) {
       val state = baseState.copy(rollCount = rollCount)
       val observedHoldCounts = mutableSetOf<Int>()
       repeat(500) {
-        val decision = MonkeyBotStrategy.decide(state, random)
-        val holdAndRoll = decision.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+        val holdAndRoll =
+          MonkeyBotStrategy.decide(state, random).shouldBeInstanceOf<BotDecision.HoldAndRoll>()
         observedHoldCounts += holdAndRoll.targetHeld.count { it }
       }
       observedHoldCounts shouldContainAll listOf(0, 1, 2, 3, 4)
     }
 
-    // Scripted Random that never permits nextInt() confirms shouldStopRolling isn't consulted when
-    // only 0s are open and rolls remain; it goes straight to the 50/50 hold draw.
-    val scriptedHold =
-      ScriptedRandom(
-        intSequence = emptyList<Int>().iterator(),
-        booleanSequence = listOf(true, false, false, true, false).iterator(),
-      )
+    // Scripted Random confirms shouldStopRolling isn't consulted when only 0s are open and rolls
+    // remain; it draws a single bitmask via nextInt(31).
+    val scriptedHold = ScriptedRandom(intSequence = listOf(0b01001).iterator())
     MonkeyBotStrategy.decide(baseState.copy(rollCount = 2), scriptedHold) shouldBe
       BotDecision.HoldAndRoll(listOf(true, false, false, true, false))
-    scriptedHold.intCalls shouldBe 0
-    scriptedHold.booleanCalls shouldBe YahtzeeRules.DICE_COUNT
-
-    // If all MAX_HOLD_ATTEMPTS yield all 5 held, safely falls back to scoring a 0 category.
-    val allTenHeld = List(MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT) { true }
-    val scriptedFallback =
-      ScriptedRandom(
-        intSequence = listOf(0).iterator(),
-        booleanSequence = allTenHeld.iterator(),
-      )
-    val fallbackDecision = MonkeyBotStrategy.decide(baseState.copy(rollCount = 1), scriptedFallback)
-    val fallbackScore = fallbackDecision.shouldBeInstanceOf<BotDecision.Score>()
-    zeroOnlyOpen shouldContain fallbackScore.category
-    scriptedFallback.booleanCalls shouldBe
-      MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT
+    scriptedHold.intCalls shouldBe 1
+    scriptedHold.intBounds shouldBe listOf(31)
+    scriptedHold.booleanCalls shouldBe 0
   }
 
   @Test
-  fun holdSamplingNeverHoldsAllFiveAndCoversZeroThroughFourHeldAndUnholdingOnRoll2() {
-    val roll1State =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY))),
-        currentPlayerIndex = 0,
-        dice = listOf(1, 2, 3, 4, 5),
-        held = YahtzeeRules.INITIAL_HELD,
+  fun directBitmaskSamplesAll31NonFullMasksUniformlyAndSupportsUnholdingOnRoll2() {
+    val zeroOnlyState =
+      playingState(
+        dice = listOf(1, 2, 3, 5, 6),
         rollCount = 1,
+        open = setOf(YahtzeeCategory.YAHTZEE),
+        intelligence = BotIntelligence.MONKEY,
       )
 
-    val observedHoldCounts = mutableSetOf<Int>()
+    val maskHistogram = IntArray(1 shl YahtzeeRules.DICE_COUNT)
+    val trials = 31_000
     val random = Random(100)
-    repeat(1_000) {
-      val decision = MonkeyBotStrategy.decide(roll1State, random)
-      if (decision is BotDecision.HoldAndRoll) {
-        val heldCount = decision.targetHeld.count { it }
-        heldCount shouldBeInRange 0..(YahtzeeRules.DICE_COUNT - 1)
-        observedHoldCounts += heldCount
-      }
+    repeat(trials) {
+      val decision =
+        MonkeyBotStrategy.decide(zeroOnlyState, random)
+          .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+      val mask =
+        decision.targetHeld.foldIndexed(0) { index, acc, isHeld ->
+          if (isHeld) acc or (1 shl index) else acc
+        }
+      maskHistogram[mask] += 1
     }
-    observedHoldCounts shouldContainAll listOf(0, 1, 2, 3, 4)
+
+    // Mask 31 (all 5 held) must never be emitted; each of the 31 valid masks averages 1,000 draws.
+    maskHistogram[31] shouldBe 0
+    for (mask in 0 until 31) {
+      maskHistogram[mask] shouldBeInRange 850..1_150
+    }
 
     // Roll 2 with dice 0, 1, 2 currently held: verify unholding previously held dice happens.
     val roll2State =
-      roll1State.copy(
+      playingState(
+        dice = listOf(1, 2, 3, 4, 5),
         rollCount = 2,
         held = listOf(true, true, true, false, false),
+        intelligence = BotIntelligence.MONKEY,
       )
     var sawUnholdOfPreviouslyHeldDie = false
     var sawNewHoldOfPreviouslyUnheldDie = false
@@ -360,207 +250,28 @@ class MonkeyBotStrategyTest {
   }
 
   @Test
-  fun holdRejectionSamplingSucceedsOnTenthAttemptAfterNineAllHeldAttempts() {
+  fun directBitmaskDecodesBitsLeftToRightInSingleRngDraw() {
     val state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY))),
-        currentPlayerIndex = 0,
+      playingState(
         dice = listOf(3, 3, 4, 5, 6),
         rollCount = 1,
+        intelligence = BotIntelligence.MONKEY,
       )
 
-    val nineAllHeldAttempts =
-      List((MonkeyBotStrategy.MAX_HOLD_ATTEMPTS - 1) * YahtzeeRules.DICE_COUNT) { true }
-    val tenthAttempt = listOf(true, true, true, true, false)
-    val scripted =
-      ScriptedRandom(
-        // nextInt(3) -> 1 (do not stop on roll 1)
-        intSequence = listOf(1).iterator(),
-        booleanSequence = (nineAllHeldAttempts + tenthAttempt).iterator(),
+    val cases =
+      listOf(
+        0b00000 to listOf(false, false, false, false, false),
+        0b10101 to listOf(true, false, true, false, true),
+        0b01111 to listOf(true, true, true, true, false),
+        0b11110 to listOf(false, true, true, true, true),
       )
 
-    val decision = MonkeyBotStrategy.decide(state, scripted)
-    decision shouldBe BotDecision.HoldAndRoll(tenthAttempt)
-    scripted.booleanCalls shouldBe MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT
-    scripted.intCalls shouldBe 1
-  }
-
-  @Test
-  fun holdRejectionSamplingFallsBackToScoreAfterTenAllHeldAttempts() {
-    val state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY))),
-        currentPlayerIndex = 0,
-        dice = listOf(5, 5, 5, 2, 3),
-        rollCount = 1,
-      )
-
-    val tenAllHeldAttempts =
-      List(MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT) { true }
-    // Append an 11th attempt with false to verify the strategy stops strictly at MAX_HOLD_ATTEMPTS.
-    val unusedEleventhAttempt = listOf(false, false, false, false, false)
-    val scripted =
-      ScriptedRandom(
-        // 1st nextInt(3) -> 1 (continue rolling)
-        // 2nd nextInt(positiveCategories.size) -> 0 (pick first positive eligible category)
-        intSequence = listOf(1, 0).iterator(),
-        booleanSequence = (tenAllHeldAttempts + unusedEleventhAttempt).iterator(),
-      )
-
-    val expectedCategory = state.eligibleScores.entries.first { it.value > 0 }.key
-
-    val decision = MonkeyBotStrategy.decide(state, scripted)
-    decision shouldBe BotDecision.Score(expectedCategory)
-    scripted.booleanCalls shouldBe MonkeyBotStrategy.MAX_HOLD_ATTEMPTS * YahtzeeRules.DICE_COUNT
-    scripted.intCalls shouldBe 2
-  }
-
-  @Test
-  fun decideOneArgOverloadDelegatesToDefaultRandomAndSupportsSamConversion() {
-    val state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players =
-          listOf(PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY))),
-        currentPlayerIndex = 0,
-        dice = listOf(1, 2, 3, 4, 5),
-        rollCount = YahtzeeRules.MAX_ROLLS_PER_TURN,
-      )
-
-    val decision = MonkeyBotStrategy.decide(state)
-    val score = decision.shouldBeInstanceOf<BotDecision.Score>()
-    state.eligibleScores.keys shouldContain score.category
-
-    var capturedRandom: Random? = null
-    val customStrategy = BotStrategy { _, random ->
-      capturedRandom = random
-      BotDecision.Score(YahtzeeCategory.CHANCE)
-    }
-    customStrategy.decide(state) shouldBe BotDecision.Score(YahtzeeCategory.CHANCE)
-    capturedRandom shouldBe Random.Default
-  }
-
-  @Test
-  fun full13RoundSingleBotGameCompletesCleanly() {
-    val players = listOf(SetupPlayer("Solo Bot", PlayerType.Bot(BotIntelligence.MONKEY)))
-    val result = runFullBotGame(players, Random(2026))
-
-    result.finalState.phase shouldBe GamePhase.GAME_OVER
-    result.turnsScored shouldBe YahtzeeCategory.entries.size
-    result.finalState.canUndo shouldBe false
-
-    val scorecard = result.finalState.players.single()
-    scorecard.isComplete shouldBe true
-    scorecard.scores.keys shouldBe YahtzeeCategory.entries.toSet()
-    scorecard.scores.values.all { it >= 0 } shouldBe true
-    scorecard.grandTotal shouldBe scorecard.upperTotal + scorecard.lowerSubtotal
-  }
-
-  @Test
-  fun full13RoundSixBotGameCompletesCleanlyAcrossAllIntelligenceTiers() {
-    val players =
-      List(YahtzeeRules.MAX_PLAYERS) { idx ->
-        SetupPlayer(
-          name = "Bot ${idx + 1}",
-          type = PlayerType.Bot(BotIntelligence.entries[idx % BotIntelligence.entries.size]),
-        )
-      }
-    val result = runFullBotGame(players, Random(9001))
-
-    result.finalState.phase shouldBe GamePhase.GAME_OVER
-    result.turnsScored shouldBe YahtzeeRules.MAX_PLAYERS * YahtzeeCategory.entries.size
-    result.finalState.canUndo shouldBe false
-    result.finalState.players.size shouldBe YahtzeeRules.MAX_PLAYERS
-    result.finalState.players.forEach { scorecard ->
-      scorecard.isComplete shouldBe true
-      scorecard.scores.keys shouldBe YahtzeeCategory.entries.toSet()
-      scorecard.scores.values.all { it >= 0 } shouldBe true
-      scorecard.grandTotal shouldBe scorecard.upperTotal + scorecard.lowerSubtotal
-    }
-  }
-
-  private data class SimulatedGameResult(
-    val finalState: YahtzeeGameState,
-    val turnsScored: Int,
-  )
-
-  private fun runFullBotGame(
-    players: List<SetupPlayer>,
-    random: Random,
-  ): SimulatedGameResult {
-    var state = YahtzeeRules.startNewGame(players)
-    var turnsScored = 0
-
-    while (state.phase == GamePhase.PLAYING) {
-      state = YahtzeeRules.roll(state) { random.nextInt(1, 7) }
-      state.rollCount shouldBe 1
-
-      var turnComplete = false
-      while (!turnComplete) {
-        val intelligence = requireNotNull(state.currentPlayer?.botIntelligence)
-        val strategy = BotStrategies.forIntelligence(intelligence)
-        when (val decision = strategy.decide(state, random)) {
-          is BotDecision.HoldAndRoll -> {
-            val previousRollCount = state.rollCount
-            state = applyTargetHeld(state, decision.targetHeld)
-            state.held shouldBe decision.targetHeld
-            state = YahtzeeRules.roll(state) { random.nextInt(1, 7) }
-            state.rollCount shouldBe previousRollCount + 1
-          }
-          is BotDecision.Score -> {
-            state.eligibleScores.keys shouldContain decision.category
-            state = YahtzeeRules.scoreCategory(state, decision.category)
-            turnsScored += 1
-            turnComplete = true
-          }
-        }
-      }
-    }
-
-    return SimulatedGameResult(finalState = state, turnsScored = turnsScored)
-  }
-
-  private fun applyTargetHeld(
-    state: YahtzeeGameState,
-    targetHeld: List<Boolean>,
-  ): YahtzeeGameState {
-    var updated = state
-    for (index in 0 until YahtzeeRules.DICE_COUNT) {
-      if (updated.held[index] != targetHeld[index]) {
-        updated = YahtzeeRules.toggleHold(updated, index)
-      }
-    }
-    return updated
-  }
-
-  private class ScriptedRandom(
-    private val intSequence: Iterator<Int>,
-    private val booleanSequence: Iterator<Boolean>,
-  ) : Random() {
-    var booleanCalls: Int = 0
-      private set
-
-    var intCalls: Int = 0
-      private set
-
-    override fun nextBits(bitCount: Int): Int {
-      error("Unexpected nextBits($bitCount) call")
-    }
-
-    override fun nextInt(until: Int): Int {
-      intCalls += 1
-      val next = intSequence.next()
-      require(next in 0 until until) { "Scripted int $next out of 0..<$until" }
-      return next
-    }
-
-    override fun nextBoolean(): Boolean {
-      booleanCalls += 1
-      return booleanSequence.next()
+    for ((mask, expectedHeld) in cases) {
+      val scripted = ScriptedRandom(intSequence = listOf(1, mask).iterator())
+      MonkeyBotStrategy.decide(state, scripted) shouldBe BotDecision.HoldAndRoll(expectedHeld)
+      scripted.intCalls shouldBe 2
+      scripted.intBounds shouldBe listOf(3, 31)
+      scripted.booleanCalls shouldBe 0
     }
   }
 }

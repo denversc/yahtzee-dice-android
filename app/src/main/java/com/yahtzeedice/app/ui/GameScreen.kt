@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,12 +41,17 @@ import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.GamePhase
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
+import com.yahtzeedice.app.ui.bot.BotAccentPalette
+import com.yahtzeedice.app.ui.bot.BotStatusCard
+import com.yahtzeedice.app.ui.bot.activeBotOrdinal
+import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
-import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
+import com.yahtzeedice.app.ui.help.ScoringHelpTarget
+import com.yahtzeedice.app.ui.help.decodeScoringHelpTarget
+import com.yahtzeedice.app.ui.help.encodeScoringHelpTarget
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 private val ScoringHelpTargetSaver =
@@ -53,8 +59,6 @@ private val ScoringHelpTargetSaver =
     save = { encodeScoringHelpTarget(it) },
     restore = { decodeScoringHelpTarget(it) },
   )
-
-private class OffsetRef(var value: Offset = Offset.Zero)
 
 private class GameFeedback(
   private val view: View,
@@ -80,6 +84,87 @@ private class GameFeedback(
   }
 }
 
+@Stable
+private class UpperBonusCelebrationState(initialBonuses: List<Int>) {
+  val previousBonuses: MutableList<Int> = initialBonuses.toMutableList()
+  var celebratingPlayerIndex: Int by mutableIntStateOf(-1)
+  var celebrationSeq: Int by mutableIntStateOf(0)
+  var isCelebrating: Boolean by mutableStateOf(false)
+  val bonusPopScale = Animatable(1f)
+
+  private var rootOffsetInRoot: Offset = Offset.Zero
+  private val bonusCellCentersInRoot: MutableList<Offset> = mutableListOf()
+
+  fun popScale(): Float = bonusPopScale.value
+
+  fun updateRootOffset(offset: Offset) {
+    rootOffsetInRoot = offset
+  }
+
+  fun updateBonusCellCenter(playerIndex: Int, centerInRoot: Offset) {
+    while (bonusCellCentersInRoot.size <= playerIndex) {
+      bonusCellCentersInRoot.add(Offset.Zero)
+    }
+    bonusCellCentersInRoot[playerIndex] = centerInRoot
+  }
+
+  fun confettiOrigin(): Offset? {
+    val targetCenter = bonusCellCentersInRoot.getOrNull(celebratingPlayerIndex) ?: Offset.Zero
+    return if (targetCenter != Offset.Zero) {
+      targetCenter - rootOffsetInRoot
+    } else {
+      null
+    }
+  }
+
+  fun finishCelebration() {
+    isCelebrating = false
+  }
+}
+
+@Composable
+private fun rememberUpperBonusCelebration(game: YahtzeeGameState): UpperBonusCelebrationState {
+  // Track live upper-bonus transitions (0 -> 35) without firing on load, undo, or restart.
+  val state = remember { UpperBonusCelebrationState(game.players.map { it.upperBonus }) }
+
+  LaunchedEffect(game.players, game.rollSequence) {
+    val isFreshGame = game.rollSequence == 0 && game.players.all { it.scores.isEmpty() }
+    val newlyAchieved = detectNewUpperBonusPlayer(state.previousBonuses, game.players)
+    state.previousBonuses.clear()
+    state.previousBonuses.addAll(game.players.map { it.upperBonus })
+
+    val celebratingLostBonus =
+      state.celebratingPlayerIndex !in game.players.indices ||
+        game.players[state.celebratingPlayerIndex].upperBonus == 0
+
+    when {
+      newlyAchieved != null -> {
+        state.celebratingPlayerIndex = newlyAchieved
+        state.celebrationSeq++
+        state.isCelebrating = true
+      }
+      isFreshGame || celebratingLostBonus -> {
+        state.celebratingPlayerIndex = -1
+        state.isCelebrating = false
+      }
+    }
+  }
+
+  LaunchedEffect(state.celebrationSeq, state.isCelebrating) {
+    if (!state.isCelebrating || state.celebrationSeq <= 0) {
+      state.bonusPopScale.snapTo(1f)
+      return@LaunchedEffect
+    }
+    state.bonusPopScale.snapTo(1.45f)
+    state.bonusPopScale.animateTo(
+      targetValue = 1f,
+      animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+    )
+  }
+
+  return state
+}
+
 @Composable
 fun GameScreen(
   game: YahtzeeGameState,
@@ -99,9 +184,9 @@ fun GameScreen(
   onRollAnimationSettled: (Int) -> Unit = {},
   onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
 ) {
-  val fullScreenEnabled = settings.fullScreenEnabled
+  val hideStatusBar = settings.hideStatusBar
   val rollAnimationEnabled = settings.rollAnimationEnabled
-  val vibrationSettings = settings.vibration
+  val vibrationActions = settings.vibration.actions
   val soundSettings = settings.sound
   val haptics = LocalHapticFeedback.current
   val view = LocalView.current
@@ -128,14 +213,8 @@ fun GameScreen(
 
   // Spring lock-in pop on the just-recorded pill (live non-final human or bot score; never on
   // load or when returning from overlays/configuration changes).
-  var lastPoppedScoreSeq by remember { mutableIntStateOf(scoreEventSequence) }
   val scorePopScale = remember { Animatable(1f) }
-  LaunchedEffect(scoreEventSequence) {
-    if (scoreEventSequence <= lastPoppedScoreSeq) {
-      lastPoppedScoreSeq = scoreEventSequence
-      return@LaunchedEffect
-    }
-    lastPoppedScoreSeq = scoreEventSequence
+  LaunchedSequenceEffect(scoreEventSequence) {
     scorePopScale.snapTo(1.14f)
     scorePopScale.animateTo(
       targetValue = 1f,
@@ -145,78 +224,56 @@ fun GameScreen(
 
   // Subtle Confirm haptic when a bot finishes and hands play to a human (or ends a game with
   // humans); never fires on initial load or when returning from overlays/configuration changes.
-  val latestVibrateAfterBotTurn by rememberUpdatedState(settings.vibrateAfterBotTurn)
-  var lastBotHandoffSeq by remember { mutableIntStateOf(botHandoffFeedbackSequence) }
-  LaunchedEffect(botHandoffFeedbackSequence) {
-    if (botHandoffFeedbackSequence <= lastBotHandoffSeq) {
-      lastBotHandoffSeq = botHandoffFeedbackSequence
-      return@LaunchedEffect
-    }
-    lastBotHandoffSeq = botHandoffFeedbackSequence
+  val latestVibrateAfterBotTurn by rememberUpdatedState(settings.vibration.afterBotTurn)
+  LaunchedSequenceEffect(botHandoffFeedbackSequence) {
     feedback.triggerConfirmVibration(latestVibrateAfterBotTurn)
   }
 
-  // Track live upper-bonus transitions (0 -> 35) without firing on load, undo, or restart.
-  val previousBonuses = remember { game.players.map { it.upperBonus }.toMutableList() }
-  var celebratingPlayerIndex by remember { mutableIntStateOf(-1) }
-  var celebrationSeq by remember { mutableIntStateOf(0) }
-  var isCelebrating by remember { mutableStateOf(false) }
-  val bonusPopScale = remember { Animatable(1f) }
+  val celebration = rememberUpperBonusCelebration(game)
 
-  val rootOffsetInRoot = remember { OffsetRef() }
-  val bonusCellCentersInRoot = remember { mutableListOf<Offset>() }
-
-  LaunchedEffect(game.players, game.rollSequence) {
-    val isFreshGame = game.rollSequence == 0 && game.players.all { it.scores.isEmpty() }
-    val newlyAchieved = detectNewUpperBonusPlayer(previousBonuses, game.players)
-    previousBonuses.clear()
-    previousBonuses.addAll(game.players.map { it.upperBonus })
-
-    val celebratingLostBonus =
-      celebratingPlayerIndex !in game.players.indices ||
-        game.players[celebratingPlayerIndex].upperBonus == 0
-
-    when {
-      newlyAchieved != null -> {
-        celebratingPlayerIndex = newlyAchieved
-        celebrationSeq++
-        isCelebrating = true
+  val colorScheme = MaterialTheme.colorScheme
+  val isDark = LocalIsDarkTheme.current
+  val activeBotPalette =
+    if (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
+      val botOrdinal = activeBotOrdinal(game)
+      remember(
+        colorScheme.primary,
+        colorScheme.onPrimary,
+        colorScheme.primaryContainer,
+        colorScheme.onPrimaryContainer,
+        botOrdinal,
+        isDark,
+      ) {
+        harmonizedBotAccentPalette(
+          primary = colorScheme.primary,
+          onPrimary = colorScheme.onPrimary,
+          primaryContainer = colorScheme.primaryContainer,
+          onPrimaryContainer = colorScheme.onPrimaryContainer,
+          botOrdinal = botOrdinal,
+          isDark = isDark,
+        )
       }
-      isFreshGame || celebratingLostBonus -> {
-        celebratingPlayerIndex = -1
-        isCelebrating = false
-      }
+    } else {
+      null
     }
-  }
 
-  LaunchedEffect(celebrationSeq, isCelebrating) {
-    if (!isCelebrating || celebrationSeq <= 0) {
-      bonusPopScale.snapTo(1f)
-      return@LaunchedEffect
-    }
-    bonusPopScale.snapTo(1.45f)
-    bonusPopScale.animateTo(
-      targetValue = 1f,
-      animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
-    )
-  }
-
-  // Always preserve bottom navigation bar padding; only skip status bar padding in full-screen.
+  // Always preserve bottom navigation bar padding; only skip status bar padding when hiding it.
   val rootModifier =
     Modifier.fillMaxSize()
-      .background(MaterialTheme.colorScheme.background)
+      .background(colorScheme.background)
       .navigationBarsPadding()
-      .then(if (fullScreenEnabled) Modifier else Modifier.statusBarsPadding())
-      .onGloballyPositioned { coords -> rootOffsetInRoot.value = coords.positionInRoot() }
+      .then(if (hideStatusBar) Modifier else Modifier.statusBarsPadding())
+      .onGloballyPositioned { coords -> celebration.updateRootOffset(coords.positionInRoot()) }
 
   Box(modifier = rootModifier) {
     Column(modifier = Modifier.fillMaxSize()) {
       GameTopBar(
         game = game,
+        botAccentPalette = activeBotPalette,
         onUndo = {
           feedback.trigger(
             playSound = soundSettings.undoScore,
-            vibrate = vibrationSettings.undoScore,
+            vibrate = vibrationActions.undoScore,
           )
           onUndo()
         },
@@ -227,24 +284,18 @@ fun GameScreen(
 
       ScorecardSection(
         game = game,
-        eligibleScores =
-          if (game.isCurrentPlayerBot) emptyMap() else rollPreview.displayedEligibleScores,
+        eligibleScores = rollPreview.displayedEligibleScores,
         scoringEnabled = !rollPreview.isRolling && !game.isCurrentPlayerBot,
         lastScoredCells = lastScoredCells,
         scorePopScaleProvider = { scorePopScale.value },
-        celebratingPlayerIndex = celebratingPlayerIndex,
-        bonusPopScaleProvider = { bonusPopScale.value },
-        onBonusCellPositioned = { playerIndex, centerInRoot ->
-          while (bonusCellCentersInRoot.size <= playerIndex) {
-            bonusCellCentersInRoot.add(Offset.Zero)
-          }
-          bonusCellCentersInRoot[playerIndex] = centerInRoot
-        },
+        celebratingPlayerIndex = celebration.celebratingPlayerIndex,
+        bonusPopScaleProvider = celebration::popScale,
+        onBonusCellPositioned = celebration::updateBonusCellCenter,
         onScoreCategory = { category ->
           if (game.isCurrentPlayerBot) return@ScorecardSection
           feedback.trigger(
             playSound = soundSettings.scoreCategory,
-            vibrate = vibrationSettings.scoreCategory,
+            vibrate = vibrationActions.scoreCategory,
           )
           onScoreCategory(category)
         },
@@ -252,112 +303,129 @@ fun GameScreen(
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
           helpSheetTarget = target
         },
+        activeBotPalette = activeBotPalette,
         modifier =
           Modifier.weight(1f)
             .fillMaxWidth()
-            .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
+            .padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
             .padding(bottom = 8.dp),
       )
 
-      if (game.phase == GamePhase.GAME_OVER) {
-        // Reserve the exact height of DiceTrayCard + RollButton so scorecard rows never resize.
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-          BottomActionSlotSpacer()
-          GameOverBanner(
-            onPlayAgain = onPlayAgain,
-            modifier =
-              Modifier.padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding),
+      GameBottomSlot(
+        game = game,
+        rollAnimationEnabled = rollAnimationEnabled,
+        botTurnAnimationEnabled = settings.bots.turnAnimationEnabled,
+        botStatusText = botStatusText,
+        scoreEventSequence = scoreEventSequence,
+        savedBorderTraceProgress = savedBorderTraceProgress,
+        activeBotPalette = activeBotPalette,
+        onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
+        onRollAnimationSettled = { settledSequence ->
+          rollPreview = rollPreview.onRollSettled(latestGame)
+          onRollAnimationSettled(settledSequence)
+        },
+        onToggleHold = { index ->
+          if (game.isCurrentPlayerBot) return@GameBottomSlot
+          feedback.trigger(
+            playSound = soundSettings.holdDie,
+            vibrate = vibrationActions.holdDie,
           )
-        }
-      } else {
-        DiceTrayCard(
-          game = game,
-          rollAnimationEnabled = rollAnimationEnabled,
-          onRollAnimationSettled = { settledSequence ->
-            rollPreview = rollPreview.onRollSettled(latestGame)
-            onRollAnimationSettled(settledSequence)
-          },
-          onToggleHold = { index ->
-            if (game.isCurrentPlayerBot) return@DiceTrayCard
-            feedback.trigger(
-              playSound = soundSettings.holdDie,
-              vibrate = vibrationSettings.holdDie,
-            )
-            onToggleHold(index)
-          },
-          modifier =
-            Modifier.padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
-              .padding(bottom = DiceTrayLayoutDefaults.TrayBottomGap),
-        )
-
-        val bottomSlotModifier =
-          Modifier.fillMaxWidth()
-            .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
-            .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding)
-
-        if (game.isCurrentPlayerBot) {
-          val primaryColor = MaterialTheme.colorScheme.primary
-          val isDark = LocalIsDarkTheme.current
-          val botOrdinal = activeBotOrdinal(game)
-          val botAccentColor =
-            remember(primaryColor, botOrdinal, isDark) {
-              harmonizedBotAccentColor(
-                primary = primaryColor,
-                botOrdinal = botOrdinal,
-                isDark = isDark,
-              )
-            }
-          BotStatusCard(
-            label =
-              rollButtonLabel(
-                game = game,
-                botStatusText = if (settings.botCommentaryEnabled) botStatusText else null,
-              ),
-            borderTraceEnabled = settings.botTurnAnimationEnabled,
-            accentColor = botAccentColor,
-            scoreEventSequence = scoreEventSequence,
-            initialBorderTraceProgress = savedBorderTraceProgress,
-            onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
-            modifier = bottomSlotModifier,
+          onToggleHold(index)
+        },
+        onRoll = {
+          feedback.trigger(
+            playSound = soundSettings.rollDice,
+            vibrate = vibrationActions.rollDice,
+            hapticType = HapticFeedbackType.LongPress,
           )
-        } else {
-          RollButton(
-            label = rollButtonLabel(game),
-            enabled = game.canRoll,
-            onClick = {
-              feedback.trigger(
-                playSound = soundSettings.rollDice,
-                vibrate = vibrationSettings.rollDice,
-                hapticType = HapticFeedbackType.LongPress,
-              )
-              onRoll()
-            },
-            modifier = bottomSlotModifier,
-          )
-        }
-      }
+          onRoll()
+        },
+        onPlayAgain = onPlayAgain,
+      )
     }
 
     BonusConfettiOverlay(
-      isCelebrating = isCelebrating,
-      celebrationSeq = celebrationSeq,
-      originProvider = {
-        val targetCenter = bonusCellCentersInRoot.getOrNull(celebratingPlayerIndex) ?: Offset.Zero
-        if (targetCenter != Offset.Zero) {
-          targetCenter - rootOffsetInRoot.value
-        } else {
-          null
-        }
-      },
-      onCelebrationFinished = { isCelebrating = false },
+      isCelebrating = celebration.isCelebrating,
+      celebrationSeq = celebration.celebrationSeq,
+      originProvider = celebration::confettiOrigin,
+      onCelebrationFinished = celebration::finishCelebration,
     )
   }
 
   helpSheetTarget?.let { target ->
     ScoringHelpBottomSheet(
       target = target,
-      fullScreenEnabled = fullScreenEnabled,
+      hideStatusBar = hideStatusBar,
       onDismiss = { helpSheetTarget = null },
+    )
+  }
+}
+
+@Composable
+private fun GameBottomSlot(
+  game: YahtzeeGameState,
+  rollAnimationEnabled: Boolean,
+  botTurnAnimationEnabled: Boolean,
+  botStatusText: String?,
+  scoreEventSequence: Int,
+  savedBorderTraceProgress: Float,
+  activeBotPalette: BotAccentPalette?,
+  onSaveBorderTraceProgress: (Float) -> Unit,
+  onRollAnimationSettled: (Int) -> Unit,
+  onToggleHold: (Int) -> Unit,
+  onRoll: () -> Unit,
+  onPlayAgain: () -> Unit,
+) {
+  if (game.phase == GamePhase.GAME_OVER) {
+    // Reserve the exact height of DiceTrayCard + RollButton so scorecard rows never resize.
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+      BottomActionSlotSpacer()
+      GameOverBanner(
+        onPlayAgain = onPlayAgain,
+        modifier = Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding),
+      )
+    }
+    return
+  }
+
+  val colorScheme = MaterialTheme.colorScheme
+  val accentColor = activeBotPalette?.accent ?: colorScheme.primary
+  val onAccentColor = activeBotPalette?.onAccent ?: colorScheme.onPrimary
+
+  DiceTrayCard(
+    game = game,
+    rollAnimationEnabled = rollAnimationEnabled,
+    onRollAnimationSettled = onRollAnimationSettled,
+    onToggleHold = onToggleHold,
+    canToggleHold = game.canHold && !game.isCurrentPlayerBot,
+    accentColor = accentColor,
+    onAccentColor = onAccentColor,
+    modifier =
+      Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
+        .padding(bottom = GameLayoutDefaults.TrayBottomGap),
+  )
+
+  val bottomSlotModifier =
+    Modifier.fillMaxWidth()
+      .padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
+      .padding(bottom = GameLayoutDefaults.RollButtonBottomPadding)
+
+  if (game.isCurrentPlayerBot) {
+    BotStatusCard(
+      label = botStatusLabel(game = game, botStatusText = botStatusText),
+      turnAnimationEnabled = botTurnAnimationEnabled,
+      accentColor = accentColor,
+      scoreEventSequence = scoreEventSequence,
+      initialBorderTraceProgress = savedBorderTraceProgress,
+      onSaveBorderTraceProgress = onSaveBorderTraceProgress,
+      modifier = bottomSlotModifier,
+    )
+  } else {
+    RollButton(
+      label = rollButtonLabel(game),
+      enabled = game.canRoll,
+      onClick = onRoll,
+      modifier = bottomSlotModifier,
     )
   }
 }

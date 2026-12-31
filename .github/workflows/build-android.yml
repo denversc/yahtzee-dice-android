@@ -26,9 +26,6 @@ on:
       version:
         description: "App versionName from :app:exportReleaseMetadata"
         value: ${{ jobs.build.outputs.version }}
-      version-code:
-        description: "App versionCode from :app:exportReleaseMetadata"
-        value: ${{ jobs.build.outputs.version-code }}
 
 permissions:
   contents: read
@@ -49,11 +46,9 @@ jobs:
         !~/.gradle/**/*.lock
         !~/.gradle/**/gc.properties
         ~/.gradle/wrapper
-        ~/.m2/repository
       GRADLE_CACHE_KEY: ${{ github.workflow }}-gradle-${{ github.ref_name }}-${{ github.run_id }}
     outputs:
       version: ${{ steps.build.outputs.version }}
-      version-code: ${{ steps.build.outputs.version-code }}
     steps:
       - name: validate cache-mode input
         env:

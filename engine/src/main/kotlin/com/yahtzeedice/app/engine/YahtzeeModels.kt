@@ -1,5 +1,7 @@
 package com.yahtzeedice.app.engine
 
+import java.util.EnumSet
+
 enum class GamePhase {
   SETUP,
   PLAYING,
@@ -21,12 +23,16 @@ data class PlayerScorecard(
     get() = YahtzeeCategory.upperCategories.sumOf { scores[it] ?: 0 }
 
   val upperBonus: Int
-    get() =
-      if (upperSubtotal >= YahtzeeRules.UPPER_BONUS_THRESHOLD) YahtzeeRules.UPPER_BONUS_POINTS
-      else 0
+    get() = upperBonusFor(upperSubtotal)
 
   val upperTotal: Int
-    get() = upperSubtotal + upperBonus
+    get() {
+      val subtotal = upperSubtotal
+      return subtotal + upperBonusFor(subtotal)
+    }
+
+  val pointsToUpperBonus: Int
+    get() = (YahtzeeRules.UPPER_BONUS_THRESHOLD - upperSubtotal).coerceAtLeast(0)
 
   val lowerSubtotal: Int
     get() = YahtzeeCategory.lowerCategories.sumOf { scores[it] ?: 0 }
@@ -39,6 +45,22 @@ data class PlayerScorecard(
 
   val upperComplete: Boolean
     get() = YahtzeeCategory.upperCategories.all { it in scores }
+
+  val openCategories: Set<YahtzeeCategory>
+    get() {
+      val open = EnumSet.allOf(YahtzeeCategory::class.java)
+      for (category in scores.keys) {
+        open.remove(category)
+      }
+      return open
+    }
+
+  fun isOpen(category: YahtzeeCategory): Boolean = category !in scores
+
+  fun toSetupPlayer(): SetupPlayer = SetupPlayer(name = name, type = type)
+
+  private fun upperBonusFor(subtotal: Int): Int =
+    if (subtotal >= YahtzeeRules.UPPER_BONUS_THRESHOLD) YahtzeeRules.UPPER_BONUS_POINTS else 0
 }
 
 /** Snapshot captured immediately before a score is committed so Undo can restore it cleanly. */
@@ -74,21 +96,34 @@ data class YahtzeeGameState(
     get() = rollCount > 0 || showDiceBeforeRoll
 
   val canRoll: Boolean
-    get() = phase == GamePhase.PLAYING && rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN
+    get() =
+      phase == GamePhase.PLAYING &&
+        currentPlayer != null &&
+        rollCount in 0 until YahtzeeRules.MAX_ROLLS_PER_TURN
+
+  /** Number of rolls left in the active turn (`0` whenever [canRoll] is `false`). */
+  val rollsRemaining: Int
+    get() = if (canRoll) YahtzeeRules.MAX_ROLLS_PER_TURN - rollCount else 0
 
   val canHold: Boolean
-    get() = phase == GamePhase.PLAYING && rollCount in 1 until YahtzeeRules.MAX_ROLLS_PER_TURN
+    get() =
+      phase == GamePhase.PLAYING &&
+        currentPlayer != null &&
+        rollCount in 1 until YahtzeeRules.MAX_ROLLS_PER_TURN
 
   val canScore: Boolean
-    get() = phase == GamePhase.PLAYING && rollCount > 0 && currentPlayer != null
+    get() =
+      phase == GamePhase.PLAYING &&
+        currentPlayer != null &&
+        rollCount in 1..YahtzeeRules.MAX_ROLLS_PER_TURN
 
   val canUndo: Boolean
-    get() = !hasBots && lastScoreSnapshot != null && rollCount == 0
+    get() = phase != GamePhase.SETUP && !hasBots && lastScoreSnapshot != null && rollCount == 0
 
   val eligibleScores: Map<YahtzeeCategory, Int>
     get() {
+      if (!canScore) return emptyMap()
       val player = currentPlayer ?: return emptyMap()
-      if (phase != GamePhase.PLAYING || rollCount == 0) return emptyMap()
       return YahtzeeRules.eligibleScores(dice, player)
     }
 }

@@ -18,67 +18,105 @@ object YahtzeeRules {
   val INITIAL_DICE: List<Int> = List(DICE_COUNT) { 1 }
   val INITIAL_HELD: List<Boolean> = List(DICE_COUNT) { false }
 
+  private const val SMALL_STRAIGHT_1_TO_4 = 0b001111
+  private const val SMALL_STRAIGHT_2_TO_5 = 0b011110
+  private const val SMALL_STRAIGHT_3_TO_6 = 0b111100
+  private const val LARGE_STRAIGHT_1_TO_5 = 0b011111
+  private const val LARGE_STRAIGHT_2_TO_6 = 0b111110
+
+  private class FaceProfile(
+    val counts: IntArray,
+    val sum: Int,
+    val faceMask: Int,
+    val maxCount: Int,
+    val hasFullHouse: Boolean,
+  )
+
   /** Standard score for [category] given [dice]. */
-  fun standardScore(dice: List<Int>, category: YahtzeeCategory): Int {
-    validateDice(dice)
-    val counts = dice.groupingBy { it }.eachCount()
-    val sum = dice.sum()
-    return when (category) {
-      YahtzeeCategory.ONES,
-      YahtzeeCategory.TWOS,
-      YahtzeeCategory.THREES,
-      YahtzeeCategory.FOURS,
-      YahtzeeCategory.FIVES,
-      YahtzeeCategory.SIXES -> {
-        val face = requireNotNull(category.faceValue)
-        dice.count { it == face } * face
-      }
-      YahtzeeCategory.THREE_OF_A_KIND -> if (counts.values.any { it >= 3 }) sum else 0
-      YahtzeeCategory.FOUR_OF_A_KIND -> if (counts.values.any { it >= 4 }) sum else 0
-      YahtzeeCategory.FULL_HOUSE -> {
-        val sortedCounts = counts.values.sorted()
-        if (sortedCounts == listOf(2, 3)) FULL_HOUSE_POINTS else 0
-      }
-      YahtzeeCategory.SMALL_STRAIGHT ->
-        if (hasStraightOfLength(dice, 4)) SMALL_STRAIGHT_POINTS else 0
-      YahtzeeCategory.LARGE_STRAIGHT ->
-        if (hasStraightOfLength(dice, 5)) LARGE_STRAIGHT_POINTS else 0
-      YahtzeeCategory.YAHTZEE -> if (counts.size == 1) YAHTZEE_POINTS else 0
-      YahtzeeCategory.CHANCE -> sum
-    }
-  }
+  fun standardScore(dice: List<Int>, category: YahtzeeCategory): Int =
+    scoreProfile(profileDice(dice), category)
 
   /** Returns every open category mapped to its standard score for [dice]. */
   fun eligibleScores(dice: List<Int>, scorecard: PlayerScorecard): Map<YahtzeeCategory, Int> {
-    validateDice(dice)
-    return YahtzeeCategory.entries
-      .filter { it !in scorecard.scores }
-      .associateWith { standardScore(dice, it) }
-  }
-
-  private fun hasStraightOfLength(dice: List<Int>, requiredLength: Int): Boolean {
-    val distinctSorted = dice.toSet().sorted()
-    var bestRun = 1
-    var currentRun = 1
-    for (i in 1 until distinctSorted.size) {
-      if (distinctSorted[i] == distinctSorted[i - 1] + 1) {
-        currentRun += 1
-        if (currentRun > bestRun) bestRun = currentRun
-      } else {
-        currentRun = 1
+    if (scorecard.isComplete) {
+      validateDice(dice)
+      return emptyMap()
+    }
+    val profile = profileDice(dice)
+    val openCount = YahtzeeCategory.entries.size - scorecard.scores.size
+    val result = LinkedHashMap<YahtzeeCategory, Int>(openCount * 2)
+    for (category in YahtzeeCategory.entries) {
+      if (scorecard.isOpen(category)) {
+        result[category] = scoreProfile(profile, category)
       }
     }
-    return bestRun >= requiredLength
+    return result
   }
+
+  private fun profileDice(dice: List<Int>): FaceProfile {
+    require(dice.size == DICE_COUNT) { "Expected $DICE_COUNT dice, got ${dice.size}" }
+    val counts = IntArray(7)
+    var sum = 0
+    var faceMask = 0
+    for (i in 0 until DICE_COUNT) {
+      val face = dice[i]
+      validateDieFace(face)
+      counts[face] += 1
+      sum += face
+      faceMask = faceMask or (1 shl (face - 1))
+    }
+    var maxCount = 0
+    var hasPair = false
+    var hasTriple = false
+    for (face in 1..6) {
+      val count = counts[face]
+      if (count > maxCount) maxCount = count
+      if (count == 2) hasPair = true
+      if (count == 3) hasTriple = true
+    }
+    return FaceProfile(
+      counts = counts,
+      sum = sum,
+      faceMask = faceMask,
+      maxCount = maxCount,
+      hasFullHouse = hasTriple && hasPair,
+    )
+  }
+
+  private fun scoreProfile(profile: FaceProfile, category: YahtzeeCategory): Int =
+    when (category) {
+      YahtzeeCategory.ONES -> profile.counts[1]
+      YahtzeeCategory.TWOS -> profile.counts[2] * 2
+      YahtzeeCategory.THREES -> profile.counts[3] * 3
+      YahtzeeCategory.FOURS -> profile.counts[4] * 4
+      YahtzeeCategory.FIVES -> profile.counts[5] * 5
+      YahtzeeCategory.SIXES -> profile.counts[6] * 6
+      YahtzeeCategory.THREE_OF_A_KIND -> if (profile.maxCount >= 3) profile.sum else 0
+      YahtzeeCategory.FOUR_OF_A_KIND -> if (profile.maxCount >= 4) profile.sum else 0
+      YahtzeeCategory.FULL_HOUSE -> if (profile.hasFullHouse) FULL_HOUSE_POINTS else 0
+      YahtzeeCategory.SMALL_STRAIGHT ->
+        if (hasSmallStraight(profile.faceMask)) SMALL_STRAIGHT_POINTS else 0
+      YahtzeeCategory.LARGE_STRAIGHT ->
+        if (hasLargeStraight(profile.faceMask)) LARGE_STRAIGHT_POINTS else 0
+      YahtzeeCategory.YAHTZEE -> if (profile.maxCount == DICE_COUNT) YAHTZEE_POINTS else 0
+      YahtzeeCategory.CHANCE -> profile.sum
+    }
+
+  private fun hasSmallStraight(faceMask: Int): Boolean =
+    (faceMask and SMALL_STRAIGHT_1_TO_4) == SMALL_STRAIGHT_1_TO_4 ||
+      (faceMask and SMALL_STRAIGHT_2_TO_5) == SMALL_STRAIGHT_2_TO_5 ||
+      (faceMask and SMALL_STRAIGHT_3_TO_6) == SMALL_STRAIGHT_3_TO_6
+
+  private fun hasLargeStraight(faceMask: Int): Boolean =
+    faceMask == LARGE_STRAIGHT_1_TO_5 || faceMask == LARGE_STRAIGHT_2_TO_6
 
   fun startNewGame(players: List<SetupPlayer>): YahtzeeGameState {
     val clamped = players.take(MAX_PLAYERS)
     require(clamped.isNotEmpty()) { "At least one player is required" }
     val scorecards = clamped.mapIndexed { index, raw ->
-      val trimmed = raw.name.trim()
-      val fallback = if (raw.isBot) "Bot ${index + 1}" else "Player ${index + 1}"
+      val trimmed = raw.name.trim().take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
       PlayerScorecard(
-        name = trimmed.ifEmpty { fallback },
+        name = trimmed.ifEmpty { SetupPlayers.defaultName(raw.type, index + 1) },
         type = raw.type,
       )
     }
@@ -95,12 +133,8 @@ object YahtzeeRules {
     )
   }
 
-  @JvmName("startNewGameWithNames")
-  fun startNewGame(playerNames: List<String>): YahtzeeGameState =
-    startNewGame(playerNames.map { SetupPlayer(name = it, type = PlayerType.Human) })
-
   fun playAgain(state: YahtzeeGameState): YahtzeeGameState =
-    startNewGame(state.players.map { SetupPlayer(name = it.name, type = it.type) })
+    startNewGame(state.players.map(PlayerScorecard::toSetupPlayer))
 
   fun roll(
     state: YahtzeeGameState,
@@ -133,11 +167,23 @@ object YahtzeeRules {
     return state.copy(held = newHeld)
   }
 
+  fun setHeld(state: YahtzeeGameState, targetHeld: List<Boolean>): YahtzeeGameState {
+    if (!state.canHold) return state
+    require(targetHeld.size == DICE_COUNT) {
+      "Expected $DICE_COUNT hold flags, got ${targetHeld.size}"
+    }
+    if (targetHeld == state.held) return state
+    return state.copy(held = targetHeld.toList())
+  }
+
   fun scoreCategory(state: YahtzeeGameState, category: YahtzeeCategory): YahtzeeGameState {
     if (!state.canScore) return state
     val player = state.currentPlayer ?: return state
-    val eligible = eligibleScores(state.dice, player)
-    val points = eligible[category] ?: return state
+    if (!player.isOpen(category)) {
+      validateDice(state.dice)
+      return state
+    }
+    val points = standardScore(state.dice, category)
 
     val updatedPlayer = player.copy(scores = player.scores + (category to points))
     val updatedPlayers =
@@ -200,7 +246,9 @@ object YahtzeeRules {
 
   private fun validateDice(dice: List<Int>) {
     require(dice.size == DICE_COUNT) { "Expected $DICE_COUNT dice, got ${dice.size}" }
-    dice.forEach(::validateDieFace)
+    for (i in 0 until DICE_COUNT) {
+      validateDieFace(dice[i])
+    }
   }
 
   private fun validateDieFace(face: Int) {

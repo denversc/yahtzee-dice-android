@@ -2,14 +2,12 @@ package com.yahtzeedice.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Monitor
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -23,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.ThemeMode
 
 private data class ThemeOption(
@@ -52,67 +51,64 @@ private val THEME_OPTIONS =
 
 @Composable
 internal fun AppearanceSettingsPage(
-  themeMode: ThemeMode,
-  fullScreenEnabled: Boolean,
-  rollAnimationEnabled: Boolean,
-  innerPadding: PaddingValues,
-  onThemeModeSelected: (ThemeMode) -> Unit,
-  onFullScreenChanged: (Boolean) -> Unit,
-  onRollAnimationChanged: (Boolean) -> Unit,
+  settings: AppSettings,
+  onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-  SettingsSubpageColumn(innerPadding = innerPadding) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = stringResource(R.string.settings_theme_label),
-          style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-          text = stringResource(R.string.settings_theme_subtitle),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        THEME_OPTIONS.forEachIndexed { index, option ->
-          SegmentedButton(
-            shape = SegmentedButtonDefaults.itemShape(index = index, count = THEME_OPTIONS.size),
-            onClick = { onThemeModeSelected(option.mode) },
-            selected = themeMode == option.mode,
-            icon = {
-              Icon(
-                imageVector = option.icon,
-                contentDescription = null,
-                modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-              )
-            },
-          ) {
-            Text(
-              text = stringResource(option.labelRes),
-              maxLines = 1,
-              softWrap = false,
-              overflow = TextOverflow.Ellipsis,
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        text = stringResource(R.string.settings_theme_label),
+        style = MaterialTheme.typography.bodyLarge,
+      )
+      Text(
+        text = stringResource(R.string.settings_theme_subtitle),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+      THEME_OPTIONS.forEachIndexed { index, option ->
+        SegmentedButton(
+          shape = SegmentedButtonDefaults.itemShape(index = index, count = THEME_OPTIONS.size),
+          onClick = { onUpdateSettings { it.copy(themeMode = option.mode) } },
+          selected = settings.themeMode == option.mode,
+          icon = {
+            Icon(
+              imageVector = option.icon,
+              contentDescription = null,
+              modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
             )
-          }
+          },
+        ) {
+          Text(
+            text = stringResource(option.labelRes),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
     }
-
-    Column {
-      HorizontalDivider()
-      ToggleSwitchRow(
-        title = stringResource(R.string.settings_full_screen_label),
-        subtitle = stringResource(R.string.settings_full_screen_subtitle),
-        checked = fullScreenEnabled,
-        onToggle = { onFullScreenChanged(!fullScreenEnabled) },
-      )
-      HorizontalDivider()
-      ToggleSwitchRow(
-        title = stringResource(R.string.settings_roll_animation_label),
-        subtitle = stringResource(R.string.settings_roll_animation_subtitle),
-        checked = rollAnimationEnabled,
-        onToggle = { onRollAnimationChanged(!rollAnimationEnabled) },
-      )
-    }
   }
+
+  ToggleSwitchGroup(
+    showTopDivider = true,
+    items =
+      listOf(
+        ToggleRowItem(
+          title = stringResource(R.string.settings_full_screen_label),
+          subtitle = stringResource(R.string.settings_full_screen_subtitle),
+          checked = settings.hideStatusBar,
+          onToggle = { onUpdateSettings { it.copy(hideStatusBar = !it.hideStatusBar) } },
+        ),
+        ToggleRowItem(
+          title = stringResource(R.string.settings_roll_animation_label),
+          subtitle = stringResource(R.string.settings_roll_animation_subtitle),
+          checked = settings.rollAnimationEnabled,
+          onToggle = {
+            onUpdateSettings { it.copy(rollAnimationEnabled = !it.rollAnimationEnabled) }
+          },
+        ),
+      ),
+  )
 }

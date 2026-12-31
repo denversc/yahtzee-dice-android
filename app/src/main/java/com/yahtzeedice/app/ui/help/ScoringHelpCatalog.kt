@@ -1,4 +1,10 @@
-package com.yahtzeedice.app.engine
+package com.yahtzeedice.app.ui.help
+
+import com.yahtzeedice.app.engine.YahtzeeCategory
+import com.yahtzeedice.app.engine.YahtzeeRules
+
+private const val SAVED_UPPER_BONUS_KEY = "UPPER_BONUS"
+private const val SAVED_CATEGORY_PREFIX = "CAT:"
 
 sealed interface ScoringHelpTarget {
   data class Category(val category: YahtzeeCategory) : ScoringHelpTarget
@@ -23,6 +29,22 @@ data class ScoringHelpSpec(
   val ruleSegments: List<RuleSegment>,
   val example: ScoringExample? = null,
 )
+
+internal fun encodeScoringHelpTarget(target: ScoringHelpTarget?): String? =
+  when (target) {
+    null -> null
+    ScoringHelpTarget.UpperBonus -> SAVED_UPPER_BONUS_KEY
+    is ScoringHelpTarget.Category -> "$SAVED_CATEGORY_PREFIX${target.category.name}"
+  }
+
+internal fun decodeScoringHelpTarget(raw: String?): ScoringHelpTarget? {
+  if (raw == null) return null
+  if (raw == SAVED_UPPER_BONUS_KEY) return ScoringHelpTarget.UpperBonus
+  if (!raw.startsWith(SAVED_CATEGORY_PREFIX)) return null
+  val categoryName = raw.removePrefix(SAVED_CATEGORY_PREFIX)
+  val category = YahtzeeCategory.entries.firstOrNull { it.name == categoryName } ?: return null
+  return ScoringHelpTarget.Category(category)
+}
 
 /** Pure-JVM catalog of Yahtzee scoring rules, overview copy, and worked dice examples. */
 object ScoringHelpCatalog {
@@ -170,10 +192,10 @@ object ScoringHelpCatalog {
       ),
     )
 
-  val byTarget: Map<ScoringHelpTarget, ScoringHelpSpec> =
+  private val byTarget: Map<ScoringHelpTarget, ScoringHelpSpec> =
     (upperSpecs + lowerSpecs).associateBy { it.target }
 
-  fun specFor(target: ScoringHelpTarget): ScoringHelpSpec? = byTarget[target]
+  fun specFor(target: ScoringHelpTarget): ScoringHelpSpec = byTarget.getValue(target)
 
   private fun upperCategorySpec(
     category: YahtzeeCategory,

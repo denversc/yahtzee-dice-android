@@ -1,16 +1,11 @@
-plugins { alias(libs.plugins.kotlin.jvm) }
+import com.yahtzeedice.buildlogic.configureYahtzeeJvmToolchain
 
-java {
-  sourceCompatibility = JavaVersion.VERSION_25
-  targetCompatibility = JavaVersion.VERSION_25
+plugins {
+  alias(libs.plugins.kotlin.jvm)
+  id("yahtzee.build-helpers")
 }
 
-kotlin {
-  jvmToolchain {
-    languageVersion.set(JavaLanguageVersion.of(25))
-    vendor.set(JvmVendorSpec.ADOPTIUM)
-  }
-}
+configureYahtzeeJvmToolchain()
 
 dependencies {
   testImplementation(libs.junit)

@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import kotlin.math.PI
 import kotlin.math.cos
@@ -111,9 +114,10 @@ fun ScorecardBonusLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
+  val description = stringResource(R.string.cd_scorecard_bonus)
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.clearAndSetSemantics { contentDescription = "Bonus (+35)" },
+    modifier = modifier.clearAndSetSemantics { contentDescription = description },
   ) {
     Text(
       text = "+35",
@@ -134,9 +138,10 @@ fun ScorecardTotalLabel(
   modifier: Modifier = Modifier,
   iconSize: Dp = DefaultIconSize,
 ) {
+  val description = stringResource(R.string.cd_scorecard_total)
   Box(
     contentAlignment = Alignment.Center,
-    modifier = modifier.clearAndSetSemantics { contentDescription = "Grand Total" },
+    modifier = modifier.clearAndSetSemantics { contentDescription = description },
   ) {
     Text(
       text = "TOT",
@@ -272,30 +277,30 @@ private fun FramedTextIcon(
 
 @Composable
 private fun FullHouseIcon(color: Color, iconSize: Dp) {
-  Canvas(modifier = Modifier.size(iconSize)) {
-    val w = size.width
-    val h = size.height
-    val housePath =
-      Path().apply {
-        moveTo(w * 0.16f, h * 0.48f)
-        lineTo(w * 0.50f, h * 0.18f)
-        lineTo(w * 0.84f, h * 0.48f)
-        lineTo(w * 0.84f, h * 0.84f)
-        lineTo(w * 0.16f, h * 0.84f)
-        close()
-      }
-    drawPath(
-      path = housePath,
-      color = color,
-      style = Stroke(width = 1.5.dp.toPx(), join = StrokeJoin.Round),
-    )
-    drawRect(
-      color = color,
-      topLeft = Offset(w * 0.40f, h * 0.56f),
-      size = Size(w * 0.20f, h * 0.28f),
-      style = Fill,
-    )
-  }
+  Spacer(
+    modifier =
+      Modifier.size(iconSize).drawWithCache {
+        val w = size.width
+        val h = size.height
+        val housePath =
+          Path().apply {
+            moveTo(w * 0.16f, h * 0.48f)
+            lineTo(w * 0.50f, h * 0.18f)
+            lineTo(w * 0.84f, h * 0.48f)
+            lineTo(w * 0.84f, h * 0.84f)
+            lineTo(w * 0.16f, h * 0.84f)
+            close()
+          }
+        val stroke =
+          Stroke(width = ScorecardIconGeometry.StrokeWidth.toPx(), join = StrokeJoin.Round)
+        val doorTopLeft = Offset(w * 0.40f, h * 0.56f)
+        val doorSize = Size(w * 0.20f, h * 0.28f)
+        onDrawBehind {
+          drawPath(path = housePath, color = color, style = stroke)
+          drawRect(color = color, topLeft = doorTopLeft, size = doorSize, style = Fill)
+        }
+      },
+  )
 }
 
 @Composable
@@ -316,52 +321,59 @@ private fun StraightArrowLabel(
       color = color,
     )
     Spacer(modifier = Modifier.width((1.5f * scale).dp))
-    Canvas(modifier = Modifier.size(width = (9f * scale).dp, height = (10f * scale).dp)) {
-      val cy = size.height * 0.5f
-      val strokePx = (ScorecardIconGeometry.StrokeWidth * scale).toPx()
-      drawLine(
-        color = color,
-        start = Offset(0f, cy),
-        end = Offset(size.width - (1.dp * scale).toPx(), cy),
-        strokeWidth = strokePx,
-        cap = StrokeCap.Round,
-      )
-      val headPath =
-        Path().apply {
-          moveTo(size.width - (3.6f * scale).dp.toPx(), cy - (2.6f * scale).dp.toPx())
-          lineTo(size.width - (0.8.dp * scale).toPx(), cy)
-          lineTo(size.width - (3.6f * scale).dp.toPx(), cy + (2.6f * scale).dp.toPx())
-        }
-      drawPath(
-        path = headPath,
-        color = color,
-        style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-      )
-    }
+    Spacer(
+      modifier =
+        Modifier.size(width = (9f * scale).dp, height = (10f * scale).dp).drawWithCache {
+          val cy = size.height * 0.5f
+          val strokePx = (ScorecardIconGeometry.StrokeWidth * scale).toPx()
+          val lineStart = Offset(0f, cy)
+          val lineEnd = Offset(size.width - (1.dp * scale).toPx(), cy)
+          val headPath =
+            Path().apply {
+              moveTo(size.width - (3.6f * scale).dp.toPx(), cy - (2.6f * scale).dp.toPx())
+              lineTo(size.width - (0.8.dp * scale).toPx(), cy)
+              lineTo(size.width - (3.6f * scale).dp.toPx(), cy + (2.6f * scale).dp.toPx())
+            }
+          val headStroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+          onDrawBehind {
+            drawLine(
+              color = color,
+              start = lineStart,
+              end = lineEnd,
+              strokeWidth = strokePx,
+              cap = StrokeCap.Round,
+            )
+            drawPath(path = headPath, color = color, style = headStroke)
+          }
+        },
+    )
   }
 }
 
 @Composable
 private fun YahtzeeStarIcon(color: Color, iconSize: Dp) {
-  Canvas(modifier = Modifier.size(iconSize)) {
-    val cx = size.width * 0.5f
-    val cy = size.height * 0.5f
-    val outerR = size.minDimension * 0.42f
-    val innerR = outerR * 0.46f
-    val path = Path()
-    for (i in 0 until 10) {
-      val r = if (i % 2 == 0) outerR else innerR
-      val angle = -PI / 2.0 + i * (PI / 5.0)
-      val x = cx + (r * cos(angle)).toFloat()
-      val y = cy + (r * sin(angle)).toFloat()
-      if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    drawPath(path = path, color = color.copy(alpha = 0.16f), style = Fill)
-    drawPath(
-      path = path,
-      color = color,
-      style = Stroke(width = 1.45.dp.toPx(), join = StrokeJoin.Round),
-    )
-  }
+  Spacer(
+    modifier =
+      Modifier.size(iconSize).drawWithCache {
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val outerR = size.minDimension * 0.42f
+        val innerR = outerR * 0.46f
+        val starPath = Path()
+        for (i in 0 until 10) {
+          val r = if (i % 2 == 0) outerR else innerR
+          val angle = -PI / 2.0 + i * (PI / 5.0)
+          val x = cx + (r * cos(angle)).toFloat()
+          val y = cy + (r * sin(angle)).toFloat()
+          if (i == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
+        }
+        starPath.close()
+        val stroke =
+          Stroke(width = ScorecardIconGeometry.StrokeWidth.toPx(), join = StrokeJoin.Round)
+        onDrawBehind {
+          drawPath(path = starPath, color = color.copy(alpha = 0.16f), style = Fill)
+          drawPath(path = starPath, color = color, style = stroke)
+        }
+      },
+  )
 }

@@ -1,26 +1,16 @@
 package com.yahtzeedice.app.ui.help
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -30,32 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
-import com.yahtzeedice.app.engine.ScoringHelpCatalog
+import com.yahtzeedice.app.ui.OverlayScreenScaffold
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScoringHelpScreen(
   onNavigateBack: () -> Unit,
 ) {
-  BackHandler(onBack = onNavigateBack)
-
-  Scaffold(
-    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-    contentWindowInsets = WindowInsets(0),
-    topBar = {
-      TopAppBar(
-        windowInsets = WindowInsets(0),
-        title = { Text("How to Score") },
-        navigationIcon = {
-          IconButton(onClick = onNavigateBack) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(R.string.navigate_back),
-            )
-          }
-        },
-      )
-    },
+  OverlayScreenScaffold(
+    title = stringResource(R.string.menu_how_to_score),
+    onNavigateBack = onNavigateBack,
   ) { innerPadding ->
     Column(
       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -78,16 +51,25 @@ fun ScoringHelpScreen(
         )
       }
 
-      HelpSectionCard(title = "Upper Section", specs = ScoringHelpCatalog.upperSpecs)
-      HelpSectionCard(title = "Lower Section", specs = ScoringHelpCatalog.lowerSpecs)
+      HelpSectionCard(
+        title = stringResource(R.string.help_section_upper),
+        specs = ScoringHelpCatalog.upperSpecs,
+      )
+      HelpSectionCard(
+        title = stringResource(R.string.help_section_lower),
+        specs = ScoringHelpCatalog.lowerSpecs,
+      )
 
+      val tipPrefix = stringResource(R.string.help_tip_prefix)
+      val tipBody = stringResource(R.string.help_tip_body)
       Text(
         text =
           buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Tip: ") }
-            append(
-              "Long-press any row on the scorecard during a game to pop up its rule right away.",
-            )
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+              append(tipPrefix)
+              append(" ")
+            }
+            append(tipBody)
           },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

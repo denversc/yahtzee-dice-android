@@ -1,58 +1,13 @@
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardOpenOption
-import java.time.DateTimeException
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
-import org.gradle.api.provider.Property
-import org.gradle.api.provider.ValueSource
-import org.gradle.api.provider.ValueSourceParameters
-import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.Internal
-import org.gradle.api.tasks.TaskAction
-import org.gradle.api.tasks.options.Option
-import org.gradle.jvm.toolchain.JavaLanguageVersion
-import org.gradle.jvm.toolchain.JvmVendorSpec
+import com.yahtzeedice.buildlogic.ExportReleaseMetadataTask
+import com.yahtzeedice.buildlogic.configureYahtzeeJvmToolchain
+import com.yahtzeedice.buildlogic.resolveBuildTimeUtc
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
+  id("yahtzee.build-helpers")
 }
-
-abstract class CurrentInstantValueSource : ValueSource<Instant, ValueSourceParameters.None> {
-  override fun obtain(): Instant = Instant.now()
-}
-
-val buildTimeSourceRaw = providers.gradleProperty("yahtzeeDiceBuildTime").orElse("0").get().trim()
-val buildTimeInstant: Instant =
-  when {
-    buildTimeSourceRaw.isEmpty() ->
-      throw GradleException(
-        "yahtzeeDiceBuildTime must not be blank; expected 'now', epoch millis, or ISO-8601 instant",
-      )
-    buildTimeSourceRaw == "now" -> providers.of(CurrentInstantValueSource::class) {}.get()
-    else ->
-      try {
-        buildTimeSourceRaw.toLongOrNull()?.let(Instant::ofEpochMilli)
-          ?: Instant.parse(buildTimeSourceRaw)
-      } catch (e: DateTimeException) {
-        throw GradleException(
-          "Invalid yahtzeeDiceBuildTime '$buildTimeSourceRaw'; expected 'now', " +
-            "a 64-bit signed epoch millisecond integer, or an ISO-8601 instant (e.g. 2026-12-27T06:20:06Z)",
-          e,
-        )
-      }
-  }
-val formattedBuildTimeUtc: String =
-  DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm 'UTC'", Locale.US)
-    .withZone(ZoneOffset.UTC)
-    .format(buildTimeInstant)
 
 android {
   namespace = "com.yahtzeedice.app"
@@ -69,7 +24,7 @@ android {
     targetSdk = 37
     versionCode = 2_000_001
     versionName = "2.0.1-dev"
-    buildConfigField("String", "BUILD_TIME_UTC", "\"$formattedBuildTimeUtc\"")
+    buildConfigField("String", "BUILD_TIME_UTC", "\"${resolveBuildTimeUtc(providers)}\"")
   }
 
   buildTypes {
@@ -83,11 +38,6 @@ android {
     }
   }
 
-  compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_25
-    targetCompatibility = JavaVersion.VERSION_25
-  }
-
   buildFeatures {
     compose = true
     buildConfig = true
@@ -96,20 +46,9 @@ android {
   lint {
     warningsAsErrors = true
   }
-
-  packaging {
-    resources {
-      excludes += "/META-INF/{AL2.0,LGPL2.1}"
-    }
-  }
 }
 
-kotlin {
-  jvmToolchain {
-    languageVersion.set(JavaLanguageVersion.of(25))
-    vendor.set(JvmVendorSpec.ADOPTIUM)
-  }
-}
+configureYahtzeeJvmToolchain()
 
 dependencies {
   implementation(project(":engine"))
@@ -120,6 +59,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
 
   implementation(platform(libs.androidx.compose.bom))
@@ -131,84 +71,6 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotest.assertions.core)
   testImplementation(libs.kotlinx.coroutines.test)
-}
-
-abstract class ExportReleaseMetadataTask : DefaultTask() {
-  @get:Input abstract val appVersionName: Property<String>
-
-  @get:Input abstract val appVersionCode: Property<Int>
-
-  @get:Input
-  @get:Option(
-    option = "release-metadata-forbid-dev",
-    description = "Require versionName to match strict X.Y.Z semver with no pre-release suffix.",
-  )
-  abstract val forbidDev: Property<Boolean>
-
-  @get:Internal
-  @get:Option(
-    option = "release-metadata-output-file",
-    description = "Append key=value metadata to this file instead of printing to stdout.",
-  )
-  abstract val outputFile: Property<String>
-
-  init {
-    forbidDev.convention(false)
-  }
-
-  @TaskAction
-  fun exportMetadata() {
-    val versionName = appVersionName.get()
-    val versionCode = appVersionCode.get()
-
-    if (versionName.isBlank() || versionName.contains('\r') || versionName.contains('\n')) {
-      throw GradleException("versionName must be non-blank and single-line; got: $versionName")
-    }
-    val semverMatch =
-      Regex("""^(\d+)\.(\d+)\.(\d+)(?:-.+)?$""").matchEntire(versionName)
-        ?: throw GradleException(
-          "versionName must match X.Y.Z or X.Y.Z-<suffix>; got: $versionName",
-        )
-    if (forbidDev.get() && !Regex("""^\d+\.\d+\.\d+$""").matches(versionName)) {
-      throw GradleException(
-        "versionName must match X.Y.Z (no -dev or pre-release suffix); got: $versionName",
-      )
-    }
-    if (versionCode <= 0) {
-      throw GradleException("versionCode must be a positive integer; got: $versionCode")
-    }
-    val major = semverMatch.groupValues[1].toLong()
-    val minor = semverMatch.groupValues[2].toLong()
-    val patch = semverMatch.groupValues[3].toLong()
-    if (minor >= 1_000L || patch >= 1_000L) {
-      throw GradleException(
-        "versionName minor and patch components must be < 1000 for versionCode formula; got: $versionName",
-      )
-    }
-    val expectedVersionCode = major * 1_000_000L + minor * 1_000L + patch
-    if (versionCode.toLong() != expectedVersionCode) {
-      throw GradleException(
-        "versionCode ($versionCode) does not match versionName ($versionName); " +
-          "expected $expectedVersionCode (major * 1_000_000 + minor * 1_000 + patch)",
-      )
-    }
-
-    val payload = "version=$versionName\nversion-code=$versionCode\n"
-    val rawPath = outputFile.orNull
-    if (!rawPath.isNullOrBlank()) {
-      val path = Path.of(rawPath)
-      path.parent?.let { Files.createDirectories(it) }
-      Files.writeString(
-        path,
-        payload,
-        StandardCharsets.UTF_8,
-        StandardOpenOption.CREATE,
-        StandardOpenOption.APPEND,
-      )
-    } else {
-      print(payload)
-    }
-  }
 }
 
 tasks.register<ExportReleaseMetadataTask>("exportReleaseMetadata") {

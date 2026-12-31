@@ -1,115 +1,98 @@
 package com.yahtzeedice.app.ui.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.HorizontalDivider
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.data.ActionFeedbackSettings
+import com.yahtzeedice.app.data.VibrationSettings
 
-internal data class FeedbackToggleSpec(
-  val titleRes: Int,
-  val subtitleRes: Int,
+internal enum class FeedbackAction(
+  @StringRes val titleRes: Int,
+  @StringRes val vibrationSubtitleRes: Int,
+  @StringRes val soundSubtitleRes: Int,
   val isEnabled: (ActionFeedbackSettings) -> Boolean,
   val toggle: (ActionFeedbackSettings) -> ActionFeedbackSettings,
-)
-
-internal val VIBRATION_FEEDBACK_ITEMS: List<FeedbackToggleSpec> =
-  listOf(
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_vibrate_roll_label,
-      subtitleRes = R.string.settings_vibrate_roll_subtitle,
-      isEnabled = { it.rollDice },
-      toggle = { it.copy(rollDice = !it.rollDice) },
-    ),
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_vibrate_hold_label,
-      subtitleRes = R.string.settings_vibrate_hold_subtitle,
-      isEnabled = { it.holdDie },
-      toggle = { it.copy(holdDie = !it.holdDie) },
-    ),
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_vibrate_score_label,
-      subtitleRes = R.string.settings_vibrate_score_subtitle,
-      isEnabled = { it.scoreCategory },
-      toggle = { it.copy(scoreCategory = !it.scoreCategory) },
-    ),
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_vibrate_undo_label,
-      subtitleRes = R.string.settings_vibrate_undo_subtitle,
-      isEnabled = { it.undoScore },
-      toggle = { it.copy(undoScore = !it.undoScore) },
-    ),
-  )
-
-internal val SOUND_FEEDBACK_ITEMS: List<FeedbackToggleSpec> =
-  listOf(
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_sound_roll_label,
-      subtitleRes = R.string.settings_sound_roll_subtitle,
-      isEnabled = { it.rollDice },
-      toggle = { it.copy(rollDice = !it.rollDice) },
-    ),
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_sound_hold_label,
-      subtitleRes = R.string.settings_sound_hold_subtitle,
-      isEnabled = { it.holdDie },
-      toggle = { it.copy(holdDie = !it.holdDie) },
-    ),
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_sound_score_label,
-      subtitleRes = R.string.settings_sound_score_subtitle,
-      isEnabled = { it.scoreCategory },
-      toggle = { it.copy(scoreCategory = !it.scoreCategory) },
-    ),
-    FeedbackToggleSpec(
-      titleRes = R.string.settings_sound_undo_label,
-      subtitleRes = R.string.settings_sound_undo_subtitle,
-      isEnabled = { it.undoScore },
-      toggle = { it.copy(undoScore = !it.undoScore) },
-    ),
-  )
-
-internal data class ExtraFeedbackToggle(
-  val titleRes: Int,
-  val subtitleRes: Int,
-  val checked: Boolean,
-  val onToggle: () -> Unit,
-)
+) {
+  ROLL(
+    titleRes = R.string.settings_feedback_roll_label,
+    vibrationSubtitleRes = R.string.settings_vibrate_roll_subtitle,
+    soundSubtitleRes = R.string.settings_sound_roll_subtitle,
+    isEnabled = { it.rollDice },
+    toggle = { it.copy(rollDice = !it.rollDice) },
+  ),
+  HOLD(
+    titleRes = R.string.settings_feedback_hold_label,
+    vibrationSubtitleRes = R.string.settings_vibrate_hold_subtitle,
+    soundSubtitleRes = R.string.settings_sound_hold_subtitle,
+    isEnabled = { it.holdDie },
+    toggle = { it.copy(holdDie = !it.holdDie) },
+  ),
+  SCORE(
+    titleRes = R.string.settings_feedback_score_label,
+    vibrationSubtitleRes = R.string.settings_vibrate_score_subtitle,
+    soundSubtitleRes = R.string.settings_sound_score_subtitle,
+    isEnabled = { it.scoreCategory },
+    toggle = { it.copy(scoreCategory = !it.scoreCategory) },
+  ),
+  UNDO(
+    titleRes = R.string.settings_feedback_undo_label,
+    vibrationSubtitleRes = R.string.settings_vibrate_undo_subtitle,
+    soundSubtitleRes = R.string.settings_sound_undo_subtitle,
+    isEnabled = { it.undoScore },
+    toggle = { it.copy(undoScore = !it.undoScore) },
+  ),
+}
 
 @Composable
-internal fun FeedbackSettingsPage(
-  settings: ActionFeedbackSettings,
-  items: List<FeedbackToggleSpec>,
-  innerPadding: PaddingValues,
-  onSettingsChanged: ((ActionFeedbackSettings) -> ActionFeedbackSettings) -> Unit,
-  extraToggles: List<ExtraFeedbackToggle> = emptyList(),
+internal fun VibrationSettingsPage(
+  settings: VibrationSettings,
+  onUpdateVibration: ((VibrationSettings) -> VibrationSettings) -> Unit,
 ) {
-  SettingsSubpageColumn(innerPadding = innerPadding) {
-    Column {
-      items.forEachIndexed { index, item ->
-        ToggleSwitchRow(
-          title = stringResource(item.titleRes),
-          subtitle = stringResource(item.subtitleRes),
-          checked = item.isEnabled(settings),
-          onToggle = { onSettingsChanged(item.toggle) },
-        )
-        if (index < items.lastIndex || extraToggles.isNotEmpty()) {
-          HorizontalDivider()
-        }
-      }
-      extraToggles.forEachIndexed { index, extra ->
-        ToggleSwitchRow(
-          title = stringResource(extra.titleRes),
-          subtitle = stringResource(extra.subtitleRes),
-          checked = extra.checked,
-          onToggle = extra.onToggle,
-        )
-        if (index < extraToggles.lastIndex) {
-          HorizontalDivider()
-        }
-      }
-    }
-  }
+  val actionRows =
+    actionFeedbackToggleItems(
+      settings = settings.actions,
+      subtitleResFor = { it.vibrationSubtitleRes },
+      onUpdateActions = { transform ->
+        onUpdateVibration { it.copy(actions = transform(it.actions)) }
+      },
+    )
+  val afterBotTurnRow =
+    ToggleRowItem(
+      title = stringResource(R.string.settings_vibrate_after_bot_label),
+      subtitle = stringResource(R.string.settings_vibrate_after_bot_subtitle),
+      checked = settings.afterBotTurn,
+      onToggle = { onUpdateVibration { it.copy(afterBotTurn = !it.afterBotTurn) } },
+    )
+  ToggleSwitchGroup(items = actionRows + afterBotTurnRow)
 }
+
+@Composable
+internal fun SoundSettingsPage(
+  settings: ActionFeedbackSettings,
+  onUpdateSound: ((ActionFeedbackSettings) -> ActionFeedbackSettings) -> Unit,
+) {
+  ToggleSwitchGroup(
+    items =
+      actionFeedbackToggleItems(
+        settings = settings,
+        subtitleResFor = { it.soundSubtitleRes },
+        onUpdateActions = onUpdateSound,
+      ),
+  )
+}
+
+@Composable
+private fun actionFeedbackToggleItems(
+  settings: ActionFeedbackSettings,
+  subtitleResFor: (FeedbackAction) -> Int,
+  onUpdateActions: ((ActionFeedbackSettings) -> ActionFeedbackSettings) -> Unit,
+): List<ToggleRowItem> =
+  FeedbackAction.entries.map { action ->
+    ToggleRowItem(
+      title = stringResource(action.titleRes),
+      subtitle = stringResource(subtitleResFor(action)),
+      checked = action.isEnabled(settings),
+      onToggle = { onUpdateActions(action.toggle) },
+    )
+  }

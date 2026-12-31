@@ -1,5 +1,8 @@
-package com.yahtzeedice.app.engine
+package com.yahtzeedice.app.ui.help
 
+import com.yahtzeedice.app.engine.YahtzeeCategory
+import com.yahtzeedice.app.engine.YahtzeeRules
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import org.junit.Test
@@ -54,16 +57,11 @@ class ScoringHelpCatalogTest {
   fun specForResolvesEveryCategoryAndUpperBonus() {
     for (category in YahtzeeCategory.entries) {
       val target = ScoringHelpTarget.Category(category)
-      val spec = ScoringHelpCatalog.specFor(target)
-      spec shouldNotBe null
-      spec?.target shouldBe target
-      ScoringHelpCatalog.byTarget[target] shouldBe spec
+      ScoringHelpCatalog.specFor(target).target shouldBe target
     }
 
-    val bonusSpec = ScoringHelpCatalog.specFor(ScoringHelpTarget.UpperBonus)
-    bonusSpec shouldNotBe null
-    bonusSpec?.target shouldBe ScoringHelpTarget.UpperBonus
-    ScoringHelpCatalog.byTarget[ScoringHelpTarget.UpperBonus] shouldBe bonusSpec
+    ScoringHelpCatalog.specFor(ScoringHelpTarget.UpperBonus).target shouldBe
+      ScoringHelpTarget.UpperBonus
   }
 
   @Test
@@ -71,5 +69,27 @@ class ScoringHelpCatalogTest {
     ScoringHelpCatalog.overviewSegments.isNotEmpty() shouldBe true
     val overviewText = ScoringHelpCatalog.overviewSegments.joinToString("") { it.text }
     overviewText.contains("${YahtzeeRules.MAX_ROLLS_PER_TURN} times") shouldBe true
+  }
+
+  @Test
+  fun scoringHelpTargetCodecRoundTripsUpperBonusAndAllCategories() {
+    val encodedBonus = encodeScoringHelpTarget(ScoringHelpTarget.UpperBonus)
+    encodedBonus shouldBe "UPPER_BONUS"
+    decodeScoringHelpTarget(encodedBonus) shouldBe ScoringHelpTarget.UpperBonus
+
+    for (category in YahtzeeCategory.entries) {
+      val target = ScoringHelpTarget.Category(category)
+      val encoded = encodeScoringHelpTarget(target)
+      encoded shouldBe "CAT:${category.name}"
+      decodeScoringHelpTarget(encoded) shouldBe target
+    }
+  }
+
+  @Test
+  fun scoringHelpTargetCodecReturnsNullForInvalidInputs() {
+    encodeScoringHelpTarget(null).shouldBeNull()
+    decodeScoringHelpTarget(null).shouldBeNull()
+    decodeScoringHelpTarget("UNKNOWN").shouldBeNull()
+    decodeScoringHelpTarget("CAT:NO_SUCH_CATEGORY").shouldBeNull()
   }
 }

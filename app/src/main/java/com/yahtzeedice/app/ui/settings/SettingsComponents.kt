@@ -2,6 +2,7 @@ package com.yahtzeedice.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -24,10 +27,19 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
+internal val SETTINGS_CARD_SHAPE = RoundedCornerShape(16.dp)
+
+internal data class ToggleRowItem(
+  val title: String,
+  val subtitle: String,
+  val checked: Boolean,
+  val onToggle: () -> Unit,
+)
+
 @Composable
 internal fun SettingsSubpageColumn(
   innerPadding: PaddingValues,
-  content: @Composable () -> Unit,
+  content: @Composable ColumnScope.() -> Unit,
 ) {
   val layoutDirection = LocalLayoutDirection.current
   Column(
@@ -46,13 +58,36 @@ internal fun SettingsSubpageColumn(
           bottom = 16.dp + innerPadding.calculateBottomPadding(),
         ),
     verticalArrangement = Arrangement.spacedBy(20.dp),
-  ) {
-    content()
+    content = content,
+  )
+}
+
+@Composable
+internal fun ToggleSwitchGroup(
+  items: List<ToggleRowItem>,
+  modifier: Modifier = Modifier,
+  showTopDivider: Boolean = false,
+) {
+  Column(modifier = modifier) {
+    if (showTopDivider && items.isNotEmpty()) {
+      HorizontalDivider()
+    }
+    items.forEachIndexed { index, item ->
+      ToggleSwitchRow(
+        title = item.title,
+        subtitle = item.subtitle,
+        checked = item.checked,
+        onToggle = item.onToggle,
+      )
+      if (index < items.lastIndex) {
+        HorizontalDivider()
+      }
+    }
   }
 }
 
 @Composable
-internal fun ToggleSwitchRow(
+private fun ToggleSwitchRow(
   title: String,
   subtitle: String,
   checked: Boolean,

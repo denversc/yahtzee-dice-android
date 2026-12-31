@@ -1,23 +1,11 @@
-package com.yahtzeedice.app.ui
+package com.yahtzeedice.app.ui.bot
 
 import com.yahtzeedice.app.bot.BotIntent
-import kotlin.random.Random
+import com.yahtzeedice.app.engine.YahtzeeCategory
 
-/** Formats a typed [BotIntent] into a short user-facing status phrase for the bot status card. */
-interface BotIntentFormatter {
-  fun format(
-    intent: BotIntent,
-    previousText: String? = null,
-    random: Random = Random.Default,
-  ): String
-}
-
-/**
- * Curated 20-phrase-per-situation formatter mixing concise and playful tabletop lines without
- * immediate back-to-back repeats.
- */
-object CuratedBotIntentFormatter : BotIntentFormatter {
-  internal val CHASE_YAHTZEE: List<String> =
+/** Curated 20-phrase-per-situation banks backing [CuratedBotIntentFormatter]. */
+internal object BotIntentPhrases {
+  private val CHASE_YAHTZEE: List<String> =
     listOf(
       "Chasing Yahtzee",
       "Going for Yahtzee!",
@@ -41,7 +29,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Going for the big 50!",
     )
 
-  internal val CHASE_LARGE_STRAIGHT: List<String> =
+  private val CHASE_LARGE_STRAIGHT: List<String> =
     listOf(
       "Chasing Large Straight",
       "Going for Large Straight",
@@ -65,7 +53,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Going for five in a row",
     )
 
-  internal val CHASE_FULL_HOUSE: List<String> =
+  private val CHASE_FULL_HOUSE: List<String> =
     listOf(
       "Chasing Full House",
       "Going for Full House",
@@ -89,7 +77,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Full House watch…",
     )
 
-  internal val CHASE_STRAIGHT: List<String> =
+  private val CHASE_STRAIGHT: List<String> =
     listOf(
       "Chasing a Straight",
       "Going for a Straight",
@@ -113,7 +101,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Going on a run",
     )
 
-  internal val KEEP_FACE_TEMPLATES: List<String> =
+  private val KEEP_FACE_TEMPLATES: List<String> =
     listOf(
       "Keeping {face}",
       "Sticking with {face}",
@@ -137,19 +125,17 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Focusing on {face}",
     )
 
-  internal val KEEP_HIGH_DICE: List<String> =
+  private val KEEP_HIGH_DICE: List<String> =
     listOf(
       "Keeping high dice",
       "Saving the high ones",
       "Keeping the big numbers",
-      "Going for Chance",
-      "Maximizing Chance",
+      "Holding the high dice",
       "Stacking high dice",
       "Holding the heavy hitters",
       "Aiming for a high total",
       "Keeping the top dice",
-      "Playing it safe for Chance",
-      "Building a big Chance",
+      "Saving the 5s and 6s",
       "Pushing the total up",
       "Keeping the high rollers",
       "Banking on high dice",
@@ -157,11 +143,37 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Hanging onto high dice",
       "Looking for bigger dice",
       "Going for raw points",
-      "Loading up Chance",
-      "Padding the Chance score",
+      "Keeping the top numbers",
+      "Sticking with high dice",
+      "Going heavy on the dice",
+      "Holding onto the big dice",
     )
 
-  internal val BOOST_KICKERS: List<String> =
+  private val CHASE_CHANCE: List<String> =
+    listOf(
+      "Going for Chance",
+      "Maximizing Chance",
+      "Playing it safe for Chance",
+      "Building a big Chance",
+      "Loading up Chance",
+      "Padding the Chance score",
+      "Stacking points for Chance",
+      "Chasing a big Chance",
+      "Aiming high for Chance",
+      "Saving high dice for Chance",
+      "Banking points in Chance",
+      "Pushing Chance higher",
+      "Filling up Chance",
+      "Going big on Chance",
+      "Setting up Chance",
+      "Boosting the Chance total",
+      "Hunting a strong Chance",
+      "Hoping for a big Chance",
+      "Squeezing more into Chance",
+      "Rolling for a high Chance",
+    )
+
+  private val BOOST_KICKERS: List<String> =
     listOf(
       "Rolling for higher kickers",
       "Trying for a bigger total",
@@ -185,7 +197,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Trying to top it off",
     )
 
-  internal val REROLL_ALL: List<String> =
+  private val REROLL_ALL: List<String> =
     listOf(
       "Rerolling all dice",
       "Fresh roll!",
@@ -209,7 +221,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Hoping for better luck",
     )
 
-  internal val SCORE_YAHTZEE: List<String> =
+  private val SCORE_YAHTZEE: List<String> =
     listOf(
       "Scoring Yahtzee!",
       "Yahtzee!",
@@ -233,7 +245,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Scoring the big 50!",
     )
 
-  internal val SCORE_LARGE_STRAIGHT: List<String> =
+  private val SCORE_LARGE_STRAIGHT: List<String> =
     listOf(
       "Scoring Large Straight",
       "Large Straight!",
@@ -257,7 +269,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "That's a Large Straight!",
     )
 
-  internal val SCORE_FULL_HOUSE: List<String> =
+  private val SCORE_FULL_HOUSE: List<String> =
     listOf(
       "Scoring Full House",
       "Full House!",
@@ -281,7 +293,7 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Checking off Full House",
     )
 
-  internal val SCRATCH_ZERO_TEMPLATES: List<String> =
+  private val SCRATCH_ZERO_TEMPLATES: List<String> =
     listOf(
       "Scratching {category}",
       "Taking a 0 on {category}",
@@ -305,32 +317,18 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
       "Oh well—scratching {category}",
     )
 
-  override fun format(
-    intent: BotIntent,
-    previousText: String?,
-    random: Random,
-  ): String {
-    val candidates = phrasesFor(intent)
-    val nonRepeating =
-      if (previousText != null && candidates.size > 1) {
-        candidates.filter { it != previousText }
-      } else {
-        candidates
-      }
-    return nonRepeating[random.nextInt(nonRepeating.size)]
-  }
-
-  internal fun phrasesFor(intent: BotIntent): List<String> =
+  fun forIntent(intent: BotIntent): List<String> =
     when (intent) {
       BotIntent.ChaseYahtzee -> CHASE_YAHTZEE
       BotIntent.ChaseLargeStraight -> CHASE_LARGE_STRAIGHT
       BotIntent.ChaseFullHouse -> CHASE_FULL_HOUSE
       BotIntent.ChaseStraight -> CHASE_STRAIGHT
       is BotIntent.KeepFace -> {
-        val faceName = faceDisplayName(intent.face)
+        val faceName = YahtzeeCategory.forFace(intent.face).displayName
         KEEP_FACE_TEMPLATES.map { it.replace("{face}", faceName) }
       }
       BotIntent.KeepHighDice -> KEEP_HIGH_DICE
+      BotIntent.ChaseChance -> CHASE_CHANCE
       BotIntent.BoostKickers -> BOOST_KICKERS
       BotIntent.RerollAll -> REROLL_ALL
       BotIntent.ScoreYahtzee -> SCORE_YAHTZEE
@@ -340,16 +338,5 @@ object CuratedBotIntentFormatter : BotIntentFormatter {
         val categoryName = intent.category.displayName
         SCRATCH_ZERO_TEMPLATES.map { it.replace("{category}", categoryName) }
       }
-    }
-
-  private fun faceDisplayName(face: Int): String =
-    when (face) {
-      1 -> "Ones"
-      2 -> "Twos"
-      3 -> "Threes"
-      4 -> "Fours"
-      5 -> "Fives"
-      6 -> "Sixes"
-      else -> throw IllegalArgumentException("Die face must be in 1..6, got $face")
     }
 }

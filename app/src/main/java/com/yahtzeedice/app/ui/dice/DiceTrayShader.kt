@@ -1,6 +1,12 @@
 package com.yahtzeedice.app.ui.dice
 
 import android.graphics.RuntimeShader
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import com.yahtzeedice.app.ui.RuntimeShaderUniformSink
+import com.yahtzeedice.app.ui.UniformSink
 
 /**
  * Single tray-wide AGSL ray-marched rounded 3D dice shader (always glossy ivory finish).
@@ -64,6 +70,10 @@ const float PIP_OFFSET = 0.435;
 const float PIP_OFFSET_6Y = 0.535;
 const float PIP_DEPTH_RATIO = 0.62;
 
+float2 slotToNorm(float2 fragCoord, float2 slot) {
+  return float2(fragCoord.x - slot.x, -(fragCoord.y - slot.y)) / uDieHalfPx;
+}
+
 float3 toLocal(float3 v, float3 ra, float3 rb, float3 rc) {
   return float3(dot(ra, v), dot(rb, v), dot(rc, v));
 }
@@ -79,61 +89,66 @@ float sdRoundBox(float3 p) {
   return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - CORNER_R;
 }
 
-// Minimum distance to the carved dimple sphere centers on the dominant face (1..6).
+// Minimum distance to the carved dimple spheres on the dominant face (1..6).
 float pipField(float3 p) {
   float3 ap = abs(p);
   float2 uv = float2(0.0);
-  float face = 0.0;
+  int face = 1;
   float signAxis = 1.0;
 
   if (ap.z >= ap.x && ap.z >= ap.y) {
+    signAxis = ap.z;
     if (p.z >= 0.0) {
-      face = 1.0; uv = p.xy; signAxis = ap.z;
+      face = 1; uv = p.xy;
     } else {
-      face = 6.0; uv = float2(-p.x, p.y); signAxis = ap.z;
+      face = 6; uv = float2(-p.x, p.y);
     }
   } else if (ap.y >= ap.x) {
+    signAxis = ap.y;
     if (p.y >= 0.0) {
-      face = 2.0; uv = float2(p.x, -p.z); signAxis = ap.y;
+      face = 2; uv = float2(p.x, -p.z);
     } else {
-      face = 5.0; uv = float2(p.x, p.z); signAxis = ap.y;
+      face = 5; uv = float2(p.x, p.z);
     }
   } else {
+    signAxis = ap.x;
     if (p.x >= 0.0) {
-      face = 3.0; uv = float2(-p.z, p.y); signAxis = ap.x;
+      face = 3; uv = float2(-p.z, p.y);
     } else {
-      face = 4.0; uv = float2(p.z, p.y); signAxis = ap.x;
+      face = 4; uv = float2(p.z, p.y);
     }
   }
 
   float dz = signAxis - (1.0 + PIP_RADIUS * PIP_DEPTH_RATIO);
-  if (face == 1.0) {
-    return length(float3(uv, dz)) - PIP_RADIUS;
-  } else if (face == 2.0) {
-    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz)) - PIP_RADIUS;
-    float d1 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz)) - PIP_RADIUS;
-    return min(d0, d1);
-  } else if (face == 3.0) {
-    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz)) - PIP_RADIUS;
-    float d1 = length(float3(uv, dz)) - PIP_RADIUS;
-    float d2 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz)) - PIP_RADIUS;
-    return min(d0, min(d1, d2));
-  } else if (face == 4.0) {
+  float dist = 0.0;
+  if (face == 1) {
+    dist = length(float3(uv, dz));
+  } else if (face == 2) {
+    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz));
+    float d1 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz));
+    dist = min(d0, d1);
+  } else if (face == 3) {
+    float d0 = length(float3(uv - float2(-PIP_OFFSET, PIP_OFFSET), dz));
+    float d1 = length(float3(uv, dz));
+    float d2 = length(float3(uv - float2(PIP_OFFSET, -PIP_OFFSET), dz));
+    dist = min(d0, min(d1, d2));
+  } else if (face == 4) {
     float2 q = abs(uv) - float2(PIP_OFFSET, PIP_OFFSET);
-    return length(float3(q, dz)) - PIP_RADIUS;
-  } else if (face == 5.0) {
+    dist = length(float3(q, dz));
+  } else if (face == 5) {
     float2 q = abs(uv) - float2(PIP_OFFSET, PIP_OFFSET);
-    float dCorners = length(float3(q, dz)) - PIP_RADIUS;
-    float dMid = length(float3(uv, dz)) - PIP_RADIUS;
-    return min(dCorners, dMid);
+    float dCorners = length(float3(q, dz));
+    float dMid = length(float3(uv, dz));
+    dist = min(dCorners, dMid);
   } else {
     // Face 6: 2 columns x 3 rows using symmetry with the same uniform PIP_RADIUS.
     float ax = abs(uv.x) - PIP_OFFSET;
     float ay = abs(uv.y) - PIP_OFFSET_6Y;
-    float dOuter = length(float3(ax, ay, dz)) - PIP_RADIUS;
-    float dMid = length(float3(ax, uv.y, dz)) - PIP_RADIUS;
-    return min(dOuter, dMid);
+    float dOuter = length(float3(ax, ay, dz));
+    float dMid = length(float3(ax, uv.y, dz));
+    dist = min(dOuter, dMid);
   }
+  return dist - PIP_RADIUS;
 }
 
 // Tight smooth maximum for crisp carved dimple lips without fuzzy outer halos.
@@ -172,7 +187,7 @@ float evalShadow(
   if (pos.z <= 0.005) return 0.0;
   float airFade = smoothstep(0.0, 0.22, pos.z);
 
-  float2 pNorm = float2(fragCoord.x - slot.x, -(fragCoord.y - slot.y)) / uDieHalfPx;
+  float2 pNorm = slotToNorm(fragCoord, slot);
   float3 center = float3(pos.x, pos.y, pos.z + 1.0);
   float3 shadowTarget = center - LIGHT_DIR * (center.z / LIGHT_DIR.z);
   float dxy = length(pNorm - shadowTarget.xy);
@@ -202,18 +217,23 @@ float evalShadow(
 }
 
 // Ray-marches a single die with its own PerDie centered perspective camera.
-// Returns (hitRgb, alpha) and writes hit distance `outT` so overlapping dice depth-sort cleanly.
-float4 evalDie(
+// Returns AA coverage (0.0 on miss) and writes hit distance, local hit point, and view dir.
+float marchDie(
   float2 fragCoord,
   float2 slot,
   float3 pos,
   float3 ra,
   float3 rb,
   float3 rc,
-  out float outT
+  out float outT,
+  out float3 outHitL,
+  out float3 outViewDir
 ) {
   outT = 1e5;
-  float2 pNorm = float2(fragCoord.x - slot.x, -(fragCoord.y - slot.y)) / uDieHalfPx;
+  outHitL = float3(0.0);
+  outViewDir = float3(0.0, 0.0, 1.0);
+
+  float2 pNorm = slotToNorm(fragCoord, slot);
   float3 ro = float3(0.0, 0.0, uCamZ);
   // Projection plane sits at z = 2.0 (resting die top face) for exact 1:1 pixel slot sizing.
   float3 rd = normalize(float3(pNorm.x, pNorm.y, 2.0 - uCamZ));
@@ -225,12 +245,12 @@ float4 evalDie(
   float rBound = 1.80;
   float c = dot(oc, oc) - rBound * rBound;
   float disc = b * b - c;
-  if (disc < 0.0) return float4(0.0);
+  if (disc < 0.0) return 0.0;
 
   float sqrtDisc = sqrt(disc);
   float tMin = max(0.0, -b - sqrtDisc);
   float tMax = -b + sqrtDisc;
-  if (tMax < 0.0) return float4(0.0);
+  if (tMax < 0.0) return 0.0;
 
   float t = tMin;
   float closestD = 1e5;
@@ -255,14 +275,25 @@ float4 evalDie(
 
   float pixelWorld = max(0.008, (closestT / uCamZ) * (1.8 / uDieHalfPx));
   float coverage = hit ? 1.0 : (1.0 - smoothstep(0.0, pixelWorld * 1.4, closestD));
-  if (coverage < 0.01) return float4(0.0);
+  if (coverage < 0.01) return 0.0;
 
   float shadeT = hit ? t : closestT;
-  float3 hitW = ro + rd * shadeT;
-  float3 hitL = toLocal(hitW - center, ra, rb, rc);
+  outT = shadeT;
+  outHitL = toLocal(ro + rd * shadeT - center, ra, rb, rc);
+  outViewDir = -rd;
+  return coverage;
+}
+
+// Shades a marched die surface point with carved pip ink, glossy lighting, CrispRim, and knee.
+float3 shadeDie(
+  float3 hitL,
+  float3 viewDir,
+  float3 ra,
+  float3 rb,
+  float3 rc
+) {
   float3 nL = calcNormal(hitL);
   float3 nW = normalize(toWorld(nL, ra, rb, rc));
-  float3 viewDir = -rd;
 
   float pf = pipField(hitL);
   // Razor-crisp ~1 px screen-space anti-aliased ink edge strictly inside the carved dimple.
@@ -313,91 +344,67 @@ float4 evalDie(
   float3 over = max(color - knee, float3(0.0));
   color = min(color, knee) + over / (float3(1.0) + over * 2.6);
 
-  outT = shadeT;
-  return float4(clamp(color, 0.0, 1.0), coverage);
+  return clamp(color, 0.0, 1.0);
+}
+
+void accumDie(
+  float2 fragCoord,
+  float visible,
+  float2 slot,
+  float3 pos,
+  float3 ra,
+  float3 rb,
+  float3 rc,
+  inout float shadow,
+  inout float bestT,
+  inout float4 bestSample
+) {
+  if (visible <= 0.5) return;
+  shadow = max(shadow, evalShadow(fragCoord, slot, pos, ra, rb, rc));
+
+  float t;
+  float3 hitL;
+  float3 viewDir;
+  float coverage = marchDie(fragCoord, slot, pos, ra, rb, rc, t, hitL, viewDir);
+  if (coverage > 0.01 && t < bestT) {
+    bestT = t;
+    bestSample = float4(shadeDie(hitL, viewDir, ra, rb, rc), coverage);
+  }
 }
 
 half4 main(float2 fragCoord) {
   float shadow = 0.0;
-  if (uVisible0 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot0, uPos0, uR0a, uR0b, uR0c));
-  if (uVisible1 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot1, uPos1, uR1a, uR1b, uR1c));
-  if (uVisible2 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot2, uPos2, uR2a, uR2b, uR2c));
-  if (uVisible3 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot3, uPos3, uR3a, uR3b, uR3c));
-  if (uVisible4 > 0.5) shadow = max(shadow, evalShadow(fragCoord, uSlot4, uPos4, uR4a, uR4b, uR4c));
-
   float bestT = 1e5;
-  float3 bestRgb = float3(0.0);
-  float bestA = 0.0;
-  float t;
-  float4 dieSample;
+  float4 bestSample = float4(0.0);
 
-  if (uVisible0 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot0, uPos0, uR0a, uR0b, uR0c, t);
-    if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
-  }
-  if (uVisible1 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot1, uPos1, uR1a, uR1b, uR1c, t);
-    if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
-  }
-  if (uVisible2 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot2, uPos2, uR2a, uR2b, uR2c, t);
-    if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
-  }
-  if (uVisible3 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot3, uPos3, uR3a, uR3b, uR3c, t);
-    if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
-  }
-  if (uVisible4 > 0.5) {
-    dieSample = evalDie(fragCoord, uSlot4, uPos4, uR4a, uR4b, uR4c, t);
-    if (dieSample.a > 0.01 && t < bestT) { bestT = t; bestRgb = dieSample.rgb; bestA = dieSample.a; }
-  }
+  accumDie(fragCoord, uVisible0, uSlot0, uPos0, uR0a, uR0b, uR0c, shadow, bestT, bestSample);
+  accumDie(fragCoord, uVisible1, uSlot1, uPos1, uR1a, uR1b, uR1c, shadow, bestT, bestSample);
+  accumDie(fragCoord, uVisible2, uSlot2, uPos2, uR2a, uR2b, uR2c, shadow, bestT, bestSample);
+  accumDie(fragCoord, uVisible3, uSlot3, uPos3, uR3a, uR3b, uR3c, shadow, bestT, bestSample);
+  accumDie(fragCoord, uVisible4, uSlot4, uPos4, uR4a, uR4b, uR4c, shadow, bestT, bestSample);
 
   // Composite die over soft theme-tinted shadow (premultiplied alpha output).
-  float outA = bestA + shadow * (1.0 - bestA);
-  float3 premulRgb = bestRgb * bestA + uShadowColor * shadow * (1.0 - bestA);
+  float outA = bestSample.a + shadow * (1.0 - bestSample.a);
+  float3 premulRgb = bestSample.rgb * bestSample.a + uShadowColor * shadow * (1.0 - bestSample.a);
   return half4(premulRgb, outA);
 }
 """
 
-internal interface UniformSink {
-  fun setFloatUniform(name: String, v: Float)
+internal class DiceTrayShaderHandle(
+  val controller: DiceTrayShaderController,
+  val brush: ShaderBrush,
+)
 
-  fun setFloatUniform(name: String, v1: Float, v2: Float)
-
-  fun setFloatUniform(name: String, v1: Float, v2: Float, v3: Float)
+@Composable
+internal fun rememberDiceTrayShader(): DiceTrayShaderHandle = remember {
+  val shader = RuntimeShader(AGSL_DICE_SHADER_SRC)
+  DiceTrayShaderHandle(
+    controller = DiceTrayShaderController(RuntimeShaderUniformSink(shader)),
+    brush = ShaderBrush(shader),
+  )
 }
 
-internal class RuntimeShaderUniformSink(val shader: RuntimeShader) : UniformSink {
-  override fun setFloatUniform(name: String, v: Float) {
-    shader.setFloatUniform(name, v)
-  }
-
-  override fun setFloatUniform(name: String, v1: Float, v2: Float) {
-    shader.setFloatUniform(name, v1, v2)
-  }
-
-  override fun setFloatUniform(name: String, v1: Float, v2: Float, v3: Float) {
-    shader.setFloatUniform(name, v1, v2, v3)
-  }
-}
-
-internal class DiceTrayShaderController
-private constructor(
-  private val sink: UniformSink,
-  private val runtimeShader: RuntimeShader?,
-) {
-  constructor() : this(RuntimeShader(AGSL_DICE_SHADER_SRC))
-
-  private constructor(shader: RuntimeShader) : this(RuntimeShaderUniformSink(shader), shader)
-
-  internal constructor(sink: UniformSink) : this(sink, runtimeShader = null)
-
-  val shader: RuntimeShader
-    get() =
-      checkNotNull(runtimeShader) {
-        "RuntimeShader is unavailable when constructed with a custom UniformSink"
-      }
-
+internal class DiceTrayShaderController(private val sink: UniformSink) {
   private val rotRows = FloatArray(9)
 
   init {
@@ -418,11 +425,11 @@ private constructor(
     sink.setFloatUniform("uCamZ", camZ.coerceAtLeast(4f))
   }
 
-  fun setDarkMode(isDark: Boolean) {
+  private fun setDarkMode(isDark: Boolean) {
     sink.setFloatUniform("uDarkMode", if (isDark) 1f else 0f)
   }
 
-  fun setShadowColor(r: Float, g: Float, b: Float) {
+  private fun setShadowColor(r: Float, g: Float, b: Float) {
     sink.setFloatUniform(
       "uShadowColor",
       r.coerceIn(0f, 1f),
@@ -431,20 +438,15 @@ private constructor(
     )
   }
 
-  fun applyTheme(
-    isDark: Boolean,
-    onSurfaceRed: Float,
-    onSurfaceGreen: Float,
-    onSurfaceBlue: Float,
-  ) {
+  fun applyTheme(isDark: Boolean, onSurface: Color) {
     setDarkMode(isDark)
     if (isDark) {
       setShadowColor(0.02f, 0.03f, 0.05f)
     } else {
       setShadowColor(
-        r = onSurfaceRed * 0.55f,
-        g = onSurfaceGreen * 0.55f,
-        b = onSurfaceBlue * 0.65f,
+        r = onSurface.red * 0.55f,
+        g = onSurface.green * 0.55f,
+        b = onSurface.blue * 0.65f,
       )
     }
   }

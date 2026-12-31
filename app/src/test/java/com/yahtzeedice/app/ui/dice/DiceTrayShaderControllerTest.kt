@@ -1,5 +1,8 @@
 package com.yahtzeedice.app.ui.dice
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import com.yahtzeedice.app.ui.UniformSink
 import io.kotest.matchers.shouldBe
 import org.junit.Test
 
@@ -35,9 +38,7 @@ class DiceTrayShaderControllerTest {
     controller.setCameraZ(9.2f)
     controller.applyTheme(
       isDark = false,
-      onSurfaceRed = 0.2f,
-      onSurfaceGreen = 0.3f,
-      onSurfaceBlue = 0.4f,
+      onSurface = Color(red = 0.2f, green = 0.3f, blue = 0.4f),
     )
     for (i in 0 until DiceTrayShaderController.MAX_DICE) {
       controller.updateDie(
@@ -87,9 +88,6 @@ class DiceTrayShaderControllerTest {
     sink.values["uCamZ"] shouldBe listOf(4f)
     controller.setCameraZ(9.2f)
     sink.values["uCamZ"] shouldBe listOf(9.2f)
-
-    controller.setShadowColor(-0.5f, 0.4f, 1.8f)
-    sink.values["uShadowColor"] shouldBe listOf(0f, 0.4f, 1f)
   }
 
   @Test
@@ -99,27 +97,28 @@ class DiceTrayShaderControllerTest {
 
     controller.applyTheme(
       isDark = true,
-      onSurfaceRed = 0.9f,
-      onSurfaceGreen = 0.8f,
-      onSurfaceBlue = 0.7f,
+      onSurface = Color(red = 0.9f, green = 0.8f, blue = 0.7f),
     )
     sink.values["uDarkMode"] shouldBe listOf(1f)
     sink.values["uShadowColor"] shouldBe listOf(0.02f, 0.03f, 0.05f)
 
     controller.applyTheme(
       isDark = false,
-      onSurfaceRed = 0.2f,
-      onSurfaceGreen = 0.4f,
-      onSurfaceBlue = 0.8f,
+      onSurface = Color(red = 0.2f, green = 0.4f, blue = 0.8f),
     )
     sink.values["uDarkMode"] shouldBe listOf(0f)
     sink.values["uShadowColor"] shouldBe listOf(0.2f * 0.55f, 0.4f * 0.55f, 0.8f * 0.65f)
 
     controller.applyTheme(
       isDark = false,
-      onSurfaceRed = -0.1f,
-      onSurfaceGreen = 0.5f,
-      onSurfaceBlue = 2.0f,
+      onSurface =
+        Color(
+          red = -0.1f,
+          green = 0.5f,
+          blue = 2.0f,
+          alpha = 1f,
+          colorSpace = ColorSpaces.ExtendedSrgb,
+        ),
     )
     sink.values["uShadowColor"] shouldBe listOf(0f, 0.5f * 0.55f, 1f)
   }

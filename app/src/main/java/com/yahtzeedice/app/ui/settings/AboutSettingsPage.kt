@@ -8,7 +8,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,63 +58,53 @@ private val ABOUT_ICON_SIZE = 72.dp
 private val ABOUT_ICON_LAYER_SIZE = 108.dp
 private val ABOUT_ICON_SHAPE = RoundedCornerShape(18.dp)
 
-internal data class AppBuildInfo(
-  val versionName: String = BuildConfig.VERSION_NAME,
-  val buildTimeUtc: String = BuildConfig.BUILD_TIME_UTC,
-)
-
 @Composable
-internal fun AboutSettingsPage(
-  innerPadding: PaddingValues,
-  buildInfo: AppBuildInfo = AppBuildInfo(),
-) {
-  SettingsSubpageColumn(innerPadding = innerPadding) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+internal fun AboutSettingsPage() {
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Box(
+      modifier = Modifier.size(ABOUT_ICON_SIZE).clip(ABOUT_ICON_SHAPE),
+      contentAlignment = Alignment.Center,
     ) {
-      Box(
-        modifier = Modifier.size(ABOUT_ICON_SIZE).clip(ABOUT_ICON_SHAPE),
-        contentAlignment = Alignment.Center,
-      ) {
-        Image(
-          painter = painterResource(R.drawable.ic_launcher_background),
-          contentDescription = null,
-          modifier = Modifier.requiredSize(ABOUT_ICON_LAYER_SIZE),
-        )
-        Image(
-          painter = painterResource(R.drawable.ic_launcher_foreground),
-          contentDescription = null,
-          modifier = Modifier.requiredSize(ABOUT_ICON_LAYER_SIZE),
-        )
-      }
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(
-        text = stringResource(R.string.version_label, buildInfo.versionName),
-        style = MaterialTheme.typography.titleMedium,
+      Image(
+        painter = painterResource(R.drawable.ic_launcher_background),
+        contentDescription = null,
+        modifier = Modifier.requiredSize(ABOUT_ICON_LAYER_SIZE),
       )
-      Text(
-        text = buildInfo.buildTimeUtc,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      Image(
+        painter = painterResource(R.drawable.ic_launcher_foreground),
+        contentDescription = null,
+        modifier = Modifier.requiredSize(ABOUT_ICON_LAYER_SIZE),
       )
     }
-    HorizontalDivider()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      AboutLinkRow(
-        iconPainter = painterResource(R.drawable.ic_github_mark),
-        title = stringResource(R.string.about_github_title),
-        subtitle = stringResource(R.string.about_github_subtitle),
-        url = GITHUB_REPO_URL,
-      )
-      AboutLinkRow(
-        iconPainter = rememberVectorPainter(Icons.Rounded.Gavel),
-        title = stringResource(R.string.about_license_title),
-        subtitle = stringResource(R.string.about_license_subtitle),
-        url = APACHE_LICENSE_URL,
-      )
-    }
+    Spacer(modifier = Modifier.size(6.dp))
+    Text(
+      text = stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
+      style = MaterialTheme.typography.titleMedium,
+    )
+    Text(
+      text = BuildConfig.BUILD_TIME_UTC,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+  HorizontalDivider()
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    AboutLinkRow(
+      iconPainter = painterResource(R.drawable.ic_github_mark),
+      title = stringResource(R.string.about_github_title),
+      subtitle = stringResource(R.string.about_github_subtitle),
+      url = GITHUB_REPO_URL,
+    )
+    AboutLinkRow(
+      iconPainter = rememberVectorPainter(Icons.Rounded.Gavel),
+      title = stringResource(R.string.about_license_title),
+      subtitle = stringResource(R.string.about_license_subtitle),
+      url = APACHE_LICENSE_URL,
+    )
   }
 }
 

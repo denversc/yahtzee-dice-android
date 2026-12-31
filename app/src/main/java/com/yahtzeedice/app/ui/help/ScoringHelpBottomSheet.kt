@@ -18,18 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
-import com.yahtzeedice.app.engine.ScoringHelpCatalog
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.ui.applyHideStatusBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScoringHelpBottomSheet(
   target: ScoringHelpTarget,
-  fullScreenEnabled: Boolean,
+  hideStatusBar: Boolean,
   onDismiss: () -> Unit,
 ) {
-  val spec = ScoringHelpCatalog.specFor(target) ?: return
+  val spec = ScoringHelpCatalog.specFor(target)
   val sheetState =
     rememberBottomSheetState(
       initialValue = SheetValue.Hidden,
@@ -42,7 +40,7 @@ fun ScoringHelpBottomSheet(
     contentWindowInsets = { WindowInsets.navigationBars },
   ) {
     // Keep status bar hidden on the sheet window when Hide Status Bar mode is active.
-    if (fullScreenEnabled) {
+    if (hideStatusBar) {
       val sheetView = LocalView.current
       SideEffect {
         val window = (sheetView.parent as? DialogWindowProvider)?.window ?: return@SideEffect

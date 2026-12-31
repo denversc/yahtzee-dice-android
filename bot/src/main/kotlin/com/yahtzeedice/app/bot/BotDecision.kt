@@ -36,6 +36,8 @@ sealed interface BotIntent {
 
   data object KeepHighDice : BotIntent
 
+  data object ChaseChance : BotIntent
+
   data object BoostKickers : BotIntent
 
   data object RerollAll : BotIntent

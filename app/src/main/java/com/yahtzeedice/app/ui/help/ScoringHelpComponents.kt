@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -33,10 +34,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.yahtzeedice.app.engine.RuleSegment
-import com.yahtzeedice.app.engine.ScoringExample
-import com.yahtzeedice.app.engine.ScoringHelpSpec
-import com.yahtzeedice.app.engine.ScoringHelpTarget
+import com.yahtzeedice.app.R
 import com.yahtzeedice.app.ui.ScorecardBonusLabel
 import com.yahtzeedice.app.ui.ScorecardCategoryIcon
 import com.yahtzeedice.app.ui.drawDiePips
@@ -147,7 +145,12 @@ private fun MiniExampleDiceRow(
   modifier: Modifier = Modifier,
 ) {
   val description =
-    "Example roll: ${example.dice.joinToString(", ")}, scores ${example.score} points"
+    pluralStringResource(
+      R.plurals.cd_help_example_roll,
+      example.score,
+      example.dice.joinToString(", "),
+      example.score,
+    )
   FlowRow(
     horizontalArrangement = Arrangement.spacedBy(5.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp),
