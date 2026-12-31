@@ -175,10 +175,7 @@ jobs:
         env:
           EXPECTED_CERT_SHA256: "aa36f41f4c164de8d4f10c5e8c962a30c04778dd535494e132e419a6c55ca508"
         run: |
-          import os
-          import re
-          import subprocess
-          import sys
+          import os, re, subprocess, sys
 
           expected = os.environ["EXPECTED_CERT_SHA256"].lower()
           apk_path = f"dist/{os.environ['RELEASE_APK_NAME']}"
