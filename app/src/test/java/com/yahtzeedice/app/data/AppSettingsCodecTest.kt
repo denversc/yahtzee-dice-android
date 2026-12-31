@@ -15,6 +15,7 @@ class AppSettingsCodecTest {
     encoded shouldContain """"hide_status_bar":true"""
     encoded shouldContain """"turn_transition_animation_enabled":true"""
     encoded shouldContain """"bot_thinking_animation_enabled":true"""
+    encoded shouldContain """"animate_turns":true"""
     encoded shouldContain """"bots":{"""
     encoded shouldContain """"vibration":{"""
     encoded shouldNotContain "full_screen_enabled"
@@ -37,6 +38,7 @@ class AppSettingsCodecTest {
           botThinkingAnimationEnabled = false,
           bots =
             BotSettings(
+              animateTurns = false,
               commentaryEnabled = false,
             ),
           vibration =
@@ -111,6 +113,7 @@ class AppSettingsCodecTest {
         botThinkingAnimationEnabled = true,
         bots =
           BotSettings(
+            animateTurns = true,
             commentaryEnabled = false,
           ),
         vibration =

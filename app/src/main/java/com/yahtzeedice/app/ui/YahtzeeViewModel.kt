@@ -29,6 +29,8 @@ import com.yahtzeedice.app.ui.bot.BotDecisionSnapshot
 import com.yahtzeedice.app.ui.bot.BotIntentFormatter
 import com.yahtzeedice.app.ui.bot.BotTurnRunner
 import com.yahtzeedice.app.ui.bot.CuratedBotIntentFormatter
+import com.yahtzeedice.app.ui.bot.InstantBotBatchResult
+import com.yahtzeedice.app.ui.bot.InstantBotBatchSnapshot
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +113,7 @@ class YahtzeeViewModel(
       strategyResolver = strategyResolver,
       decisionDispatcher = decisionDispatcher,
       decisionRandom = botDecisionRandom,
+      nextDie = nextDie,
       host =
         object : BotTurnRunner.Host {
           override fun shouldRunBotsLocked(): Boolean = shouldRunBotsLocked(_uiState.value)
@@ -124,6 +127,29 @@ class YahtzeeViewModel(
               profile = botProfiles[currentGame.currentPlayerIndex],
             )
           }
+
+          override fun captureInstantBatchSnapshotLocked(): InstantBotBatchSnapshot? {
+            val current = _uiState.value
+            if (current.game.phase != GamePhase.PLAYING || !current.game.isCurrentPlayerBot) {
+              return null
+            }
+            return InstantBotBatchSnapshot(
+              game = current.game,
+              lastScoredCells = current.lastScoredCells,
+              botProfiles = botProfiles.toMap(),
+            )
+          }
+
+          override fun commitInstantBatch(
+            expectedStartGame: YahtzeeGameState,
+            result: InstantBotBatchResult,
+            isCurrentJobLocked: () -> Boolean,
+          ): Boolean =
+            commitInstantBotBatch(
+              expectedStartGame = expectedStartGame,
+              result = result,
+              isCurrentJobLocked = isCurrentJobLocked,
+            )
 
           override fun publishBotIntent(intent: BotIntent?) {
             this@YahtzeeViewModel.publishBotIntent(intent)
@@ -248,16 +274,20 @@ class YahtzeeViewModel(
         if (nextSettings == current.settings) {
           false
         } else {
-          if (!nextSettings.bots.commentaryEnabled) {
+          val clearCommentary =
+            !nextSettings.bots.commentaryEnabled || !nextSettings.bots.animateTurns
+          if (clearCommentary) {
             botCommentary.clear()
           }
           _uiState.value =
             current.copy(
               settings = nextSettings,
-              botStatusText =
-                if (nextSettings.bots.commentaryEnabled) current.botStatusText else null,
+              botStatusText = if (clearCommentary) null else current.botStatusText,
             )
           latestSettings = nextSettings
+          if (nextSettings.bots.animateTurns != current.settings.bots.animateTurns) {
+            botTurnRunner.restart()
+          }
           true
         }
       }
@@ -625,7 +655,10 @@ class YahtzeeViewModel(
               current.turnStartSequence
             }
           val nextBotHandoffSeq =
-            if (shouldTriggerBotHandoff(current.game, next, incrementScoreEvent)) {
+            if (
+              current.settings.bots.animateTurns &&
+                shouldTriggerBotHandoff(current.game, next, incrementScoreEvent)
+            ) {
               current.botHandoffFeedbackSequence + 1
             } else {
               current.botHandoffFeedbackSequence
@@ -664,6 +697,65 @@ class YahtzeeViewModel(
     return updatedState
   }
 
+  private fun commitInstantBotBatch(
+    expectedStartGame: YahtzeeGameState,
+    result: InstantBotBatchResult,
+    isCurrentJobLocked: () -> Boolean,
+  ): Boolean {
+    val committed =
+      synchronized(stateLock) {
+        val current = _uiState.value
+        if (
+          !isCurrentJobLocked() ||
+            !shouldRunBotsLocked(current) ||
+            current.settings.bots.animateTurns ||
+            current.game != expectedStartGame ||
+            result.game == current.game
+        ) {
+          return@synchronized false
+        }
+        val next = result.game
+        val nextScoreEventSeq =
+          if (result.botScoredCount > 0 && next.phase != GamePhase.GAME_OVER) {
+            current.scoreEventSequence + 1
+          } else {
+            current.scoreEventSequence
+          }
+        val nextTurnStartSeq =
+          if (result.botScoredCount > 0 && next.phase == GamePhase.PLAYING) {
+            current.turnStartSequence + 1
+          } else {
+            current.turnStartSequence
+          }
+        botCommentary.clear()
+        if (next.rollSequence > _settledRollSequence.value) {
+          _settledRollSequence.value = next.rollSequence
+        }
+        _uiState.value =
+          current.copy(
+            game = next,
+            lastScoredCells = result.lastScoredCells,
+            scoreEventSequence = nextScoreEventSeq,
+            turnStartSequence = nextTurnStartSeq,
+            botStatusText = null,
+          )
+        val players =
+          next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
+        latestSession =
+          GameSession(
+            state = next,
+            lastScoredCells = result.lastScoredCells,
+            lastPlayers = players,
+            botProfiles = botProfiles,
+          )
+        true
+      }
+    if (committed) {
+      persistSession()
+    }
+    return committed
+  }
+
   private fun shouldRunBotsLocked(state: YahtzeeUiState): Boolean =
     isBotExecutionActive &&
       state.isLoaded &&
@@ -673,7 +765,7 @@ class YahtzeeViewModel(
   private fun publishBotIntent(intent: BotIntent?) {
     synchronized(stateLock) {
       val current = _uiState.value
-      if (!shouldRunBotsLocked(current)) return
+      if (!shouldRunBotsLocked(current) || !current.settings.bots.animateTurns) return
       val nextText =
         botCommentary.publish(
           intent = intent,
@@ -718,7 +810,7 @@ class YahtzeeViewModel(
   }
 }
 
-private fun nextLastScoredCellsAfterScore(
+internal fun nextLastScoredCellsAfterScore(
   previous: YahtzeeGameState,
   next: YahtzeeGameState,
   currentCells: List<LastScoredCell>,

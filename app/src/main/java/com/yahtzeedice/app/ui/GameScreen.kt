@@ -120,13 +120,22 @@ private class UpperBonusCelebrationState(initialBonuses: List<Int>) {
 }
 
 @Composable
-private fun rememberUpperBonusCelebration(game: YahtzeeGameState): UpperBonusCelebrationState {
+private fun rememberUpperBonusCelebration(
+  game: YahtzeeGameState,
+  includeBotBonuses: Boolean,
+): UpperBonusCelebrationState {
   // Track live upper-bonus transitions (0 -> 35) without firing on load, undo, or restart.
   val state = remember { UpperBonusCelebrationState(game.players.map { it.upperBonus }) }
+  val latestIncludeBotBonuses by rememberUpdatedState(includeBotBonuses)
 
   LaunchedEffect(game.players, game.rollSequence) {
     val isFreshGame = game.rollSequence == 0 && game.players.all { it.scores.isEmpty() }
-    val newlyAchieved = detectNewUpperBonusPlayer(state.previousBonuses, game.players)
+    val newlyAchieved =
+      detectNewUpperBonusPlayer(
+        previousBonuses = state.previousBonuses,
+        players = game.players,
+        includeBots = latestIncludeBotBonuses,
+      )
     state.previousBonuses.clear()
     state.previousBonuses.addAll(game.players.map { it.upperBonus })
 
@@ -222,13 +231,19 @@ fun GameScreen(
   }
 
   // Subtle Confirm haptic when a bot finishes and hands play to a human (or ends a game with
-  // humans); never fires on initial load or when returning from overlays/configuration changes.
-  val latestVibrateAfterBotTurn by rememberUpdatedState(settings.vibration.afterBotTurn)
+  // humans); never fires on initial load, when returning from overlays/configuration changes, or
+  // when bot turns complete instantly.
+  val latestVibrateAfterBotTurn by
+    rememberUpdatedState(settings.vibration.afterBotTurn && settings.bots.animateTurns)
   LaunchedSequenceEffect(botHandoffFeedbackSequence) {
     feedback.triggerConfirmVibration(latestVibrateAfterBotTurn)
   }
 
-  val celebration = rememberUpperBonusCelebration(game)
+  val celebration =
+    rememberUpperBonusCelebration(
+      game = game,
+      includeBotBonuses = settings.bots.animateTurns,
+    )
 
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
@@ -323,11 +338,14 @@ fun GameScreen(
       GameBottomSlot(
         game = game,
         rollAnimationEnabled = rollAnimationEnabled,
-        botThinkingAnimationEnabled = settings.botThinkingAnimationEnabled,
+        botThinkingAnimationEnabled =
+          settings.botThinkingAnimationEnabled && settings.bots.animateTurns,
         turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         botStatusText = botStatusText,
         turnStartSequence = turnStartSequence,
-        onConsumeBotTurnSheen = onConsumeBotTurnSheen,
+        onConsumeBotTurnSheen = { seq ->
+          if (settings.bots.animateTurns) onConsumeBotTurnSheen(seq) else false
+        },
         savedBorderTraceProgress = savedBorderTraceProgress,
         activePlayerPalette = activePlayerPalette,
         lastScoredCells = lastScoredCells,

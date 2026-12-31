@@ -34,6 +34,8 @@ internal data class ToggleRowItem(
   val subtitle: String,
   val checked: Boolean,
   val onToggle: () -> Unit,
+  val enabled: Boolean = true,
+  val disabledNote: String? = null,
 )
 
 @Composable
@@ -78,6 +80,8 @@ internal fun ToggleSwitchGroup(
         subtitle = item.subtitle,
         checked = item.checked,
         onToggle = item.onToggle,
+        enabled = item.enabled,
+        disabledNote = item.disabledNote,
       )
       if (index < items.lastIndex) {
         HorizontalDivider()
@@ -92,25 +96,51 @@ private fun ToggleSwitchRow(
   subtitle: String,
   checked: Boolean,
   onToggle: () -> Unit,
+  enabled: Boolean = true,
+  disabledNote: String? = null,
 ) {
+  val titleColor =
+    if (enabled) {
+      MaterialTheme.colorScheme.onSurface
+    } else {
+      MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+  val subtitleColor =
+    if (enabled) {
+      MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+      MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    }
   Row(
     modifier =
       Modifier.fillMaxWidth()
         .heightIn(min = 56.dp)
         .clip(MaterialTheme.shapes.small)
-        .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
+        .toggleable(
+          value = checked,
+          enabled = enabled,
+          role = Role.Switch,
+          onValueChange = { onToggle() },
+        )
         .padding(vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(text = title, style = MaterialTheme.typography.bodyLarge)
+      Text(text = title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
       Text(
         text = subtitle,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = subtitleColor,
       )
+      if (!enabled && !disabledNote.isNullOrBlank()) {
+        Text(
+          text = disabledNote,
+          style = MaterialTheme.typography.bodySmall,
+          color = subtitleColor,
+        )
+      }
     }
-    Switch(checked = checked, onCheckedChange = null)
+    Switch(checked = checked, onCheckedChange = null, enabled = enabled)
   }
 }

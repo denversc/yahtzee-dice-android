@@ -128,6 +128,8 @@ internal fun AppearanceSettingsPage(
               it.copy(botThinkingAnimationEnabled = !it.botThinkingAnimationEnabled)
             }
           },
+          enabled = settings.bots.animateTurns,
+          disabledNote = stringResource(R.string.settings_requires_animate_bot_turns),
         ),
       ),
   )

@@ -92,14 +92,16 @@ internal data class RollPreviewState(
 /**
  * Returns the index of the first player whose [PlayerScorecard.upperBonus] transitioned from `0` to
  * `> 0` when the player count matches, or `null` on initial load, player count change, undo, or
- * restart.
+ * restart. When [includeBots] is `false`, bot seats are skipped while human seats still celebrate.
  */
 internal fun detectNewUpperBonusPlayer(
   previousBonuses: List<Int>,
   players: List<PlayerScorecard>,
+  includeBots: Boolean = true,
 ): Int? {
   if (previousBonuses.size != players.size) return null
   for (i in players.indices) {
+    if (!includeBots && players[i].isBot) continue
     if (previousBonuses[i] == 0 && players[i].upperBonus > 0) {
       return i
     }

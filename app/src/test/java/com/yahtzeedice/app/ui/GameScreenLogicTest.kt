@@ -275,6 +275,25 @@ class GameScreenLogicTest {
   }
 
   @Test
+  fun detectNewUpperBonusPlayerSkipsBotsWhenIncludeBotsIsFalseWhileKeepingHumans() {
+    val botWithBonus =
+      scorecardWithUpperBonus("Bot 1").copy(type = PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+    val aliceWithBonus = scorecardWithUpperBonus("Alice")
+
+    // Bot earning upper bonus fires when includeBots = true, skipped when includeBots = false.
+    detectNewUpperBonusPlayer(listOf(0), listOf(botWithBonus), includeBots = true) shouldBe 0
+    detectNewUpperBonusPlayer(listOf(0), listOf(botWithBonus), includeBots = false).shouldBeNull()
+
+    // When both a bot (index 0) and a human (index 1) transition 0 -> 35 together while
+    // includeBots = false, the human still celebrates instead of being blocked by the bot.
+    detectNewUpperBonusPlayer(
+      previousBonuses = listOf(0, 0),
+      players = listOf(botWithBonus, aliceWithBonus),
+      includeBots = false,
+    ) shouldBe 1
+  }
+
+  @Test
   fun highlightedPlayerIndicesIsEmptyInSoloAndSetupPhases() {
     val soloPlaying = YahtzeeRules.startNewGame(listOf(SetupPlayer("Solo")))
     val multiSetup =

@@ -5,12 +5,15 @@ import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.bot.BotStrategyResolver
+import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.BotIntelligence
+import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.BotTurnTiming
 import com.yahtzeedice.app.ui.YahtzeeUiState
+import com.yahtzeedice.app.ui.nextLastScoredCellsAfterScore
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +21,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -31,9 +35,23 @@ internal data class BotDecisionSnapshot(
   val profile: BotProfile?,
 )
 
+/** Atomic snapshot for simulating consecutive instant bot turns off-Main. */
+internal data class InstantBotBatchSnapshot(
+  val game: YahtzeeGameState,
+  val lastScoredCells: List<LastScoredCell>,
+  val botProfiles: Map<Int, BotProfile>,
+)
+
+/** Output of an off-Main instant bot turn batch ready to commit atomically on Main. */
+internal data class InstantBotBatchResult(
+  val game: YahtzeeGameState,
+  val lastScoredCells: List<LastScoredCell>,
+  val botScoredCount: Int,
+)
+
 /**
- * Orchestrates automated bot turns with animated timing, sequential unhold-first hold toggles,
- * commentary publishing, and off-Main strategy evaluation.
+ * Orchestrates automated bot turns with either animated step-by-step pacing or atomic off-Main
+ * instant execution.
  */
 internal class BotTurnRunner(
   private val scope: CoroutineScope,
@@ -44,12 +62,21 @@ internal class BotTurnRunner(
   private val strategyResolver: BotStrategyResolver,
   private val decisionDispatcher: CoroutineDispatcher,
   private val decisionRandom: Random,
+  private val nextDie: () -> Int,
   private val host: Host,
 ) {
   internal interface Host {
     fun shouldRunBotsLocked(): Boolean
 
     fun captureDecisionSnapshotLocked(): BotDecisionSnapshot?
+
+    fun captureInstantBatchSnapshotLocked(): InstantBotBatchSnapshot?
+
+    fun commitInstantBatch(
+      expectedStartGame: YahtzeeGameState,
+      result: InstantBotBatchResult,
+      isCurrentJobLocked: () -> Boolean,
+    ): Boolean
 
     fun publishBotIntent(intent: BotIntent?)
 
@@ -94,11 +121,17 @@ internal class BotTurnRunner(
     var completedBotTurnInLoop = false
     try {
       while (true) {
-        val game =
+        val (game, animateTurns) =
           synchronized(stateLock) {
             if (botRunnerJob !== currentJob || !host.shouldRunBotsLocked()) return
-            uiState.value.game
+            val ui = uiState.value
+            ui.game to ui.settings.bots.animateTurns
           }
+
+        if (!animateTurns) {
+          runInstantBotTurns(currentJob)
+          return
+        }
 
         if (game.rollCount == 0) {
           val startDelayMs =
@@ -177,6 +210,88 @@ internal class BotTurnRunner(
         }
       }
     }
+  }
+
+  private suspend fun runInstantBotTurns(currentJob: Job?) {
+    val snapshot =
+      synchronized(stateLock) {
+        if (
+          botRunnerJob !== currentJob ||
+            !host.shouldRunBotsLocked() ||
+            uiState.value.settings.bots.animateTurns
+        ) {
+          return
+        }
+        host.captureInstantBatchSnapshotLocked() ?: return
+      }
+
+    val result = withContext(decisionDispatcher) { simulateInstantBotTurns(snapshot) }
+    host.commitInstantBatch(
+      expectedStartGame = snapshot.game,
+      result = result,
+      isCurrentJobLocked = { botRunnerJob === currentJob },
+    )
+  }
+
+  private suspend fun simulateInstantBotTurns(
+    snapshot: InstantBotBatchSnapshot,
+  ): InstantBotBatchResult {
+    var game = snapshot.game
+    var lastScoredCells = snapshot.lastScoredCells
+    var botScoredCount = 0
+
+    while (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
+      currentCoroutineContext().ensureActive()
+      if (game.rollCount == 0) {
+        val rolled = YahtzeeRules.roll(game, nextDie = nextDie)
+        if (rolled == game) break
+        game = rolled
+        continue
+      }
+
+      val tier = game.currentPlayer?.botIntelligence ?: break
+      val strategy = strategyResolver.resolve(tier, snapshot.botProfiles[game.currentPlayerIndex])
+      when (val decision = strategy.decide(game, decisionRandom)) {
+        is BotDecision.Score -> {
+          val scored = YahtzeeRules.scoreCategory(game, decision.category)
+          if (scored == game) break
+          lastScoredCells =
+            nextLastScoredCellsAfterScore(game, scored, lastScoredCells, decision.category)
+          botScoredCount++
+          game = scored
+        }
+        is BotDecision.HoldAndRoll -> {
+          val heldGame = applyTargetHeld(game, decision.targetHeld)
+          val rolled = YahtzeeRules.roll(heldGame, nextDie = nextDie)
+          if (rolled == heldGame) break
+          game = rolled
+        }
+      }
+    }
+
+    return InstantBotBatchResult(
+      game = game,
+      lastScoredCells = lastScoredCells,
+      botScoredCount = botScoredCount,
+    )
+  }
+
+  private fun applyTargetHeld(
+    state: YahtzeeGameState,
+    targetHeld: List<Boolean>,
+  ): YahtzeeGameState {
+    var next = state
+    for (i in 0 until YahtzeeRules.DICE_COUNT) {
+      if (next.held[i] && !targetHeld[i]) {
+        next = YahtzeeRules.toggleHold(next, i)
+      }
+    }
+    for (i in 0 until YahtzeeRules.DICE_COUNT) {
+      if (!next.held[i] && targetHeld[i]) {
+        next = YahtzeeRules.toggleHold(next, i)
+      }
+    }
+    return next
   }
 
   private fun currentSuspenseDelayMs(pacing: BotDecisionPacing): Long {
