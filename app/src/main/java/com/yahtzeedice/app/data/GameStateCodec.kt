@@ -62,9 +62,6 @@ object GameStateCodec {
           },
         isSetupOpen = session.isSetupOpen,
         draftSetupPlayers = session.draftSetupPlayers?.map { it.toDto() },
-        draftDefaultBotIntelligence = session.draftDefaultBotIntelligence?.name,
-        draftLastAddedBotIndex = session.draftLastAddedBotIndex,
-        draftHasAddedBot = session.draftHasAddedBot,
       ),
     )
 
@@ -76,25 +73,13 @@ object GameStateCodec {
     val lastScoredCells = decodeLastScoredCells(dto.lastScoredCells, state)
     val lastPlayers = decodeLastPlayers(dto.lastPlayers)
     val botProfiles = decodeBotProfiles(dto.botProfiles, state)
-    val draftSetupPlayers = dto.draftSetupPlayers?.let(::decodeDraftSetupPlayers)
-    val draftDefaultBotIntelligence =
-      enumValueOrNull<BotIntelligence>(dto.draftDefaultBotIntelligence)
-    val draftLastAddedBotIndex =
-      dto.draftLastAddedBotIndex?.takeIf { idx ->
-        draftSetupPlayers != null &&
-          idx in draftSetupPlayers.indices &&
-          draftSetupPlayers[idx].isBot
-      }
     return GameSession(
       state = state,
       lastScoredCells = lastScoredCells,
       lastPlayers = lastPlayers,
       botProfiles = botProfiles,
       isSetupOpen = dto.isSetupOpen,
-      draftSetupPlayers = draftSetupPlayers,
-      draftDefaultBotIntelligence = draftDefaultBotIntelligence,
-      draftLastAddedBotIndex = draftLastAddedBotIndex,
-      draftHasAddedBot = dto.draftHasAddedBot,
+      draftSetupPlayers = dto.draftSetupPlayers?.let(::decodeDraftSetupPlayers),
     )
   }
 
@@ -315,9 +300,6 @@ private data class GameSessionDto(
   @SerialName("bot_personalities") val botProfiles: JsonElement? = null,
   @SerialName("is_setup_open") val isSetupOpen: Boolean = false,
   @SerialName("draft_setup_players") val draftSetupPlayers: List<SetupPlayerDto>? = null,
-  @SerialName("draft_default_bot_intelligence") val draftDefaultBotIntelligence: String? = null,
-  @SerialName("draft_last_added_bot_index") val draftLastAddedBotIndex: Int? = null,
-  @SerialName("draft_has_added_bot") val draftHasAddedBot: Boolean = false,
 )
 
 @Serializable

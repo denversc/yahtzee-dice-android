@@ -1,7 +1,6 @@
 package com.yahtzeedice.app.data
 
 import com.yahtzeedice.app.bot.BotProfile
-import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -58,9 +57,6 @@ data class GameSession(
   val botProfiles: Map<Int, BotProfile> = emptyMap(),
   val isSetupOpen: Boolean = false,
   val draftSetupPlayers: List<SetupPlayer>? = null,
-  val draftDefaultBotIntelligence: BotIntelligence? = null,
-  val draftLastAddedBotIndex: Int? = null,
-  val draftHasAddedBot: Boolean = false,
 )
 
 data class PersistedData(

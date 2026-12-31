@@ -173,25 +173,15 @@ class YahtzeeViewModel(
           } else {
             initialPlayers
           }
-        val restoredHasAddedBot = session.draftHasAddedBot
         val restoredDefaultBotIntelligence =
-          if (restoredHasAddedBot) {
-            session.draftDefaultBotIntelligence
-          } else {
-            session.draftDefaultBotIntelligence
-              ?: SetupPlayers.unanimousBotIntelligence(restoredSetupPlayers)
-          }
-        val restoredLastAddedBotIndex =
-          session.draftLastAddedBotIndex?.takeIf {
-            it in restoredSetupPlayers.indices && restoredSetupPlayers[it].isBot
-          }
+          SetupPlayers.unanimousBotIntelligence(restoredSetupPlayers)
         lastPersistedSettings = persisted.settings
         lastPersistedSession = session.copy(lastPlayers = initialPlayers)
         synchronized(stateLock) {
           latestSession = session.copy(lastPlayers = initialPlayers)
           botProfiles = resolvedProfiles
-          lastAddedBotIndex = restoredLastAddedBotIndex
-          hasAddedBotInSetup = restoredHasAddedBot
+          lastAddedBotIndex = null
+          hasAddedBotInSetup = false
           _settledRollSequence.value = session.state.rollSequence
           _uiState.value =
             YahtzeeUiState(
@@ -423,9 +413,6 @@ class YahtzeeViewModel(
         baseSession.copy(
           isSetupOpen = true,
           draftSetupPlayers = updated,
-          draftDefaultBotIntelligence = defaultBotIntelligence,
-          draftLastAddedBotIndex = lastAddedBotIndex,
-          draftHasAddedBot = hasAddedBotInSetup,
         )
       true
     } else {
@@ -463,9 +450,6 @@ class YahtzeeViewModel(
         baseSession.copy(
           isSetupOpen = true,
           draftSetupPlayers = roster,
-          draftDefaultBotIntelligence = initialDefault,
-          draftLastAddedBotIndex = null,
-          draftHasAddedBot = false,
         )
       _uiState.value =
         current.copy(
@@ -493,9 +477,6 @@ class YahtzeeViewModel(
             baseSession.copy(
               isSetupOpen = false,
               draftSetupPlayers = null,
-              draftDefaultBotIntelligence = null,
-              draftLastAddedBotIndex = null,
-              draftHasAddedBot = false,
             )
         }
         _uiState.value =

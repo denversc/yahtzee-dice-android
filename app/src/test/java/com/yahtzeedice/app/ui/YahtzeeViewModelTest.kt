@@ -235,15 +235,26 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.setupPlayers shouldBe emptyList()
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
 
-    // Persisted draft default + hasAddedBot survive reloading the ViewModel.
-    val reloaded =
+    // Reloading re-derives the default from persisted draft players (0 bots -> prompt again).
+    val reloadedEmpty =
       YahtzeeViewModel(
         FakeGamePersistence(PersistedData(session = persistence.savedSessions.last())),
       )
     advanceUntilIdle()
-    reloaded.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
-    reloaded.addSetupBot()
-    reloaded.uiState.value.setupPlayers.single().botIntelligence shouldBe BotIntelligence.EXPERT
+    reloadedEmpty.uiState.value.defaultBotIntelligence shouldBe null
+
+    // Adding a bot in-session still uses the remembered EXPERT default.
+    viewModel.addSetupBot()
+    advanceUntilIdle()
+    viewModel.uiState.value.setupPlayers.single().botIntelligence shouldBe BotIntelligence.EXPERT
+
+    // Reloading with unanimous persisted bots derives EXPERT as default.
+    val reloadedUnanimous =
+      YahtzeeViewModel(
+        FakeGamePersistence(PersistedData(session = persistence.savedSessions.last())),
+      )
+    advanceUntilIdle()
+    reloadedUnanimous.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
   }
 
   @Test
