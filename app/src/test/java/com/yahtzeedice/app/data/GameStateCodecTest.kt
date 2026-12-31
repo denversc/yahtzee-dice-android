@@ -2,6 +2,7 @@ package com.yahtzeedice.app.data
 
 import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.bot.BotProfile
+import com.yahtzeedice.app.bot.IntermediateTemperament
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -181,6 +182,7 @@ class GameStateCodecTest {
             PlayerScorecard(name = "Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
             PlayerScorecard(name = "Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
             PlayerScorecard(name = "Bot 3", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
+            PlayerScorecard(name = "Bot 4", type = PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
           ),
         currentPlayerIndex = 1,
         dice = listOf(1, 2, 3, 4, 5),
@@ -192,6 +194,7 @@ class GameStateCodecTest {
       mapOf(
         1 to BotProfile.Beginner(BeginnerPersonality.YAHTZEE_DREAMER),
         3 to BotProfile.Beginner(BeginnerPersonality.STRAIGHT_FAN),
+        4 to BotProfile.Intermediate(IntermediateTemperament.BONUS_MINDED),
       )
     val session =
       GameSession(
@@ -202,7 +205,8 @@ class GameStateCodecTest {
       )
 
     val encoded = GameStateCodec.encodeSession(session)
-    encoded shouldContain """"bot_personalities":{"1":"YAHTZEE_DREAMER","3":"STRAIGHT_FAN"}"""
+    encoded shouldContain
+      """"bot_personalities":{"1":"YAHTZEE_DREAMER","3":"STRAIGHT_FAN","4":"BONUS_MINDED"}"""
     GameStateCodec.decodeSession(encoded) shouldBe session
   }
 
@@ -506,7 +510,17 @@ class GameStateCodecTest {
             .trimIndent(),
       )
     GameStateCodec.decodeSession(mixedRaw).botProfiles shouldBe
-      mapOf(1 to BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER))
+      mapOf(
+        1 to BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER),
+        3 to BotProfile.Intermediate(IntermediateTemperament.BALANCED),
+      )
+
+    val invalidIntermediateTokenRaw =
+      sessionJson(
+        playersJson = """[{"name": "Bot 1", "type": "BOT", "bot_intelligence": "INTERMEDIATE"}]""",
+        botPersonalitiesJson = """{"0": "SAFE_SCORER"}""",
+      )
+    GameStateCodec.decodeSession(invalidIntermediateTokenRaw).botProfiles shouldBe emptyMap()
 
     val mixedTypeValueRaw =
       sessionJson(
