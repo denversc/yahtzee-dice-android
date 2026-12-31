@@ -6,129 +6,9 @@ import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import kotlin.math.min
-
-internal const val MIN_ICON_COLUMN_WIDTH_DP = 44f
-internal const val MAX_ICON_COLUMN_WIDTH_DP = 54f
-internal const val SINGLE_PLAYER_MAX_ICON_COLUMN_WIDTH_DP = 62f
-internal const val MIN_ROW_HEIGHT_DP = 36f
 
 private const val SAVED_UPPER_BONUS_KEY = "UPPER_BONUS"
 private const val SAVED_CATEGORY_PREFIX = "CAT:"
-
-/** Precomputed scorecard sizing and typography metrics in pure dp/sp units. */
-data class ScorecardMetrics(
-  val useScroll: Boolean,
-  val minRowHeightDp: Float,
-  val iconSizeDp: Float,
-  val iconColWidthDp: Float,
-  val cellFontSizeSp: Float,
-  val bonusProgressFontSizeSp: Float,
-  val headerFontSizeSp: Float,
-  val pillWidthDp: Float,
-  val pillHeightDp: Float,
-)
-
-/**
- * Computes responsive scorecard geometry and typography for [playerCount] players within the
- * available [maxWidthDp] × [maxHeightDp] viewport at [fontScale].
- */
-fun computeScorecardMetrics(
-  maxWidthDp: Float,
-  maxHeightDp: Float,
-  playerCount: Int,
-  fontScale: Float,
-  iconFrameInsetTotalDp: Float = 3.4f,
-  baseIconSizeDp: Float = 21f,
-): ScorecardMetrics {
-  val safePlayerCount = playerCount.coerceAtLeast(1)
-  val isSinglePlayer = safePlayerCount == 1
-  val safeFontScale = fontScale.coerceAtLeast(1f)
-
-  if (isSinglePlayer) {
-    val fixedChrome = 8f + 4f + 3f
-    val minRowHeightDp = MIN_ROW_HEIGHT_DP
-    val minTotalHeight = fixedChrome + minRowHeightDp * 8f
-    val useScroll = maxHeightDp < minTotalHeight
-    val rowHeightDp =
-      if (useScroll) {
-        minRowHeightDp
-      } else {
-        ((maxHeightDp - fixedChrome) / 8f).coerceAtLeast(minRowHeightDp)
-      }
-    val iconColWidthDp =
-      (rowHeightDp * 0.90f).coerceIn(
-        MIN_ICON_COLUMN_WIDTH_DP,
-        SINGLE_PLAYER_MAX_ICON_COLUMN_WIDTH_DP,
-      )
-    val iconSizeDp = (rowHeightDp * 0.48f).coerceIn(baseIconSizeDp, maxOf(baseIconSizeDp, 34f))
-    val dieBoxHeightDp = (iconSizeDp - iconFrameInsetTotalDp).coerceAtLeast(14f)
-    val matchIconDp = dieBoxHeightDp / 0.71f
-    val maxRowFontDp = rowHeightDp * 0.56f
-    val targetFontDp = min(matchIconDp, maxRowFontDp).coerceAtLeast(14f)
-    val cellFontSizeSp = targetFontDp / safeFontScale
-    // Clamp bonus progress floor in dp BEFORE dividing by fontScale so "36/63" never exceeds
-    // regular score text at large system font scales.
-    val bonusProgressFontSizeSp = (targetFontDp * 0.62f).coerceAtLeast(13f) / safeFontScale
-    val pillHeightDp = (rowHeightDp * 0.72f).coerceIn(28f, 54f)
-    val pillWidthDp = (rowHeightDp * 1.25f).coerceIn(56f, 96f)
-
-    return ScorecardMetrics(
-      useScroll = useScroll,
-      minRowHeightDp = minRowHeightDp,
-      iconSizeDp = iconSizeDp,
-      iconColWidthDp = iconColWidthDp,
-      cellFontSizeSp = cellFontSizeSp,
-      bonusProgressFontSizeSp = bonusProgressFontSizeSp,
-      headerFontSizeSp = 12f,
-      pillWidthDp = pillWidthDp,
-      pillHeightDp = pillHeightDp,
-    )
-  }
-
-  val minRowHeightDp = maxOf(MIN_ROW_HEIGHT_DP, 14f * safeFontScale + 18f)
-  val headerChrome = maxOf(34f, 12f * safeFontScale + 16f)
-  val cardGapsAndBorders = 16f + 6f + 6f
-  val fixedChrome = headerChrome + cardGapsAndBorders
-  val minTotalHeight = fixedChrome + minRowHeightDp * 15f
-  val useScroll = maxHeightDp < minTotalHeight
-  val rowHeightDp =
-    if (useScroll) {
-      minRowHeightDp
-    } else {
-      ((maxHeightDp - fixedChrome) / 15f).coerceAtLeast(minRowHeightDp)
-    }
-  val iconColWidthDp =
-    (rowHeightDp * 1.15f).coerceIn(MIN_ICON_COLUMN_WIDTH_DP, MAX_ICON_COLUMN_WIDTH_DP)
-  val iconSizeDp = (rowHeightDp * 0.58f).coerceIn(baseIconSizeDp, maxOf(baseIconSizeDp, 26f))
-  val estimatedColWidthDp = (maxWidthDp - iconColWidthDp - 2f) / safePlayerCount
-  val compactHeaderMaxSp = ((estimatedColWidthDp - 8f) / 1.55f / safeFontScale).coerceAtLeast(9f)
-  val headerFontSizeSp = if (safePlayerCount >= 3) min(12f, compactHeaderMaxSp) else 12f
-
-  val dieBoxHeightDp = (iconSizeDp - iconFrameInsetTotalDp).coerceAtLeast(14f)
-  val matchIconDp = dieBoxHeightDp / 0.71f
-  val maxRowFontDp = rowHeightDp * 0.64f
-  val baseDp = (if (safePlayerCount == 2) 14f else 13f) * safeFontScale
-  val targetFontDp = min(maxOf(matchIconDp, baseDp), maxRowFontDp).coerceAtLeast(14f)
-  val cellFontSizeSp = targetFontDp / safeFontScale
-  val fitProgressDp = ((estimatedColWidthDp - 8f) / 3.05f).coerceAtLeast(11f)
-  val bonusProgressFontSizeSp = min(targetFontDp, fitProgressDp) / safeFontScale
-  val pillHeightDp =
-    (rowHeightDp - 8f).coerceAtLeast(targetFontDp + 8f).coerceAtMost(rowHeightDp - 4f)
-  val pillWidthDp = (estimatedColWidthDp * 0.80f).coerceIn(42f, 90f)
-
-  return ScorecardMetrics(
-    useScroll = useScroll,
-    minRowHeightDp = minRowHeightDp,
-    iconSizeDp = iconSizeDp,
-    iconColWidthDp = iconColWidthDp,
-    cellFontSizeSp = cellFontSizeSp,
-    bonusProgressFontSizeSp = bonusProgressFontSizeSp,
-    headerFontSizeSp = headerFontSizeSp,
-    pillWidthDp = pillWidthDp,
-    pillHeightDp = pillHeightDp,
-  )
-}
 
 /**
  * Pure state machine governing scorecard preview pill timing across animated rolls:
@@ -261,18 +141,6 @@ fun rollButtonLabel(
     else -> "Pick a box to score"
   }
 
-fun diceTrayHeaderText(game: YahtzeeGameState): String =
-  if (game.rollCount <= 0) {
-    when {
-      game.isCurrentPlayerBot -> "${game.currentPlayer?.name.orEmpty()}'s turn"
-      game.players.size > 1 -> "Your turn, ${game.currentPlayer?.name.orEmpty()}"
-      else -> "Roll to start turn"
-    }
-  } else {
-    val clampedRoll = game.rollCount.coerceAtMost(YahtzeeRules.MAX_ROLLS_PER_TURN)
-    "Roll $clampedRoll of ${YahtzeeRules.MAX_ROLLS_PER_TURN}"
-  }
-
 /**
  * Computes column header labels for [MultiplayerHeaderStrip]: full names for 2 players, and compact
  * per-type 1-based labels (`P1`, `P2`, … for humans; `B1`, `B2`, … for bots) for 3–6 players.
@@ -294,18 +162,6 @@ fun multiplayerHeaderLabels(players: List<PlayerScorecard>): List<String> {
 
 fun shouldStackSetupControls(maxWidthDp: Float, fontScale: Float): Boolean =
   maxWidthDp < 300f || fontScale >= 1.35f
-
-fun dieContentDescription(
-  index: Int,
-  face: Int,
-  isHeld: Boolean,
-  isRolled: Boolean = true,
-): String =
-  when {
-    !isRolled -> "Die ${index + 1}, not rolled yet"
-    isHeld -> "Die ${index + 1}, showing $face, held"
-    else -> "Die ${index + 1}, showing $face"
-  }
 
 fun shouldStackGameOverBanner(maxWidthDp: Float, fontScale: Float): Boolean =
   maxWidthDp < 340f || fontScale >= 1.35f

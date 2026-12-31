@@ -296,17 +296,6 @@ class GameScreenLogicTest {
     rollButtonLabel(solo.copy(rollCount = 2)) shouldBe "Roll Again"
     rollButtonLabel(solo.copy(rollCount = 3)) shouldBe "Pick a box to score"
 
-    diceTrayHeaderText(solo.copy(rollCount = 0)) shouldBe "Roll to start turn"
-    diceTrayHeaderText(multi.copy(rollCount = 0)) shouldBe "Your turn, Alice"
-    diceTrayHeaderText(solo.copy(rollCount = 1)) shouldBe "Roll 1 of 3"
-    diceTrayHeaderText(solo.copy(rollCount = 2)) shouldBe "Roll 2 of 3"
-    diceTrayHeaderText(solo.copy(rollCount = 3)) shouldBe "Roll 3 of 3"
-
-    dieContentDescription(index = 0, face = 1, isHeld = false, isRolled = false) shouldBe
-      "Die 1, not rolled yet"
-    dieContentDescription(index = 2, face = 5, isHeld = false) shouldBe "Die 3, showing 5"
-    dieContentDescription(index = 4, face = 6, isHeld = true) shouldBe "Die 5, showing 6, held"
-
     shouldStackGameOverBanner(maxWidthDp = 339f, fontScale = 1.0f).shouldBeTrue()
     shouldStackGameOverBanner(maxWidthDp = 340f, fontScale = 1.0f).shouldBeFalse()
     shouldStackGameOverBanner(maxWidthDp = 420f, fontScale = 1.35f).shouldBeTrue()
@@ -345,9 +334,7 @@ class GameScreenLogicTest {
         ),
       )
 
-    // Solo bot before Roll 1 uses "<Bot Name>'s turn" instead of "Roll to start turn".
-    diceTrayHeaderText(soloBot.copy(rollCount = 0)) shouldBe "Bot 1's turn"
-    diceTrayHeaderText(soloBot.copy(rollCount = 2)) shouldBe "Roll 2 of 3"
+    // Solo bot copy.
     rollButtonLabel(soloBot.copy(rollCount = 0)) shouldBe "Bot 1 is playing..."
     rollButtonLabel(soloBot.copy(rollCount = 3)) shouldBe "Bot 1 is playing..."
     gameTopBarTitle(soloBot) shouldBe "Bot 1"
@@ -355,7 +342,6 @@ class GameScreenLogicTest {
 
     // Multiplayer bot turn copy.
     val onBotTurn = mixedMulti.copy(currentPlayerIndex = 1, rollCount = 0)
-    diceTrayHeaderText(onBotTurn) shouldBe "Bot 1's turn"
     rollButtonLabel(onBotTurn) shouldBe "Bot 1 is playing..."
     rollButtonLabel(onBotTurn, botStatusText = "Chasing Full House") shouldBe "Chasing Full House"
     rollButtonLabel(onBotTurn, botStatusText = "   ") shouldBe "Bot 1 is playing..."

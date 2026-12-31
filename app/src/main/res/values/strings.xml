@@ -56,4 +56,11 @@
   <string name="bot_tier_intermediate_subtitle">Balances odds and upper bonus</string>
   <string name="bot_tier_expert_label">Expert</string>
   <string name="bot_tier_expert_subtitle">Plays near-optimal expected value</string>
+  <string name="dice_tray_roll_to_start">Roll to start turn</string>
+  <string name="dice_tray_human_turn">Your turn, %1$s</string>
+  <string name="dice_tray_bot_turn">%1$s\'s turn</string>
+  <string name="dice_tray_roll_progress">Roll %1$d of %2$d</string>
+  <string name="cd_die_unrolled">Die %1$d, not rolled yet</string>
+  <string name="cd_die_showing">Die %1$d, showing %2$d</string>
+  <string name="cd_die_showing_held">Die %1$d, showing %2$d, held</string>
 </resources>

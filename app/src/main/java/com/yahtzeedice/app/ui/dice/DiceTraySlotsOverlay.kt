@@ -50,8 +50,6 @@ import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.diceTrayHeaderText
-import com.yahtzeedice.app.ui.dieContentDescription
 
 @Composable
 internal fun DiceTraySlotsOverlay(
@@ -106,7 +104,7 @@ internal fun DiceTraySlotsOverlay(
         Spacer(modifier = Modifier.width(6.dp))
       }
       Text(
-        text = diceTrayHeaderText(game),
+        text = resolveDiceTrayHeaderText(diceTrayHeaderModel(game)),
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = rollHeaderColor,
@@ -125,11 +123,13 @@ internal fun DiceTraySlotsOverlay(
       game.dice.forEachIndexed { index, value ->
         val isHeld = game.held[index]
         val description =
-          dieContentDescription(
-            index = index,
-            face = value,
-            isHeld = isHeld,
-            isRolled = hasVisibleDice,
+          resolveDieContentDescription(
+            dieAccessibilityModel(
+              index = index,
+              face = value,
+              isHeld = isHeld,
+              isRolled = hasVisibleDice,
+            ),
           )
 
         // Use pointerInput instead of clickable so holding/unholding skips system click sounds.
@@ -200,3 +200,26 @@ internal fun HeldBadge(
     }
   }
 }
+
+@Composable
+private fun resolveDiceTrayHeaderText(header: DiceTrayHeaderModel): String =
+  when (header) {
+    DiceTrayHeaderModel.RollToStart -> stringResource(R.string.dice_tray_roll_to_start)
+    is DiceTrayHeaderModel.HumanTurn ->
+      stringResource(R.string.dice_tray_human_turn, header.playerName)
+    is DiceTrayHeaderModel.BotTurn -> stringResource(R.string.dice_tray_bot_turn, header.playerName)
+    is DiceTrayHeaderModel.RollProgress ->
+      stringResource(R.string.dice_tray_roll_progress, header.rollNumber, header.maxRolls)
+  }
+
+@Composable
+private fun resolveDieContentDescription(model: DieAccessibilityModel): String =
+  when (model) {
+    is DieAccessibilityModel.Unrolled -> stringResource(R.string.cd_die_unrolled, model.dieNumber)
+    is DieAccessibilityModel.Showing ->
+      if (model.isHeld) {
+        stringResource(R.string.cd_die_showing_held, model.dieNumber, model.face)
+      } else {
+        stringResource(R.string.cd_die_showing, model.dieNumber, model.face)
+      }
+  }
