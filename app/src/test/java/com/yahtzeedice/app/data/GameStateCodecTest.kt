@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.data
 
 import com.yahtzeedice.app.bot.BeginnerPersonality
+import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -78,9 +79,11 @@ class GameStateCodecTest {
     val setupRoster = listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
     val setupEncoded =
       GameStateCodec.encodeSession(
-        state = YahtzeeGameState(phase = GamePhase.SETUP),
-        lastScoredCells = emptyList(),
-        lastPlayers = setupRoster,
+        GameSession(
+          state = YahtzeeGameState(phase = GamePhase.SETUP),
+          lastScoredCells = emptyList(),
+          lastPlayers = setupRoster,
+        ),
       )
     GameStateCodec.decodeSession(setupEncoded) shouldBe
       GameSession(
@@ -124,9 +127,11 @@ class GameStateCodecTest {
 
     val playingEncoded =
       GameStateCodec.encodeSession(
-        state = playingState,
-        lastScoredCells = listOf(lastScored),
-        lastPlayers = setupRoster,
+        GameSession(
+          state = playingState,
+          lastScoredCells = listOf(lastScored),
+          lastPlayers = setupRoster,
+        ),
       )
     GameStateCodec.decodeSession(playingEncoded) shouldBe
       GameSession(
@@ -160,10 +165,12 @@ class GameStateCodecTest {
 
     val gameOverEncoded =
       GameStateCodec.encodeSession(
-        state = gameOverState,
-        lastScoredCells =
-          listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)),
-        lastPlayers = listOf(SetupPlayer("Solo")),
+        GameSession(
+          state = gameOverState,
+          lastScoredCells =
+            listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.CHANCE)),
+          lastPlayers = listOf(SetupPlayer("Solo")),
+        ),
       )
     // lastScoredCells must be cleared when phase is GAME_OVER, while lastScoreSnapshot is
     // preserved.
@@ -217,7 +224,14 @@ class GameStateCodecTest {
         LastScoredCell(playerIndex = 2, category = YahtzeeCategory.CHANCE),
       )
 
-    val encoded = GameStateCodec.encodeSession(state, lastScoredCells, roster)
+    val encoded =
+      GameStateCodec.encodeSession(
+        GameSession(
+          state = state,
+          lastScoredCells = lastScoredCells,
+          lastPlayers = roster,
+        ),
+      )
     GameStateCodec.decodeSession(encoded) shouldBe
       GameSession(
         state = state,
@@ -246,8 +260,8 @@ class GameStateCodecTest {
   }
 
   @Test
-  fun decodeSessionIsBackwardCompatibleWithLegacyV1JsonAndSanitizesUnknownBotFields() {
-    val legacyV1Json =
+  fun decodeSessionSanitizesUnknownPlayerAndBotFields() {
+    val omittedTypesJson =
       """
       {
         "state": {
@@ -262,13 +276,13 @@ class GameStateCodecTest {
           "roll_count": 1,
           "roll_sequence": 3
         },
-        "last_player_names": ["Alice", "Bob"]
+        "last_players": [{"name": "Alice"}, {"name": "Bob"}]
       }
       """
         .trimIndent()
-    val legacyDecoded = GameStateCodec.decodeSession(legacyV1Json)
-    legacyDecoded.state.players.all { !it.isBot } shouldBe true
-    legacyDecoded.lastPlayers shouldBe listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
+    val omittedTypesDecoded = GameStateCodec.decodeSession(omittedTypesJson)
+    omittedTypesDecoded.state.players.all { !it.isBot } shouldBe true
+    omittedTypesDecoded.lastPlayers shouldBe listOf(SetupPlayer("Alice"), SetupPlayer("Bob"))
 
     // Unknown bot intelligence falls back to MONKEY; blank bot name falls back to "Bot N";
     // snapshot in a bot game is dropped.
@@ -336,9 +350,11 @@ class GameStateCodecTest {
 
     val emptyNames =
       GameStateCodec.encodeSession(
-        state = YahtzeeGameState(),
-        lastScoredCells = emptyList(),
-        lastPlayers = emptyList(),
+        GameSession(
+          state = YahtzeeGameState(),
+          lastScoredCells = emptyList(),
+          lastPlayers = emptyList(),
+        ),
       )
     GameStateCodec.decodeSession(emptyNames).lastPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
   }
@@ -346,7 +362,7 @@ class GameStateCodecTest {
   @Test
   fun decodeSessionSanitizesInvalidStateFieldsAndEmptyPlayers() {
     val playingWithoutPlayers =
-      """{"state":{"phase":"PLAYING","players":[]},"last_player_names":["Alice"]}"""
+      """{"state":{"phase":"PLAYING","players":[]},"last_players":[{"name":"Alice"}]}"""
     val decodedEmpty = GameStateCodec.decodeSession(playingWithoutPlayers)
     decodedEmpty.state shouldBe YahtzeeGameState(phase = GamePhase.SETUP)
     decodedEmpty.lastScoredCells shouldBe emptyList()
@@ -366,7 +382,7 @@ class GameStateCodecTest {
           "roll_count": 10,
           "roll_sequence": -3
         },
-        "last_player_names": ["Alice"]
+        "last_players": [{"name": "Alice"}]
       }
       """
         .trimIndent()
@@ -423,8 +439,8 @@ class GameStateCodecTest {
             "roll_sequence": 9,
             "last_score_snapshot": $badSnapshot
           },
-          "last_scored": {"player_index": 0, "category": "ONES"},
-          "last_player_names": ["Alice", "Bob"]
+          "last_scored_cells": [{"player_index": 0, "category": "ONES"}],
+          "last_players": [{"name": "Alice"}, {"name": "Bob"}]
         }
         """
           .trimIndent()
@@ -476,8 +492,8 @@ class GameStateCodecTest {
             "roll_count": 0,
             "roll_sequence": 4
           },
-          "last_scored": $badLastScored,
-          "last_player_names": ["Alice"]
+          "last_scored_cells": [$badLastScored],
+          "last_players": [{"name": "Alice"}]
         }
         """
           .trimIndent()
@@ -526,20 +542,22 @@ class GameStateCodecTest {
         rollCount = 0,
         rollSequence = 2,
       )
-    val personalities =
+    val profiles =
       mapOf(
-        1 to BeginnerPersonality.YAHTZEE_DREAMER,
-        3 to BeginnerPersonality.STRAIGHT_FAN,
+        1 to BotProfile.Beginner(BeginnerPersonality.YAHTZEE_DREAMER),
+        3 to BotProfile.Beginner(BeginnerPersonality.STRAIGHT_FAN),
       )
     val encoded =
       GameStateCodec.encodeSession(
-        state = state,
-        lastScoredCells = emptyList(),
-        lastPlayers = state.players.map { SetupPlayer(it.name, it.type) },
-        botPersonalities = personalities,
+        GameSession(
+          state = state,
+          lastScoredCells = emptyList(),
+          lastPlayers = state.players.map { SetupPlayer(it.name, it.type) },
+          botProfiles = profiles,
+        ),
       )
     val decoded = GameStateCodec.decodeSession(encoded)
-    decoded.botPersonalities shouldBe personalities
+    decoded.botProfiles shouldBe profiles
 
     // Invalid seat types, out-of-range keys, unknown names, and corrupt JSON types are safely
     // dropped while preserving valid Beginner entries and the live game.
@@ -569,8 +587,8 @@ class GameStateCodecTest {
       }
       """
         .trimIndent()
-    GameStateCodec.decodeSession(mixedRaw).botPersonalities shouldBe
-      mapOf(1 to BeginnerPersonality.SAFE_SCORER)
+    GameStateCodec.decodeSession(mixedRaw).botProfiles shouldBe
+      mapOf(1 to BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER))
 
     val corruptPersonalities =
       """
@@ -590,6 +608,6 @@ class GameStateCodecTest {
         .trimIndent()
     val recovered = GameStateCodec.decodeSession(corruptPersonalities)
     recovered.state.phase shouldBe GamePhase.PLAYING
-    recovered.botPersonalities shouldBe emptyMap()
+    recovered.botProfiles shouldBe emptyMap()
   }
 }

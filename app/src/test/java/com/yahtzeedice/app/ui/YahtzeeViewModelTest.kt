@@ -2,9 +2,11 @@ package com.yahtzeedice.app.ui
 
 import com.yahtzeedice.app.bot.BeginnerPersonality
 import com.yahtzeedice.app.bot.BotIntent
+import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.data.ActionFeedbackSettings
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.GamePersistence
+import com.yahtzeedice.app.data.GameSession
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.data.PersistedData
 import com.yahtzeedice.app.data.ThemeMode
@@ -40,38 +42,25 @@ class YahtzeeViewModelTest {
 
   private val testDispatcher = StandardTestDispatcher()
 
-  private data class SavedSessionCall(
-    val state: YahtzeeGameState,
-    val lastScoredCells: List<LastScoredCell>,
-    val lastPlayers: List<SetupPlayer>,
-    val botPersonalities: Map<Int, BeginnerPersonality> = emptyMap(),
-  )
-
   private class FakeGamePersistence(
     private val initialData: PersistedData = PersistedData(),
   ) : GamePersistence {
     val savedSettings = mutableListOf<AppSettings>()
-    val savedSessions = mutableListOf<SavedSessionCall>()
+    val savedSessions = mutableListOf<GameSession>()
 
     var activeWriteCount = 0
     var maxConcurrentWrites = 0
-    var onBeforeSaveSession: (suspend (SavedSessionCall) -> Unit)? = null
+    var onBeforeSaveSession: (suspend (GameSession) -> Unit)? = null
     var onBeforeSaveSettings: (suspend (AppSettings) -> Unit)? = null
 
     override suspend fun load(): PersistedData = initialData
 
-    override suspend fun saveSession(
-      state: YahtzeeGameState,
-      lastScoredCells: List<LastScoredCell>,
-      lastPlayers: List<SetupPlayer>,
-      botPersonalities: Map<Int, BeginnerPersonality>,
-    ) {
-      val call = SavedSessionCall(state, lastScoredCells, lastPlayers, botPersonalities)
+    override suspend fun saveSession(session: GameSession) {
       activeWriteCount++
       maxConcurrentWrites = maxOf(maxConcurrentWrites, activeWriteCount)
       try {
-        onBeforeSaveSession?.invoke(call)
-        savedSessions.add(call)
+        onBeforeSaveSession?.invoke(session)
+        savedSessions.add(session)
       } finally {
         activeWriteCount--
       }
@@ -135,10 +124,13 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = persistedState,
-          lastPlayers = listOf(SetupPlayer("Old Name")),
+          session =
+            GameSession(
+              state = persistedState,
+              lastScoredCells = listOf(lastScored),
+              lastPlayers = listOf(SetupPlayer("Old Name")),
+            ),
           settings = persistedSettings,
-          lastScoredCells = listOf(lastScored),
         ),
       )
 
@@ -171,8 +163,11 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = YahtzeeGameState(phase = GamePhase.SETUP),
-          lastPlayers = persistedRoster,
+          session =
+            GameSession(
+              state = YahtzeeGameState(phase = GamePhase.SETUP),
+              lastPlayers = persistedRoster,
+            ),
         ),
       )
     val viewModel = YahtzeeViewModel(persistence)
@@ -312,8 +307,11 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = gameOverState,
-          lastPlayers = listOf(SetupPlayer("Alice")),
+          session =
+            GameSession(
+              state = gameOverState,
+              lastPlayers = listOf(SetupPlayer("Alice")),
+            ),
         ),
       )
     val viewModel = YahtzeeViewModel(persistence)
@@ -410,7 +408,11 @@ class YahtzeeViewModelTest {
         rollSequence = 13,
       )
     val persistence =
-      FakeGamePersistence(PersistedData(state = state, lastPlayers = listOf(SetupPlayer("Solo"))))
+      FakeGamePersistence(
+        PersistedData(
+          session = GameSession(state = state, lastPlayers = listOf(SetupPlayer("Solo"))),
+        ),
+      )
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
@@ -494,7 +496,7 @@ class YahtzeeViewModelTest {
           SetupPlayer("Alice", PlayerType.Human),
         ),
       )
-    val persistence = FakeGamePersistence(PersistedData(state = botGame))
+    val persistence = FakeGamePersistence(PersistedData(session = GameSession(state = botGame)))
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
@@ -528,7 +530,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = true),
         ),
       )
@@ -623,7 +625,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -666,7 +668,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -707,12 +709,15 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state =
-            YahtzeeRules.startNewGame(
-              listOf(
-                SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
-                SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
-              ),
+          session =
+            GameSession(
+              state =
+                YahtzeeRules.startNewGame(
+                  listOf(
+                    SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+                    SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+                  ),
+                ),
             ),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
@@ -768,7 +773,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = game,
+          session = GameSession(state = game),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -850,7 +855,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = game,
+          session = GameSession(state = game),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -904,7 +909,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = game,
+          session = GameSession(state = game),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -939,7 +944,8 @@ class YahtzeeViewModelTest {
   @Test
   fun soloHumanKeepsOwnJustScoredPillUntilNextRoll() = runTest {
     val game = YahtzeeRules.startNewGame(listOf(SetupPlayer("Solo", PlayerType.Human)))
-    val viewModel = YahtzeeViewModel(FakeGamePersistence(PersistedData(state = game)))
+    val viewModel =
+      YahtzeeViewModel(FakeGamePersistence(PersistedData(session = GameSession(state = game))))
     advanceUntilIdle()
 
     viewModel.roll()
@@ -970,7 +976,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = game,
+          session = GameSession(state = game),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -1035,7 +1041,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = state,
+          session = GameSession(state = state),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -1075,9 +1081,12 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session =
+            GameSession(
+              state = botGame,
+              botProfiles = mapOf(0 to BotProfile.Beginner(BeginnerPersonality.BALANCED)),
+            ),
           settings = AppSettings(rollAnimationEnabled = false),
-          botPersonalities = mapOf(0 to BeginnerPersonality.BALANCED),
         ),
       )
     val viewModel =
@@ -1153,9 +1162,12 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session =
+            GameSession(
+              state = botGame,
+              botProfiles = mapOf(0 to BotProfile.Beginner(BeginnerPersonality.BALANCED)),
+            ),
           settings = AppSettings(rollAnimationEnabled = false),
-          botPersonalities = mapOf(0 to BeginnerPersonality.BALANCED),
         ),
       )
     val viewModel =
@@ -1205,7 +1217,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = true),
         ),
       )
@@ -1292,7 +1304,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = state,
+          session = GameSession(state = state),
           settings = AppSettings(rollAnimationEnabled = true),
         ),
       )
@@ -1329,7 +1341,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = false),
         ),
       )
@@ -1366,7 +1378,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = true, botCommentaryEnabled = true),
         ),
       )
@@ -1442,7 +1454,7 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session = GameSession(state = botGame),
           settings = AppSettings(rollAnimationEnabled = true, botCommentaryEnabled = false),
         ),
       )
@@ -1501,16 +1513,18 @@ class YahtzeeViewModelTest {
       viewModel.startGameFromSetup()
       advanceUntilIdle()
 
-      val dealtAtStart = persistence.savedSessions.last().botPersonalities
+      val dealtAtStart = persistence.savedSessions.last().botProfiles
       dealtAtStart.keys shouldBe (0 until YahtzeeRules.MAX_PLAYERS).toSet()
-      dealtAtStart.values.toSet() shouldBe BeginnerPersonality.entries.toSet()
+      dealtAtStart.values.toSet() shouldBe
+        BeginnerPersonality.entries.map(BotProfile::Beginner).toSet()
 
       // Play Again deals a fresh unique set of personalities and persists them.
       viewModel.playAgain()
       advanceUntilIdle()
-      val dealtAfterPlayAgain = persistence.savedSessions.last().botPersonalities
+      val dealtAfterPlayAgain = persistence.savedSessions.last().botProfiles
       dealtAfterPlayAgain.keys shouldBe (0 until YahtzeeRules.MAX_PLAYERS).toSet()
-      dealtAfterPlayAgain.values.toSet() shouldBe BeginnerPersonality.entries.toSet()
+      dealtAfterPlayAgain.values.toSet() shouldBe
+        BeginnerPersonality.entries.map(BotProfile::Beginner).toSet()
 
       // Restoring a persisted SAFE_SCORER bot honors its quirk (early-stops on Small Straight even
       // while Large Straight is open) and preserves the persisted personality on subsequent saves.
@@ -1522,12 +1536,16 @@ class YahtzeeViewModelTest {
           ),
         )
       val rolls = ArrayDeque(listOf(2, 3, 4, 5, 5))
+      val safeScorerProfile = BotProfile.Beginner(BeginnerPersonality.SAFE_SCORER)
       val restoredPersistence =
         FakeGamePersistence(
           PersistedData(
-            state = restoredGame,
+            session =
+              GameSession(
+                state = restoredGame,
+                botProfiles = mapOf(0 to safeScorerProfile),
+              ),
             settings = AppSettings(rollAnimationEnabled = false),
-            botPersonalities = mapOf(0 to BeginnerPersonality.SAFE_SCORER),
           ),
         )
       val restoredVm =
@@ -1546,8 +1564,7 @@ class YahtzeeViewModelTest {
       // Straight.
       restoredVm.uiState.value.game.currentPlayerIndex shouldBe 1
       restoredVm.uiState.value.game.players[0].scores[YahtzeeCategory.SMALL_STRAIGHT] shouldBe 30
-      restoredPersistence.savedSessions.last().botPersonalities shouldBe
-        mapOf(0 to BeginnerPersonality.SAFE_SCORER)
+      restoredPersistence.savedSessions.last().botProfiles shouldBe mapOf(0 to safeScorerProfile)
     }
 
   @Test
@@ -1566,9 +1583,12 @@ class YahtzeeViewModelTest {
     val persistence =
       FakeGamePersistence(
         PersistedData(
-          state = botGame,
+          session =
+            GameSession(
+              state = botGame,
+              botProfiles = mapOf(0 to BotProfile.Beginner(BeginnerPersonality.BALANCED)),
+            ),
           settings = AppSettings(rollAnimationEnabled = true),
-          botPersonalities = mapOf(0 to BeginnerPersonality.BALANCED),
         ),
       )
     val viewModel =

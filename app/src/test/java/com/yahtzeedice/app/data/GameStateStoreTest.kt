@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.yahtzeedice.app.bot.BeginnerPersonality
+import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
@@ -66,18 +67,21 @@ class GameStateStoreTest {
         SetupPlayer("Alice", PlayerType.Human),
         SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
       )
-    val botPersonalities = mapOf(1 to BeginnerPersonality.UPPER_HUNTER)
+    val session =
+      GameSession(
+        state = gameState,
+        lastScoredCells = lastScoredCells,
+        lastPlayers = lastPlayers,
+        botProfiles = mapOf(1 to BotProfile.Beginner(BeginnerPersonality.UPPER_HUNTER)),
+      )
 
     store.saveSettings(settings)
-    store.saveSession(gameState, lastScoredCells, lastPlayers, botPersonalities)
+    store.saveSession(session)
 
     store.load() shouldBe
       PersistedData(
-        state = gameState,
-        lastPlayers = lastPlayers,
+        session = session,
         settings = settings,
-        lastScoredCells = lastScoredCells,
-        botPersonalities = botPersonalities,
       )
   }
 
