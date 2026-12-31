@@ -6,21 +6,25 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.random.Random
 
 /**
- * Full-game, scoreboard-aware intermediate bot strategy ("Intermediate").
+ * Full-game, scoreboard-aware intermediate bot strategy ("Intermediate", calibrated to `~202–204`
+ * avg).
  *
  * Behavior:
- * - **Upper Bonus (`PaceAware`)**: Tracks progress toward `63+` (`+35`) via [UpperBonusPace],
- *   prioritizing open `4`s/`5`s/`6`s while reachable and dropping upper bias once clinched or out
- *   of reach.
- * - **`Chance` Discipline (`SafetyNet`)**: Protects `Chance` early/mid-game against mediocre sums,
- *   rescues decent junk rolls (`15+`) when every other open box scores `0`, and plays freely in
- *   closing turns.
- * - **Smarter Holds (`GappedStraights`, `PreferHighSingles`, `UpperOverTwoPair`, `Sticky`)**: Spots
- *   inside 4-die straight draws, drops weak unheld `1`s/`2`s pairs for open-ended 3-straights or
- *   open `6`s, prefers high open upper pairs over Two Pair on Roll 1 while chasing the bonus, and
- *   leaves made Full Houses intact in normal play (`BreakFullHouse` is deferred to Advanced).
- * - **Roll 3 Damage Control (`SmartDumps`)**: Evaluates opportunity cost so prime boxes are
- *   protected via cheap `Ones`/`Twos` dumps or strategic longshot `0` scratches.
+ * - **Upper Bonus (`PaceAware`, `ChaseLowerOverUpper`)**: Tracks progress toward `63+` (`+35`) via
+ *   [UpperBonusPace], chasing high open upper dice on holds and clinching `63+` whenever
+ *   immediately available while preferring higher raw lower scores on Roll 3.
+ * - **`Chance` Discipline (`SafetyNet`, `RelaxChanceFloor`)**: Protects `Chance` through Round 7
+ *   against weak sums (`< 18–20`), rescues decent junk rolls (`15+`) when every other open box
+ *   scores `0`, and plays freely from Round 8 onward.
+ * - **Standard Holds (`Sticky`)**: Plays multiples, `Two Pair` → `Full House`, and consecutive 3-
+ *   and 4-straights (reserving gapped straights, `PreferHighSingles`, `UpperOverTwoPair`, kicker
+ *   boosts, and `BreakFullHouse` for Advanced).
+ * - **Roll 2 Good-Enough Stops (`Roll2GoodEnoughStops`)**: Settles on Roll 2 for solid `4oK >= 20`
+ *   (with `Yahtzee` closed), `3oK >= 20` (with `Full House` closed), or `3×` of an open `4`s/`5`s/
+ *   `6`s box—without ever sacrificing a live `Yahtzee` quad chase or `Large Straight` upgrade.
+ * - **Roll 3 Damage Control (`GreedyRoll3`, `SimplerScratchOrder`)**: Favors immediate raw points
+ *   (with a small close-call near-tie band), protects `Chance` via cheap `Ones`/`Twos` dumps or
+ *   strategic longshot `0` scratches, and uses smart zero-scratch ordering on forced `0` rolls.
  * - **Multiplayer Scoreboard (`LateGame`, `BothWays`, `Realistic`, `TemperamentBased`)**: Adapts to
  *   projected standings in the final 4–5 rounds—swinging for realistic rank climbs, tightening to
  *   protect close leads, and applying hidden [IntermediateTemperament] final-turn tie attitudes.

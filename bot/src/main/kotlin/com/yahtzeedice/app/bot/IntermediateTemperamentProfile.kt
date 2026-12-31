@@ -26,7 +26,7 @@ internal enum class FinalTurnTieAttitude {
  */
 internal data class IntermediateTemperamentProfile(
   val upperBonusWeight: Float = 1.0f,
-  val chanceVoluntaryThreshold: Int = 22,
+  val chanceVoluntaryThreshold: Int = 19,
   val lateGameActivationTurns: Int = 4,
   val comebackMarginBias: Int = 0,
   val protectLeadMarginBias: Int = 0,
@@ -48,7 +48,7 @@ internal data class IntermediateTemperamentProfile(
     private val AGGRESSIVE_PROFILE =
       IntermediateTemperamentProfile(
         upperBonusWeight = 1.0f,
-        chanceVoluntaryThreshold = 23,
+        chanceVoluntaryThreshold = 20,
         lateGameActivationTurns = 5,
         comebackMarginBias = 3,
         protectLeadMarginBias = -4,
@@ -58,7 +58,7 @@ internal data class IntermediateTemperamentProfile(
     private val CONSERVATIVE_PROFILE =
       IntermediateTemperamentProfile(
         upperBonusWeight = 1.0f,
-        chanceVoluntaryThreshold = 20,
+        chanceVoluntaryThreshold = 18,
         lateGameActivationTurns = 5,
         comebackMarginBias = -2,
         protectLeadMarginBias = 5,
@@ -68,7 +68,7 @@ internal data class IntermediateTemperamentProfile(
     private val BONUS_MINDED_PROFILE =
       IntermediateTemperamentProfile(
         upperBonusWeight = 1.25f,
-        chanceVoluntaryThreshold = 22,
+        chanceVoluntaryThreshold = 19,
         lateGameActivationTurns = 4,
         comebackMarginBias = 0,
         protectLeadMarginBias = 0,

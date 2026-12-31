@@ -20,9 +20,10 @@ internal data class IntermediateScoreChoice(
 /**
  * Early-stop and Roll 3 category-selection policy for [IntermediateBotStrategy].
  *
- * Implements `PaceAware` Upper Bonus tracking, `SafetyNet` `Chance` protection, `SmartDumps`
- * opportunity-cost damage control, `LateGame` `BothWays` defensive/comeback adjustments, and
- * `TemperamentBased` final-turn exact-tie handling.
+ * Implements `Roll2GoodEnoughStops`, `GreedyRoll3` raw-point scoring with `ChaseLowerOverUpper`,
+ * `RelaxChanceFloor` `SafetyNet` protection through Round 7, `SimplerScratchOrder` smart zero
+ * ordering, `LateGame` `BothWays` defensive/comeback adjustments, and `TemperamentBased` final-turn
+ * exact-tie handling.
  */
 internal class IntermediateScoringPolicy(
   private val profile: IntermediateTemperamentProfile,
@@ -107,7 +108,15 @@ internal class IntermediateScoringPolicy(
       }
     }
 
-    // 8. If only Chance is open and all 5 dice are 5s/6s (sum >= 25), lock in Chance so we never
+    // 8. Roll 2 "good enough" stops (never sacrificing a live Yahtzee 4-of-a-kind chase or a
+    //    Large Straight upgrade, and skipped during COMEBACK_SWING).
+    if (context.rollCount == 2 && scoreboard.mode != ScoreboardMode.COMEBACK_SWING) {
+      roll2GoodEnoughStop(context, pace, scoreboard, random)?.let {
+        return it
+      }
+    }
+
+    // 9. If only Chance is open and all 5 dice are 5s/6s (sum >= 25), lock in Chance so we never
     //    build an invalid all-5-held mask.
     if (open.size == 1 && YahtzeeCategory.CHANCE in open && context.dice.all { it >= 5 }) {
       return IntermediateScoreChoice(
@@ -154,9 +163,24 @@ internal class IntermediateScoringPolicy(
       }
 
     val bestUtility = utilities.values.max()
+    val hasClinchWinner =
+      utilities.entries.any { (cat, utility) ->
+        bestUtility - utility <= TIE_EPSILON && pace.wouldClinch(cat, scores.getValue(cat))
+      }
+    val selectionBand =
+      if (
+        !hasClinchWinner &&
+          scoreboard.mode == ScoreboardMode.NEUTRAL &&
+          bestUtility > 0f &&
+          maxRawPoints > 0
+      ) {
+        NEAR_TIE_BAND
+      } else {
+        TIE_EPSILON
+      }
     val topCandidates =
       utilities.entries
-        .filter { (_, utility) -> bestUtility - utility <= TIE_EPSILON }
+        .filter { (_, utility) -> bestUtility - utility <= selectionBand }
         .map { it.key }
     val chosen =
       if (topCandidates.size == 1) {
@@ -340,6 +364,42 @@ internal class IntermediateScoringPolicy(
     return null
   }
 
+  private fun roll2GoodEnoughStop(
+    context: BotTurnContext,
+    pace: UpperBonusPace,
+    scoreboard: ScoreboardAssessment,
+    random: Random,
+  ): IntermediateScoreChoice? {
+    val open = context.openCategories
+    val scores = context.eligibleScores
+    val hasLiveYahtzeeQuad =
+      YahtzeeCategory.YAHTZEE in open && context.faceCounts.values.any { it >= 4 }
+    if (hasLiveYahtzeeQuad) return null
+
+    // Solid Four of a Kind (>= 20) when Yahtzee is closed.
+    val fourKind = scores[YahtzeeCategory.FOUR_OF_A_KIND] ?: 0
+    if (fourKind >= ROLL2_GOOD_ENOUGH_KIND_MIN_POINTS) {
+      return chooseCategory(context, pace, scoreboard, random)
+    }
+
+    // Solid Three of a Kind (>= 20) when Full House is closed (not giving up an obvious FH chase).
+    val threeKind = scores[YahtzeeCategory.THREE_OF_A_KIND] ?: 0
+    if (threeKind >= ROLL2_GOOD_ENOUGH_KIND_MIN_POINTS && YahtzeeCategory.FULL_HOUSE !in open) {
+      return chooseCategory(context, pace, scoreboard, random)
+    }
+
+    // Already at 3x+ par in an open high Upper box (4s/5s/6s).
+    for (face in 6 downTo 4) {
+      val cat = YahtzeeCategory.forFace(face)
+      val pts = scores[cat] ?: continue
+      if (pts >= PAR_DICE_COUNT * face) {
+        return chooseCategory(context, pace, scoreboard, random)
+      }
+    }
+
+    return null
+  }
+
   private fun protectLeadEarlyStop(
     context: BotTurnContext,
     pace: UpperBonusPace,
@@ -433,12 +493,33 @@ internal class IntermediateScoringPolicy(
   ): Float {
     val turnsRemaining = scoreboard.turnsRemaining
     val bonusAlive = pace.isRealisticallyReachable && !pace.isClinched
-    val lateScale = lateReservationScale(turnsRemaining)
-    val modeScale =
-      if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) PROTECT_LEAD_RESERVATION_SCALE else 1.0f
-    val reservation = baseReservationCost(category) * lateScale * modeScale
 
-    var utility = points.toFloat() - reservation
+    // For zero scratches, preserve smart dump ordering rather than picking randomly.
+    if (points == 0) {
+      val lateScale = lateReservationScale(turnsRemaining)
+      val modeScale =
+        if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) PROTECT_LEAD_RESERVATION_SCALE else 1.0f
+      var utility = -dumpCost(category) * lateScale * modeScale
+      if (bonusAlive && category.isUpper && wouldKillRealisticBonus(category, 0, pace)) {
+        utility -= KILL_UPPER_BONUS_PENALTY * profile.upperBonusWeight
+      }
+      if (
+        scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
+          turnsRemaining >= 2 &&
+          scoreboard.pointsNeededToTieTarget != null
+      ) {
+        val remainingMax = maxRemainingGainWithout(category, context.openCategories, pace)
+        if (remainingMax < scoreboard.pointsNeededToTieTarget) {
+          utility -= COMEBACK_NEEDED_OUT_PENALTY
+        }
+      }
+      return utility
+    }
+
+    // GreedyRoll3 + SimplerScratchOrder + ChaseLowerOverUpper: start directly from immediate raw
+    // points, keeping the +35 Upper Bonus clinch, light kill-bonus awareness, and Chance SafetyNet
+    // through Round 7.
+    var utility = points.toFloat()
 
     // Immediate +35 Upper Bonus clinch.
     val clinchesBonus = pace.wouldClinch(category, points)
@@ -448,7 +529,7 @@ internal class IntermediateScoringPolicy(
       utility += upperBonusPaceAdjustment(category, points, pace)
     }
 
-    // Chance SafetyNet discipline in early & mid-game (turnsRemaining > 3).
+    // Chance SafetyNet discipline through Round 7 (turnsRemaining > 6).
     if (category == YahtzeeCategory.CHANCE && turnsRemaining > CHANCE_FREE_TURNS_REMAINING) {
       val allOthersZero =
         context.eligibleScores.entries.all { (cat, pts) ->
@@ -456,36 +537,22 @@ internal class IntermediateScoringPolicy(
         }
       when {
         points >= profile.chanceVoluntaryThreshold -> {
-          // Voluntary spend allowed; no extra penalty beyond reservation.
+          // Voluntary spend allowed.
         }
         allOthersZero && points >= CHANCE_BAILOUT_MIN_POINTS -> {
           // Rescue a decent junk roll (15+) when every other open box scores 0.
           utility += CHANCE_BAILOUT_NUDGE
         }
         else -> {
-          // Protect Chance against mediocre early/mid-game totals.
+          // Protect Chance against low early/mid-game totals.
           val deficit = (profile.chanceVoluntaryThreshold - points).coerceAtLeast(1)
           utility -= CHANCE_SAFETY_NET_BASE_PENALTY + deficit * CHANCE_SAFETY_NET_PER_POINT_PENALTY
         }
       }
     }
 
-    // In COMEBACK_SWING, avoid scratching a category that is still required to reach the target
-    // rank on remaining turns when another sacrifice keeps the target reachable.
-    if (
-      scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
-        points == 0 &&
-        turnsRemaining >= 2 &&
-        scoreboard.pointsNeededToTieTarget != null
-    ) {
-      val remainingMax = maxRemainingGainWithout(category, context.openCategories, pace)
-      if (remainingMax < scoreboard.pointsNeededToTieTarget) {
-        utility -= COMEBACK_NEEDED_OUT_PENALTY
-      }
-    }
-
     // Tiny tie-break preference for specificity when raw scores are equal and positive.
-    if (points > 0 && points == maxRawPoints) {
+    if (points == maxRawPoints) {
       utility += specificityTieBias(category)
     }
 
@@ -498,23 +565,13 @@ internal class IntermediateScoringPolicy(
     pace: UpperBonusPace,
   ): Float {
     val face = requireNotNull(category.faceValue)
-    val par = PAR_DICE_COUNT * face
-    val deltaFromPar = points - par
+    var adjustment = 0f
 
-    var adjustment = points * UPPER_POINT_BONUS_VALUE * profile.upperBonusWeight
-    if (deltaFromPar < 0) {
-      val deficitWeight = if (face >= 3) profile.upperBonusWeight else 1.0f
-      adjustment += deltaFromPar * UPPER_PAR_DEFICIT_PENALTY * deficitWeight
-    } else if (deltaFromPar > 0) {
-      adjustment += deltaFromPar * UPPER_PAR_SURPLUS_REWARD * profile.upperBonusWeight
+    // BONUS_MINDED keeps a mild preference for hitting 3x+ par in 4s/5s/6s.
+    if (profile.upperBonusWeight > 1.0f && face >= 4 && points >= PAR_DICE_COUNT * face) {
+      adjustment += BONUS_MINDED_UPPER_PAR_NUDGE
     }
 
-    // Extra nudge when already behind par and scoring 3+ of a high face.
-    if (pace.parDelta < 0 && face >= 4 && points >= par) {
-      adjustment += BEHIND_PACE_HIGH_UPPER_NUDGE * profile.upperBonusWeight
-    }
-
-    // Penalize a score that kills realistic reachability of the +35 Upper Bonus.
     if (wouldKillRealisticBonus(category, points, pace)) {
       adjustment -= KILL_UPPER_BONUS_PENALTY * profile.upperBonusWeight
     }
@@ -615,21 +672,21 @@ internal class IntermediateScoringPolicy(
       else -> 1.0f
     }
 
-  private fun baseReservationCost(category: YahtzeeCategory): Float =
+  private fun dumpCost(category: YahtzeeCategory): Float =
     when (category) {
-      YahtzeeCategory.ONES -> 2.5f
-      YahtzeeCategory.TWOS -> 5.5f
-      YahtzeeCategory.THREES -> 8.5f
-      YahtzeeCategory.FOURS -> 11.5f
-      YahtzeeCategory.FIVES -> 14.5f
-      YahtzeeCategory.SIXES -> 17.5f
-      YahtzeeCategory.THREE_OF_A_KIND -> 18.0f
-      YahtzeeCategory.FOUR_OF_A_KIND -> 10.5f
-      YahtzeeCategory.FULL_HOUSE -> 14.5f
-      YahtzeeCategory.SMALL_STRAIGHT -> 19.5f
-      YahtzeeCategory.LARGE_STRAIGHT -> 11.0f
-      YahtzeeCategory.YAHTZEE -> 4.5f
-      YahtzeeCategory.CHANCE -> 20.0f
+      YahtzeeCategory.ONES -> 1.0f
+      YahtzeeCategory.TWOS -> 2.5f
+      YahtzeeCategory.YAHTZEE -> 3.0f
+      YahtzeeCategory.THREES -> 4.0f
+      YahtzeeCategory.FOUR_OF_A_KIND -> 5.0f
+      YahtzeeCategory.LARGE_STRAIGHT -> 5.5f
+      YahtzeeCategory.FOURS -> 6.0f
+      YahtzeeCategory.FULL_HOUSE -> 7.0f
+      YahtzeeCategory.FIVES -> 7.5f
+      YahtzeeCategory.THREE_OF_A_KIND -> 8.0f
+      YahtzeeCategory.SIXES -> 9.0f
+      YahtzeeCategory.SMALL_STRAIGHT -> 9.5f
+      YahtzeeCategory.CHANCE -> 10.0f
     }
 
   private fun specificityTieBias(category: YahtzeeCategory): Float =
@@ -663,18 +720,17 @@ internal class IntermediateScoringPolicy(
 
   companion object {
     private const val PAR_DICE_COUNT = 3
-    private const val CHANCE_FREE_TURNS_REMAINING = 3
+    private const val ROLL2_GOOD_ENOUGH_KIND_MIN_POINTS = 20
+    private const val CHANCE_FREE_TURNS_REMAINING = 6
     private const val CHANCE_BAILOUT_MIN_POINTS = 15
-    private const val CHANCE_BAILOUT_NUDGE = 2.5f
-    private const val CHANCE_SAFETY_NET_BASE_PENALTY = 5.0f
-    private const val CHANCE_SAFETY_NET_PER_POINT_PENALTY = 1.1f
-    private const val UPPER_POINT_BONUS_VALUE = 0.50f
-    private const val UPPER_PAR_DEFICIT_PENALTY = 0.50f
-    private const val UPPER_PAR_SURPLUS_REWARD = 0.35f
-    private const val BEHIND_PACE_HIGH_UPPER_NUDGE = 2.0f
-    private const val KILL_UPPER_BONUS_PENALTY = 10.0f
+    private const val CHANCE_BAILOUT_NUDGE = 2.0f
+    private const val CHANCE_SAFETY_NET_BASE_PENALTY = 7.0f
+    private const val CHANCE_SAFETY_NET_PER_POINT_PENALTY = 1.2f
+    private const val BONUS_MINDED_UPPER_PAR_NUDGE = 2.0f
+    private const val KILL_UPPER_BONUS_PENALTY = 2.0f
     private const val PROTECT_LEAD_RESERVATION_SCALE = 0.70f
     private const val COMEBACK_NEEDED_OUT_PENALTY = 25.0f
+    private const val NEAR_TIE_BAND = 2.0f
     private const val TIE_EPSILON = 0.05f
   }
 }
