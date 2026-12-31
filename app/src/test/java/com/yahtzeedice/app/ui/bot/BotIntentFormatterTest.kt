@@ -50,6 +50,12 @@ class BotIntentFormatterTest {
         BotIntent.SmartDump(YahtzeeCategory.YAHTZEE),
         BotIntent.ComebackSwing,
         BotIntent.ProtectLead,
+        BotIntent.BreakFullHouse(1),
+        BotIntent.BreakFullHouse(2),
+        BotIntent.BreakFullHouse(3),
+        BotIntent.BreakFullHouse(4),
+        BotIntent.BreakFullHouse(5),
+        BotIntent.BreakFullHouse(6),
       )
 
     for (intent in allSampleIntents) {
@@ -101,6 +107,19 @@ class BotIntentFormatterTest {
   }
 
   @Test
+  fun breakFullHouseExpandsTemplatedPlaceholders() {
+    for (face in 1..6) {
+      val expectedFaceName = YahtzeeCategory.forFace(face).displayName
+      val phrases = CuratedBotIntentFormatter.phrasesFor(BotIntent.BreakFullHouse(face))
+      phrases.count { expectedFaceName in it } shouldBe 8
+      phrases.contains("Passing on 25 for $expectedFaceName") shouldBe true
+      phrases.contains("Keeping $expectedFaceName—aiming higher") shouldBe true
+      phrases.contains("Trading Full House for $expectedFaceName") shouldBe true
+      phrases.contains("Breaking Full House!") shouldBe true
+    }
+  }
+
+  @Test
   fun chaseChanceAndKeepHighDiceHaveDisjointFocusedPhraseBanks() {
     val chaseChance = CuratedBotIntentFormatter.phrasesFor(BotIntent.ChaseChance)
     val keepHighDice = CuratedBotIntentFormatter.phrasesFor(BotIntent.KeepHighDice)
@@ -116,13 +135,16 @@ class BotIntentFormatterTest {
 
   @Test
   fun formatAvoidsImmediateBackToBackRepeat() {
-    val intent = BotIntent.ChaseYahtzee
     val random = Random(1234)
-    var previous: String? = null
-    repeat(100) {
-      val next = CuratedBotIntentFormatter.format(intent, previousText = previous, random = random)
-      next shouldNotBe previous
-      previous = next
+    val intents = listOf(BotIntent.ChaseYahtzee) + (1..6).map { BotIntent.BreakFullHouse(it) }
+    for (intent in intents) {
+      var previous: String? = null
+      repeat(100) {
+        val next =
+          CuratedBotIntentFormatter.format(intent, previousText = previous, random = random)
+        next shouldNotBe previous
+        previous = next
+      }
     }
   }
 }
