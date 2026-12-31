@@ -1,7 +1,7 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,9 +67,8 @@ import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import kotlinx.coroutines.delay
 
 private const val ROLL_SHEEN_SWEEP_DURATION_MS = 1_000
-private const val ROLL_SHEEN_PAUSE_DURATION_MS = 1_500L
+private const val ROLL_SHEEN_PAUSE_DURATION_MS = 1_000L
 private const val ROLL_SHEEN_PEAK_ALPHA = 0.26f
-private val RollSheenEasing = CubicBezierEasing(0.30f, 0f, 0.70f, 1f)
 
 @Composable
 internal fun GameTopBar(
@@ -266,7 +265,12 @@ internal fun RollButton(
       sheenProgress.animateTo(
         targetValue = 1f,
         animationSpec =
-          tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = RollSheenEasing),
+          tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = FastOutSlowInEasing),
+      )
+      sheenProgress.animateTo(
+        targetValue = 0f,
+        animationSpec =
+          tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = FastOutSlowInEasing),
       )
       delay(ROLL_SHEEN_PAUSE_DURATION_MS)
     }
