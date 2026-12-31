@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -204,7 +203,9 @@ private fun HumanSetupField(
     colors =
       OutlinedTextFieldDefaults.colors(
         focusedBorderColor = activePalette.accent,
-        unfocusedBorderColor = activePalette.accent.copy(alpha = 0.7f),
+        unfocusedBorderColor = activePalette.accent.copy(alpha = 0.85f),
+        focusedContainerColor = activePalette.accent.copy(alpha = 0.08f),
+        unfocusedContainerColor = activePalette.accent.copy(alpha = 0.06f),
         focusedLabelColor = activePalette.accent,
         unfocusedLabelColor = activePalette.accent.copy(alpha = 0.85f),
         cursorColor = activePalette.accent,
@@ -253,8 +254,8 @@ private fun BotSetupCard(
   Surface(
     onClick = { onExpandChange(true) },
     shape = RoundedCornerShape(4.dp),
-    color = Color.Transparent,
-    border = BorderStroke(width = 1.dp, color = activePalette.accent.copy(alpha = 0.7f)),
+    color = activePalette.accent.copy(alpha = 0.06f),
+    border = BorderStroke(width = 1.5.dp, color = activePalette.accent.copy(alpha = 0.85f)),
     modifier =
       modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
         contentDescription = clickDescription
