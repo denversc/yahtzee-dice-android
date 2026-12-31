@@ -77,7 +77,7 @@ class YahtzeeRulesTest {
     shouldThrow<IllegalArgumentException> {
       YahtzeeRules.eligibleScores(listOf(1, 2, 3), PlayerScorecard(name = "A"))
     }
-    val playing = YahtzeeRules.startNewGame(listOf("Alice"))
+    val playing = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     shouldThrow<IllegalArgumentException> { YahtzeeRules.roll(playing) { 0 } }
     shouldThrow<IllegalArgumentException> { YahtzeeRules.roll(playing) { 7 } }
   }
@@ -143,12 +143,12 @@ class YahtzeeRulesTest {
 
   @Test
   fun startNewGameTrimsNamesFallsBackWhenBlankClampsMaxPlayersAndRejectsEmpty() {
-    shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList<String>()) }
-    shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList<SetupPlayer>()) }
+    shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList()) }
 
     val state =
       YahtzeeRules.startNewGame(
-        listOf("  Alice  ", "   ", "\tBob\n", "", "Eve", "Frank", "Grace", "Heidi"),
+        listOf("  Alice  ", "   ", "\tBob\n", "", "Eve", "Frank", "Grace", "Heidi")
+          .map(::SetupPlayer),
       )
     state.phase shouldBe GamePhase.PLAYING
     state.players.map { it.name } shouldBe
@@ -163,7 +163,7 @@ class YahtzeeRulesTest {
 
   @Test
   fun playAgainResetsGameWhilePreservingPlayerNames() {
-    var state = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
     val firstRoll = listOf(6, 6, 6, 6, 6).iterator()
     state = YahtzeeRules.roll(state) { firstRoll.next() }
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.YAHTZEE)
@@ -182,7 +182,7 @@ class YahtzeeRulesTest {
 
   @Test
   fun rollHoldScoreAndUndoFlowWorksAcrossMultiplePlayers() {
-    var state = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
     state.canRoll shouldBe true
     state.canHold shouldBe false
     state.canScore shouldBe false
@@ -218,7 +218,7 @@ class YahtzeeRulesTest {
 
   @Test
   fun rollSequenceIncrementsOnRollAndIsPreservedAcrossScoreAndUndo() {
-    var state = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
     state.rollSequence shouldBe 0
 
     state = YahtzeeRules.roll(state) { 2 }
@@ -251,7 +251,7 @@ class YahtzeeRulesTest {
     assertSame(setupState, YahtzeeRules.scoreCategory(setupState, YahtzeeCategory.ONES))
     assertSame(setupState, YahtzeeRules.undoLastScore(setupState))
 
-    val freshPlaying = YahtzeeRules.startNewGame(listOf("Alice"))
+    val freshPlaying = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     assertSame(freshPlaying, YahtzeeRules.toggleHold(freshPlaying, 0))
     assertSame(freshPlaying, YahtzeeRules.scoreCategory(freshPlaying, YahtzeeCategory.ONES))
     assertSame(freshPlaying, YahtzeeRules.undoLastScore(freshPlaying))
@@ -331,7 +331,7 @@ class YahtzeeRulesTest {
 
   @Test
   fun undoIsDisabledAsSoonAsDiceAreRolledAgain() {
-    var state = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
     state.canUndo shouldBe false
 
     val aliceRoll = listOf(1, 1, 1, 2, 3).iterator()
@@ -368,6 +368,19 @@ class YahtzeeRulesTest {
     state.dice shouldBe listOf(3, 4, 5, 6, 6)
     state.players[0].scores.containsKey(YahtzeeCategory.CHANCE) shouldBe false
     state.canUndo shouldBe false
+  }
+
+  @Test
+  fun undoIsDisabledDuringSetupEvenWhenLastScoreSnapshotIsRetained() {
+    var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
+    val firstRoll = listOf(1, 1, 1, 2, 3).iterator()
+    state = YahtzeeRules.roll(state) { firstRoll.next() }
+    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.ONES)
+    state.canUndo shouldBe true
+
+    val setupWithSnapshot = state.copy(phase = GamePhase.SETUP)
+    setupWithSnapshot.canUndo shouldBe false
+    assertSame(setupWithSnapshot, YahtzeeRules.undoLastScore(setupWithSnapshot))
   }
 
   @Test

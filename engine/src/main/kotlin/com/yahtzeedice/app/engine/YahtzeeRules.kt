@@ -95,10 +95,6 @@ object YahtzeeRules {
     )
   }
 
-  @JvmName("startNewGameWithNames")
-  fun startNewGame(playerNames: List<String>): YahtzeeGameState =
-    startNewGame(playerNames.map { SetupPlayer(name = it, type = PlayerType.Human) })
-
   fun playAgain(state: YahtzeeGameState): YahtzeeGameState =
     startNewGame(state.players.map { SetupPlayer(name = it.name, type = it.type) })
 

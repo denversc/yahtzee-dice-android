@@ -29,7 +29,7 @@ fun ScoringHelpBottomSheet(
   fullScreenEnabled: Boolean,
   onDismiss: () -> Unit,
 ) {
-  val spec = ScoringHelpCatalog.specFor(target) ?: return
+  val spec = ScoringHelpCatalog.specFor(target)
   val sheetState =
     rememberBottomSheetState(
       initialValue = SheetValue.Hidden,

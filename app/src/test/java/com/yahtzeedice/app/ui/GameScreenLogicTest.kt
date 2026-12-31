@@ -89,7 +89,7 @@ class GameScreenLogicTest {
 
   @Test
   fun rollPreviewStateHandlesRoll1AfterSettleAndRolls2To3KeepUntilSettled() {
-    val initialGame = YahtzeeRules.startNewGame(listOf("Alice"))
+    val initialGame = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     var preview = RollPreviewState.initial(initialGame)
     preview.isRolling.shouldBeFalse()
     preview.displayedEligibleScores shouldBe emptyMap()
@@ -135,7 +135,7 @@ class GameScreenLogicTest {
 
   @Test
   fun rollPreviewStateHandlesAllFiveHeldAnimationDisabledRapidRerollAndUndo() {
-    val start = YahtzeeRules.startNewGame(listOf("Alice"))
+    val start = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     val roll1 = rollWithFaces(start, listOf(5, 5, 5, 2, 3))
 
     // Animation disabled reveals immediately on Roll 1 without entering rolling state.
@@ -274,7 +274,7 @@ class GameScreenLogicTest {
   @Test
   fun highlightedPlayerIndicesCoversPlayingSingleWinnerPartialTieAndAllTie() {
     // Single player never highlights columns.
-    val soloPlaying = YahtzeeRules.startNewGame(listOf("Solo"))
+    val soloPlaying = YahtzeeRules.startNewGame(listOf(SetupPlayer("Solo")))
     highlightedPlayerIndices(soloPlaying) shouldBe emptySet()
     highlightedPlayerIndices(soloPlaying.copy(phase = GamePhase.GAME_OVER)) shouldBe emptySet()
 
@@ -332,8 +332,8 @@ class GameScreenLogicTest {
 
   @Test
   fun presentationHelpersAndScoringHelpTargetCodecBehaveAsExpected() {
-    val solo = YahtzeeRules.startNewGame(listOf("Alice"))
-    val multi = YahtzeeRules.startNewGame(listOf("Alice", "Bob"))
+    val solo = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+    val multi = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
 
     gameTopBarTitle(solo) shouldBe "Alice"
     gameTopBarTitle(solo.copy(phase = GamePhase.GAME_OVER)) shouldBe "Alice"

@@ -83,7 +83,7 @@ data class YahtzeeGameState(
     get() = phase == GamePhase.PLAYING && rollCount > 0 && currentPlayer != null
 
   val canUndo: Boolean
-    get() = !hasBots && lastScoreSnapshot != null && rollCount == 0
+    get() = phase != GamePhase.SETUP && !hasBots && lastScoreSnapshot != null && rollCount == 0
 
   val eligibleScores: Map<YahtzeeCategory, Int>
     get() {

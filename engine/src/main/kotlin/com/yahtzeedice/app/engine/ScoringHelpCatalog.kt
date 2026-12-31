@@ -170,10 +170,10 @@ object ScoringHelpCatalog {
       ),
     )
 
-  val byTarget: Map<ScoringHelpTarget, ScoringHelpSpec> =
+  private val byTarget: Map<ScoringHelpTarget, ScoringHelpSpec> =
     (upperSpecs + lowerSpecs).associateBy { it.target }
 
-  fun specFor(target: ScoringHelpTarget): ScoringHelpSpec? = byTarget[target]
+  fun specFor(target: ScoringHelpTarget): ScoringHelpSpec = byTarget.getValue(target)
 
   private fun upperCategorySpec(
     category: YahtzeeCategory,

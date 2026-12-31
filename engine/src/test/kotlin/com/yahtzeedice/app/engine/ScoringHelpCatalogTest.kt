@@ -54,16 +54,11 @@ class ScoringHelpCatalogTest {
   fun specForResolvesEveryCategoryAndUpperBonus() {
     for (category in YahtzeeCategory.entries) {
       val target = ScoringHelpTarget.Category(category)
-      val spec = ScoringHelpCatalog.specFor(target)
-      spec shouldNotBe null
-      spec?.target shouldBe target
-      ScoringHelpCatalog.byTarget[target] shouldBe spec
+      ScoringHelpCatalog.specFor(target).target shouldBe target
     }
 
-    val bonusSpec = ScoringHelpCatalog.specFor(ScoringHelpTarget.UpperBonus)
-    bonusSpec shouldNotBe null
-    bonusSpec?.target shouldBe ScoringHelpTarget.UpperBonus
-    ScoringHelpCatalog.byTarget[ScoringHelpTarget.UpperBonus] shouldBe bonusSpec
+    ScoringHelpCatalog.specFor(ScoringHelpTarget.UpperBonus).target shouldBe
+      ScoringHelpTarget.UpperBonus
   }
 
   @Test
