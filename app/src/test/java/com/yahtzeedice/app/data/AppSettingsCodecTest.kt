@@ -13,12 +13,15 @@ class AppSettingsCodecTest {
     val encoded = GameStateCodec.encodeSettings(defaultSettings)
 
     encoded shouldContain """"hide_status_bar":true"""
+    encoded shouldContain """"turn_transition_animation_enabled":true"""
+    encoded shouldContain """"bot_thinking_animation_enabled":true"""
     encoded shouldContain """"bots":{"""
     encoded shouldContain """"vibration":{"""
     encoded shouldNotContain "full_screen_enabled"
     encoded shouldNotContain "vibrate_after_bot_turn"
     encoded shouldNotContain "default_intelligence"
     encoded shouldNotContain "last_used_intelligence"
+    encoded shouldNotContain "turn_animation_enabled"
     GameStateCodec.decodeSettings(encoded) shouldBe defaultSettings
   }
 
@@ -30,10 +33,11 @@ class AppSettingsCodecTest {
           themeMode = mode,
           hideStatusBar = false,
           rollAnimationEnabled = false,
+          turnTransitionAnimationEnabled = false,
+          botThinkingAnimationEnabled = false,
           bots =
             BotSettings(
               commentaryEnabled = false,
-              turnAnimationEnabled = false,
             ),
           vibration =
             VibrationSettings(
@@ -85,6 +89,7 @@ class AppSettingsCodecTest {
         "future_key": 123,
         "bots": {
           "commentary_enabled": false,
+          "turn_animation_enabled": false,
           "default_intelligence": "EXPERT",
           "last_used_intelligence": "MONKEY",
           "future_bot_key": true
@@ -102,10 +107,11 @@ class AppSettingsCodecTest {
         themeMode = ThemeMode.DARK,
         hideStatusBar = false,
         rollAnimationEnabled = true,
+        turnTransitionAnimationEnabled = true,
+        botThinkingAnimationEnabled = true,
         bots =
           BotSettings(
             commentaryEnabled = false,
-            turnAnimationEnabled = true,
           ),
         vibration =
           VibrationSettings(

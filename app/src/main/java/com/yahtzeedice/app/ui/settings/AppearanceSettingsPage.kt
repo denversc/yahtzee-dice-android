@@ -122,10 +122,10 @@ internal fun AppearanceSettingsPage(
         ToggleRowItem(
           title = stringResource(R.string.settings_bot_thinking_animation_label),
           subtitle = stringResource(R.string.settings_bot_thinking_animation_subtitle),
-          checked = settings.bots.turnAnimationEnabled,
+          checked = settings.botThinkingAnimationEnabled,
           onToggle = {
             onUpdateSettings {
-              it.copy(bots = it.bots.copy(turnAnimationEnabled = !it.bots.turnAnimationEnabled))
+              it.copy(botThinkingAnimationEnabled = !it.botThinkingAnimationEnabled)
             }
           },
         ),

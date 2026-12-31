@@ -18,7 +18,6 @@ enum class ThemeMode {
 @Serializable
 data class BotSettings(
   @SerialName("commentary_enabled") val commentaryEnabled: Boolean = true,
-  @SerialName("turn_animation_enabled") val turnAnimationEnabled: Boolean = true,
 )
 
 @Serializable
@@ -42,6 +41,7 @@ data class AppSettings(
   @SerialName("roll_animation_enabled") val rollAnimationEnabled: Boolean = true,
   @SerialName("turn_transition_animation_enabled")
   val turnTransitionAnimationEnabled: Boolean = true,
+  @SerialName("bot_thinking_animation_enabled") val botThinkingAnimationEnabled: Boolean = true,
   @SerialName("bots") val bots: BotSettings = BotSettings(),
   @SerialName("vibration") val vibration: VibrationSettings = VibrationSettings(),
   @SerialName("sound") val sound: ActionFeedbackSettings = ActionFeedbackSettings(),

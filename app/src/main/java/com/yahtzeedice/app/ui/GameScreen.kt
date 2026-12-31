@@ -323,7 +323,7 @@ fun GameScreen(
       GameBottomSlot(
         game = game,
         rollAnimationEnabled = rollAnimationEnabled,
-        botThinkingAnimationEnabled = settings.bots.turnAnimationEnabled,
+        botThinkingAnimationEnabled = settings.botThinkingAnimationEnabled,
         turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         botStatusText = botStatusText,
         turnStartSequence = turnStartSequence,
