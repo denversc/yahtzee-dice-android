@@ -71,6 +71,7 @@ data class YahtzeeUiState(
   val settings: AppSettings = AppSettings(),
   val lastScoredCells: List<LastScoredCell> = emptyList(),
   val scoreEventSequence: Int = 0,
+  val turnStartSequence: Int = 0,
   val botHandoffFeedbackSequence: Int = 0,
   val botStatusText: String? = null,
 )
@@ -95,6 +96,7 @@ class YahtzeeViewModel(
   private var botProfiles: Map<Int, BotProfile> = emptyMap()
   private var lastAddedBotIndex: Int? = null
   private var hasAddedBotInSetup: Boolean = false
+  private var consumedBotTurnSheenSequence: Int = 0
   private val botCommentary = BotCommentaryState(formatter = botIntentFormatter, random = botRandom)
 
   private val _settledRollSequence = MutableStateFlow(0)
@@ -188,6 +190,7 @@ class YahtzeeViewModel(
           botProfiles = resolvedProfiles
           lastAddedBotIndex = null
           hasAddedBotInSetup = false
+          consumedBotTurnSheenSequence = 0
           _settledRollSequence.value = session.state.rollSequence
           _uiState.value =
             YahtzeeUiState(
@@ -199,6 +202,7 @@ class YahtzeeViewModel(
               settings = persisted.settings,
               lastScoredCells = session.lastScoredCells,
               scoreEventSequence = 0,
+              turnStartSequence = 0,
               botHandoffFeedbackSequence = 0,
             )
           botTurnRunner.sync()
@@ -222,6 +226,21 @@ class YahtzeeViewModel(
       }
     }
   }
+
+  /**
+   * Consumes [sequence] for the one-shot bot turn-start sheen so it plays once on every live bot
+   * turn start (Human -> Bot, Bot -> Bot, or Turn 1 of a new game / Play Again) without replaying
+   * on screen rotation, overlay returns, or cold app resume.
+   */
+  fun consumeBotTurnSheen(sequence: Int): Boolean =
+    synchronized(stateLock) {
+      if (sequence > 0 && sequence > consumedBotTurnSheenSequence) {
+        consumedBotTurnSheenSequence = sequence
+        true
+      } else {
+        false
+      }
+    }
 
   fun updateSettings(transform: (AppSettings) -> AppSettings) {
     val changed =
@@ -517,6 +536,12 @@ class YahtzeeViewModel(
         hasAddedBotInSetup = false
         _settledRollSequence.value = newGame.rollSequence
         botCommentary.clear()
+        val nextTurnStartSeq =
+          if (newGame.phase == GamePhase.PLAYING) {
+            current.turnStartSequence + 1
+          } else {
+            current.turnStartSequence
+          }
         _uiState.value =
           current.copy(
             game = newGame,
@@ -524,6 +549,7 @@ class YahtzeeViewModel(
             defaultBotIntelligence = null,
             canCancelSetup = false,
             lastScoredCells = emptyList(),
+            turnStartSequence = nextTurnStartSeq,
             botStatusText = null,
           )
         latestSession =
@@ -616,6 +642,12 @@ class YahtzeeViewModel(
             } else {
               current.scoreEventSequence
             }
+          val nextTurnStartSeq =
+            if (incrementScoreEvent && next.phase == GamePhase.PLAYING) {
+              current.turnStartSequence + 1
+            } else {
+              current.turnStartSequence
+            }
           val nextBotHandoffSeq =
             if (shouldTriggerBotHandoff(current.game, next, incrementScoreEvent)) {
               current.botHandoffFeedbackSequence + 1
@@ -631,6 +663,7 @@ class YahtzeeViewModel(
               game = next,
               lastScoredCells = nextCells,
               scoreEventSequence = nextScoreEventSeq,
+              turnStartSequence = nextTurnStartSeq,
               botHandoffFeedbackSequence = nextBotHandoffSeq,
               botStatusText = if (clearStatus) null else current.botStatusText,
             )

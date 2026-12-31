@@ -563,4 +563,58 @@ class YahtzeeViewModelTest {
     persistence.savedSessions.single().state shouldBe expectedPlayingState
     persistence.savedSessions.single().state.phase shouldBe GamePhase.PLAYING
   }
+
+  @Test
+  fun turnStartSequenceAdvancesOnLiveTurnStartsAndConsumesOncePerTurn() = runTest {
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          session =
+            GameSession(
+              state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"))),
+              lastPlayers = listOf(SetupPlayer("Alice")),
+            ),
+        ),
+      )
+    val viewModel = YahtzeeViewModel(persistence = persistence, nextDie = { 3 })
+    advanceUntilIdle()
+
+    // Cold restore does not trigger turn-start sheen.
+    viewModel.uiState.value.turnStartSequence shouldBe 0
+    viewModel.consumeBotTurnSheen(0) shouldBe false
+
+    // Start new game increments turnStartSequence and consumes strictly once.
+    viewModel.openNewGameSetup()
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 1
+    viewModel.consumeBotTurnSheen(1) shouldBe true
+    viewModel.consumeBotTurnSheen(1) shouldBe false
+
+    // Roll, hold, and cancelSetup do not advance turnStartSequence.
+    viewModel.roll()
+    viewModel.toggleHold(0)
+    viewModel.openNewGameSetup()
+    viewModel.cancelSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 1
+
+    // Scoring advances turnStartSequence; undo does not.
+    viewModel.scoreCategory(YahtzeeCategory.THREES)
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 2
+    viewModel.consumeBotTurnSheen(2) shouldBe true
+    viewModel.consumeBotTurnSheen(2) shouldBe false
+
+    viewModel.undoLastScore()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 2
+
+    // Play Again advances turnStartSequence.
+    viewModel.playAgain()
+    advanceUntilIdle()
+    viewModel.uiState.value.turnStartSequence shouldBe 3
+    viewModel.consumeBotTurnSheen(3) shouldBe true
+    viewModel.consumeBotTurnSheen(3) shouldBe false
+  }
 }

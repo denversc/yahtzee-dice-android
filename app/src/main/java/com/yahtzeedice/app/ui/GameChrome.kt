@@ -1,7 +1,7 @@
 package com.yahtzeedice.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,13 +62,18 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotTierBadge
+import com.yahtzeedice.app.ui.bot.TURN_SHEEN_SWEEP_DURATION_MS
+import com.yahtzeedice.app.ui.bot.TurnSheenEasing
 import com.yahtzeedice.app.ui.bot.surfaceSweepColorStops
 import com.yahtzeedice.app.ui.bot.surfaceSweepGradientEndpoints
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
+import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private const val ROLL_SHEEN_SWEEP_DURATION_MS = 1_000
 private const val ROLL_SHEEN_PAUSE_DURATION_MS = 1_000L
+private const val ROLL_SHEEN_FADE_OUT_MS = 180
 private const val ROLL_SHEEN_PEAK_ALPHA = 0.26f
 
 @Composable
@@ -239,6 +245,8 @@ internal fun RollButton(
   enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  turnTransitionAnimationEnabled: Boolean = true,
+  turnStartSequence: Int = 0,
   accentColor: Color = MaterialTheme.colorScheme.primary,
   onAccentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
@@ -255,22 +263,52 @@ internal fun RollButton(
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
   val shape = RoundedCornerShape(GameLayoutDefaults.RollButtonCornerRadius)
-  val showFirstRollSheen = enabled && label == RollButtonLabel.RollDice
+  val showFirstRollSheen =
+    turnTransitionAnimationEnabled && enabled && label == RollButtonLabel.RollDice
   val sheenProgress = remember { Animatable(0f) }
-  LaunchedEffect(showFirstRollSheen) {
-    sheenProgress.snapTo(0f)
-    if (!showFirstRollSheen) return@LaunchedEffect
-    while (true) {
+  val sheenAlpha = remember { Animatable(0f) }
+  var sheenDirection by remember { mutableIntStateOf(1) }
+
+  LaunchedEffect(showFirstRollSheen, turnStartSequence) {
+    if (showFirstRollSheen) {
+      sheenAlpha.snapTo(1f)
+      while (true) {
+        sheenDirection = 1
+        sheenProgress.snapTo(0f)
+        sheenProgress.animateTo(
+          targetValue = 1f,
+          animationSpec =
+            tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
+        )
+        sheenDirection = -1
+        sheenProgress.animateTo(
+          targetValue = 0f,
+          animationSpec =
+            tween(durationMillis = TURN_SHEEN_SWEEP_DURATION_MS, easing = TurnSheenEasing),
+        )
+        delay(ROLL_SHEEN_PAUSE_DURATION_MS)
+      }
+    } else if (sheenProgress.value > 0f && sheenProgress.value < 1f && sheenAlpha.value > 0f) {
+      val remainingTarget = if (sheenDirection >= 0) 1f else 0f
+      val remainingDistance = abs(remainingTarget - sheenProgress.value)
+      val remainingMs = (TURN_SHEEN_SWEEP_DURATION_MS * remainingDistance).toInt().coerceAtLeast(1)
+      coroutineScope {
+        val motionJob = launch {
+          sheenProgress.animateTo(
+            targetValue = remainingTarget,
+            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
+          )
+        }
+        sheenAlpha.animateTo(
+          targetValue = 0f,
+          animationSpec = tween(durationMillis = ROLL_SHEEN_FADE_OUT_MS, easing = LinearEasing),
+        )
+        motionJob.cancel()
+      }
       sheenProgress.snapTo(0f)
-      sheenProgress.animateTo(
-        targetValue = 1f,
-        animationSpec = tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = EaseOutCubic),
-      )
-      sheenProgress.animateTo(
-        targetValue = 0f,
-        animationSpec = tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = EaseOutCubic),
-      )
-      delay(ROLL_SHEEN_PAUSE_DURATION_MS)
+    } else {
+      sheenAlpha.snapTo(0f)
+      sheenProgress.snapTo(0f)
     }
   }
   val sheenStops =
@@ -301,12 +339,9 @@ internal fun RollButton(
         Modifier.fillMaxWidth()
           .drawBehind {
             val progress = sheenProgress.value
+            val alpha = sheenAlpha.value
             if (
-              showFirstRollSheen &&
-                progress > 0f &&
-                progress < 1f &&
-                size.width > 0f &&
-                size.height > 0f
+              alpha > 0f && progress > 0f && progress < 1f && size.width > 0f && size.height > 0f
             ) {
               val (start, end) =
                 surfaceSweepGradientEndpoints(
@@ -314,7 +349,10 @@ internal fun RollButton(
                   height = size.height,
                   progress = progress,
                 )
-              drawRect(brush = Brush.linearGradient(*sheenStops, start = start, end = end))
+              drawRect(
+                brush = Brush.linearGradient(*sheenStops, start = start, end = end),
+                alpha = alpha,
+              )
             }
           }
           .padding(
