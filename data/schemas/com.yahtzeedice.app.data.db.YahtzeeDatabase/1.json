@@ -51,28 +51,20 @@
         ],
         "primaryKey": {
           "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
+          "columnNames": ["id"]
         },
         "indices": [
           {
             "name": "index_player_profiles_is_archived_player_kind_display_name",
             "unique": false,
-            "columnNames": [
-              "is_archived",
-              "player_kind",
-              "display_name"
-            ],
+            "columnNames": ["is_archived", "player_kind", "display_name"],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_player_profiles_is_archived_player_kind_display_name` ON `${TABLE_NAME}` (`is_archived`, `player_kind`, `display_name`)"
           },
           {
             "name": "index_player_profiles_bot_intelligence",
             "unique": true,
-            "columnNames": [
-              "bot_intelligence"
-            ],
+            "columnNames": ["bot_intelligence"],
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_player_profiles_bot_intelligence` ON `${TABLE_NAME}` (`bot_intelligence`)"
           }
@@ -120,33 +112,21 @@
         ],
         "primaryKey": {
           "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
+          "columnNames": ["id"]
         },
         "indices": [
           {
             "name": "index_matchups_roster_key",
             "unique": true,
-            "columnNames": [
-              "roster_key"
-            ],
+            "columnNames": ["roster_key"],
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_matchups_roster_key` ON `${TABLE_NAME}` (`roster_key`)"
           },
           {
             "name": "index_matchups_is_pinned_last_played_at_id",
             "unique": false,
-            "columnNames": [
-              "is_pinned",
-              "last_played_at",
-              "id"
-            ],
-            "orders": [
-              "DESC",
-              "DESC",
-              "DESC"
-            ],
+            "columnNames": ["is_pinned", "last_played_at", "id"],
+            "orders": ["DESC", "DESC", "DESC"],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_matchups_is_pinned_last_played_at_id` ON `${TABLE_NAME}` (`is_pinned` DESC, `last_played_at` DESC, `id` DESC)"
           }
         ]
@@ -176,19 +156,13 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "matchup_id",
-            "profile_id"
-          ]
+          "columnNames": ["matchup_id", "profile_id"]
         },
         "indices": [
           {
             "name": "index_matchup_players_profile_id_matchup_id",
             "unique": false,
-            "columnNames": [
-              "profile_id",
-              "matchup_id"
-            ],
+            "columnNames": ["profile_id", "matchup_id"],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_matchup_players_profile_id_matchup_id` ON `${TABLE_NAME}` (`profile_id`, `matchup_id`)"
           }
@@ -198,23 +172,15 @@
             "table": "matchups",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "matchup_id"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["matchup_id"],
+            "referencedColumns": ["id"]
           },
           {
             "table": "player_profiles",
             "onDelete": "NO ACTION",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "profile_id"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["profile_id"],
+            "referencedColumns": ["id"]
           }
         ]
       },
@@ -278,46 +244,28 @@
         ],
         "primaryKey": {
           "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
+          "columnNames": ["id"]
         },
         "indices": [
           {
             "name": "index_completed_games_game_id",
             "unique": true,
-            "columnNames": [
-              "game_id"
-            ],
+            "columnNames": ["game_id"],
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_completed_games_game_id` ON `${TABLE_NAME}` (`game_id`)"
           },
           {
             "name": "index_completed_games_matchup_id_completed_at_id",
             "unique": false,
-            "columnNames": [
-              "matchup_id",
-              "completed_at",
-              "id"
-            ],
-            "orders": [
-              "ASC",
-              "DESC",
-              "DESC"
-            ],
+            "columnNames": ["matchup_id", "completed_at", "id"],
+            "orders": ["ASC", "DESC", "DESC"],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_completed_games_matchup_id_completed_at_id` ON `${TABLE_NAME}` (`matchup_id` ASC, `completed_at` DESC, `id` DESC)"
           },
           {
             "name": "index_completed_games_completed_at_id",
             "unique": false,
-            "columnNames": [
-              "completed_at",
-              "id"
-            ],
-            "orders": [
-              "DESC",
-              "DESC"
-            ],
+            "columnNames": ["completed_at", "id"],
+            "orders": ["DESC", "DESC"],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_completed_games_completed_at_id` ON `${TABLE_NAME}` (`completed_at` DESC, `id` DESC)"
           }
         ],
@@ -326,12 +274,8 @@
             "table": "matchups",
             "onDelete": "NO ACTION",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "matchup_id"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["matchup_id"],
+            "referencedColumns": ["id"]
           }
         ]
       },
@@ -495,19 +439,13 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "game_row_id",
-            "seat_index"
-          ]
+          "columnNames": ["game_row_id", "seat_index"]
         },
         "indices": [
           {
             "name": "index_game_player_results_profile_id_game_row_id",
             "unique": false,
-            "columnNames": [
-              "profile_id",
-              "game_row_id"
-            ],
+            "columnNames": ["profile_id", "game_row_id"],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_game_player_results_profile_id_game_row_id` ON `${TABLE_NAME}` (`profile_id`, `game_row_id`)"
           }
@@ -517,23 +455,15 @@
             "table": "completed_games",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "game_row_id"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["game_row_id"],
+            "referencedColumns": ["id"]
           },
           {
             "table": "player_profiles",
             "onDelete": "NO ACTION",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "profile_id"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["profile_id"],
+            "referencedColumns": ["id"]
           }
         ]
       }
