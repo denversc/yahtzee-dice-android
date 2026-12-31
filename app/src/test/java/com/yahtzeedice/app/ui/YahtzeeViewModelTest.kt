@@ -235,12 +235,13 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.setupPlayers shouldBe emptyList()
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
 
-    // Reloading re-derives the default from persisted draft players (0 bots -> prompt again).
+    // Reloading an empty draft with no active game falls back to DEFAULT_PLAYERS and prompts again.
     val reloadedEmpty =
       YahtzeeViewModel(
         FakeGamePersistence(PersistedData(session = persistence.savedSessions.last())),
       )
     advanceUntilIdle()
+    reloadedEmpty.uiState.value.setupPlayers shouldBe SetupPlayers.DEFAULT_PLAYERS
     reloadedEmpty.uiState.value.defaultBotIntelligence shouldBe null
 
     // Adding a bot in-session still uses the remembered EXPERT default.

@@ -169,7 +169,13 @@ class YahtzeeViewModel(
           }
         val restoredSetupPlayers =
           if (restoredIsSetupOpen) {
-            session.draftSetupPlayers ?: initialPlayers
+            val draft = session.draftSetupPlayers
+            when {
+              draft == null -> initialPlayers
+              draft.isNotEmpty() -> draft
+              session.state.players.isNotEmpty() -> initialPlayers
+              else -> SetupPlayers.DEFAULT_PLAYERS
+            }
           } else {
             initialPlayers
           }
