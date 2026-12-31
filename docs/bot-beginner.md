@@ -9,8 +9,9 @@ intelligence tier (`BotIntelligence.BEGINNER`), implemented as the unified singl
 
 **Beginner** is Tier 2 of the 5-tier bot intelligence ladder (**Monkey**, **Beginner**,
 **Intermediate**, **Advanced**, **Expert**), sitting squarely at the midpoint between **Monkey**
-(pure random play) and **Intermediate** (see [bot-intermediate.md](bot-intermediate.md)), with clean
-headroom above for future **Advanced** and **Expert** tiers.
+(pure random play) and **Intermediate** (see [bot-intermediate.md](bot-intermediate.md)), below
+**Advanced** (see [bot-advanced.md](bot-advanced.md)), with clean headroom above for the future
+**Expert** AI tier.
 
 - **Setup subtitle (`SimpleMatches`)**: `"Chases simple matches and plays casually"`.
 - **Archetype (`Midpoint`, casual & impatient)**: Plays like a relaxed beginner who spots simple
@@ -102,7 +103,7 @@ above:
   five-of-a-kind falls cleanly through to Fallback instead of splitting dice for `Full House` or
   kickers.
 - **No gapped straights**: Inside 4-die gapped straight draws (e.g., `1-2-4-5`) belong to
-  **Intermediate** and above.
+  **Advanced** and above (see [bot-advanced.md](bot-advanced.md)).
 
 ### Hold Priority Order
 
@@ -236,25 +237,26 @@ and `BotProfile.Beginner`) have been **retired** in favor of the unified singlet
 - **Why simplified**: Under `ImpatientStops`, `PlausibleTop`, and `NaiveScratches`, natural per-turn
   randomness already makes multiple Beginner seats behave distinctly without maintaining six
   overlapping quirk profiles.
-- **Hidden profiles belong to Intermediate**: Per-game `BotProfile` assignments now belong
-  exclusively to Intermediate's four risk temperaments (`BotProfile.Intermediate`; see
-  [bot-intermediate.md](bot-intermediate.md#hidden-risk-temperaments-temperaments-pergamepersisted)).
-  `BotStrategies.assignProfiles` assigns no `BotProfile` for Beginner seats.
-- **Backward-compatible persistence**:
-  `BotStrategies.decodeProfile(BotIntelligence.BEGINNER, token)` returns `null`, so legacy persisted
-  `GameSession` JSON containing old Beginner personality tokens under `"bot_personalities"` decodes
-  cleanly without errors or schema migration.
+- **Hidden profiles belong to temperament-backed tiers**: Per-game `BotProfile.Temperament`
+  assignments belong to `BotTemperament`-backed tiers (**Intermediate** and **Advanced**; see
+  [bot-intermediate.md](bot-intermediate.md#hidden-risk-temperaments-temperaments-pergamepersisted)
+  and
+  [bot-advanced.md](bot-advanced.md#hidden-risk-temperaments-reuseintermediate-pergamepersisted)),
+  persisted under `"bot_profiles"` in `GameStateCodec`. `BotStrategies.assignProfiles` assigns no
+  `BotProfile` for Beginner seats, and
+  `BotStrategies.decodeProfile(BotIntelligence.BEGINNER, token)` returns `null`.
 
 ## Calibrated Monte Carlo Benchmarks
 
 Measured via `BotBenchmarkTest` (`:bot`) under standard 13-category Yahtzee rules (with `+35` Upper
 Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules):
 
-| Strategy                       | Avg Grand Total | Upper Bonus (`+35`) Rate | Avg `Chance`          | Notes                                                       |
-| ------------------------------ | --------------- | ------------------------ | --------------------- | ----------------------------------------------------------- |
-| `Monkey`                       | `97.2`          | `0.0%`                   | `17.4`                | Baseline random play (`2,000` games, `Random(2026)`)        |
-| `Beginner`                     | `165.1`         | `0.3%`                   | `17.8`                | `2.02` avg zeroes; `+67.9` pts above Monkey (`2,000` games) |
-| `Intermediate` _(all 4 temp.)_ | `201.3–204.0`   | `4.0%–7.6%`              | `21.7` _(`BALANCED`)_ | `+36.2` to `+38.9` pts above Beginner (`2,000` games each)  |
+| Strategy                       | Avg Grand Total | Upper Bonus (`+35`) Rate | Avg `Chance`          | Notes                                                                     |
+| ------------------------------ | --------------- | ------------------------ | --------------------- | ------------------------------------------------------------------------- |
+| `Monkey`                       | `97.2`          | `0.0%`                   | `17.4`                | Baseline random play (`2,000` games, `Random(2026)`)                      |
+| `Beginner`                     | `165.1`         | `0.3%`                   | `17.8`                | `2.02` avg zeroes; `+67.9` pts above Monkey (`2,000` games)               |
+| `Intermediate` _(all 4 temp.)_ | `201.3–204.0`   | `4.0%–7.6%`              | `21.7` _(`BALANCED`)_ | `+36.2` to `+38.9` pts above Beginner (`2,000` games each)                |
+| `Advanced` _(all 4 temp.)_     | `230.6–231.9`   | `53.1%–58.2%`            | `21.5` _(`BALANCED`)_ | `+28.5` to `+29.8` pts above Intermediate `BALANCED` (`2,000` games each) |
 
 - **Head-to-head vs. Monkey**: In 1,500 alternating-start 2-player games (`Random(3030)`), Beginner
   beats Monkey **`94.1%`** of the time (`1,411/1,500`).
@@ -263,8 +265,9 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules):
   (`Random(8080)`), an Intermediate bot finishes 1st (or tied 1st) **`82.9%`** of the time
   (`829/1,000`).
 
-See [bot-intermediate.md](bot-intermediate.md#calibrated-monte-carlo-benchmarks) for the full
-per-temperament benchmark breakdown.
+See [bot-intermediate.md](bot-intermediate.md#calibrated-monte-carlo-benchmarks) and
+[bot-advanced.md](bot-advanced.md#calibrated-monte-carlo-benchmarks) for the full per-temperament
+benchmark breakdowns.
 
 ## Tier Routing
 
@@ -273,8 +276,8 @@ In `BotStrategies.resolve`:
 - `BotIntelligence.MONKEY` → `MonkeyBotStrategy`
 - `BotIntelligence.BEGINNER` → `BeginnerBotStrategy` _(unified singleton; no `BotProfile`)_
 - `BotIntelligence.INTERMEDIATE` → `IntermediateBotStrategy` _(configured with optional
-  `BotProfile.Intermediate`; see [bot-intermediate.md](bot-intermediate.md))_
-- `BotIntelligence.ADVANCED` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Advanced is
-  implemented)_
+  `BotProfile.Temperament`; see [bot-intermediate.md](bot-intermediate.md))_
+- `BotIntelligence.ADVANCED` → `AdvancedBotStrategy` _(configured with optional
+  `BotProfile.Temperament`; see [bot-advanced.md](bot-advanced.md))_
 - `BotIntelligence.EXPERT` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Expert is
   implemented)_
