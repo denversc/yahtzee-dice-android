@@ -90,6 +90,7 @@
   <string name="setup_players_heading">Players</string>
   <string name="setup_players_count">%1$d / %2$d</string>
   <string name="setup_empty_players_hint">Add the first player</string>
+  <string name="setup_player_index">%1$d.</string>
   <string name="setup_bot_field_label">Bot</string>
   <string name="setup_player_field_label">Human</string>
   <string name="setup_add_human">Add Human</string>

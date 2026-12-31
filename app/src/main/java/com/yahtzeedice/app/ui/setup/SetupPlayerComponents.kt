@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
@@ -79,6 +80,18 @@ internal fun PlayerSetupRow(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier.fillMaxWidth(),
   ) {
+    Text(
+      text = stringResource(R.string.setup_player_index, index + 1),
+      style = MaterialTheme.typography.titleSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.End,
+      maxLines = 1,
+      softWrap = false,
+      modifier = Modifier.width(20.dp),
+    )
+
+    Spacer(modifier = Modifier.width(8.dp))
+
     if (tier != null) {
       BotSetupCard(
         tier = tier,
