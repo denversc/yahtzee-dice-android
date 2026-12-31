@@ -208,6 +208,85 @@ class GameStateCodecTest {
   }
 
   @Test
+  fun sessionRoundTripsAllFourTemperamentsForAdvancedSeatsAcrossPlayingAndGameOver() {
+    val players =
+      listOf(
+        PlayerScorecard(
+          name = "Advanced 1",
+          scores = mapOf(YahtzeeCategory.SIXES to 24),
+          type = PlayerType.Bot(BotIntelligence.ADVANCED),
+          colorIndex = 0,
+        ),
+        PlayerScorecard(
+          name = "Advanced 2",
+          scores = mapOf(YahtzeeCategory.FULL_HOUSE to 25),
+          type = PlayerType.Bot(BotIntelligence.ADVANCED),
+          colorIndex = 1,
+        ),
+        PlayerScorecard(
+          name = "Advanced 3",
+          scores = mapOf(YahtzeeCategory.LARGE_STRAIGHT to 40),
+          type = PlayerType.Bot(BotIntelligence.ADVANCED),
+          colorIndex = 2,
+        ),
+        PlayerScorecard(
+          name = "Advanced 4",
+          scores = mapOf(YahtzeeCategory.YAHTZEE to 50),
+          type = PlayerType.Bot(BotIntelligence.ADVANCED),
+          colorIndex = 3,
+        ),
+      )
+    val profiles =
+      mapOf(
+        0 to BotProfile.Temperament(BotTemperament.BALANCED),
+        1 to BotProfile.Temperament(BotTemperament.AGGRESSIVE),
+        2 to BotProfile.Temperament(BotTemperament.CONSERVATIVE),
+        3 to BotProfile.Temperament(BotTemperament.BONUS_MINDED),
+      )
+    val playingSession =
+      GameSession(
+        state =
+          YahtzeeGameState(
+            phase = GamePhase.PLAYING,
+            players = players,
+            currentPlayerIndex = 2,
+            dice = listOf(6, 6, 6, 2, 2),
+            held = listOf(true, true, true, false, false),
+            rollCount = 1,
+            rollSequence = 8,
+          ),
+        lastScoredCells =
+          listOf(LastScoredCell(playerIndex = 1, category = YahtzeeCategory.FULL_HOUSE)),
+        lastPlayers = players.map(PlayerScorecard::toSetupPlayer),
+        botProfiles = profiles,
+      )
+
+    val encodedPlaying = GameStateCodec.encodeSession(playingSession)
+    encodedPlaying shouldContain
+      """"bot_profiles":{"0":"BALANCED","1":"AGGRESSIVE","2":"CONSERVATIVE","3":"BONUS_MINDED"}"""
+    GameStateCodec.decodeSession(encodedPlaying) shouldBe playingSession
+
+    val completedScores = YahtzeeCategory.entries.associateWith { 12 }
+    val gameOverSession =
+      GameSession(
+        state =
+          YahtzeeGameState(
+            phase = GamePhase.GAME_OVER,
+            players = players.map { it.copy(scores = completedScores) },
+            currentPlayerIndex = 3,
+            rollSequence = 52,
+          ),
+        lastScoredCells = emptyList(),
+        lastPlayers = players.map(PlayerScorecard::toSetupPlayer),
+        botProfiles = profiles,
+      )
+    val encodedGameOver = GameStateCodec.encodeSession(gameOverSession)
+    encodedGameOver shouldContain
+      """"bot_profiles":{"0":"BALANCED","1":"AGGRESSIVE","2":"CONSERVATIVE","3":"BONUS_MINDED"}"""
+    GameStateCodec.decodeSession(encodedGameOver) shouldBe gameOverSession
+  }
+
+  @Test
   fun decodeSessionReturnsDefaultForBlankMalformedAndEmptyJson() {
     val invalidInputs = listOf(null, "", "   ", "{bad json", "[]", "null", "{}")
     for (raw in invalidInputs) {
