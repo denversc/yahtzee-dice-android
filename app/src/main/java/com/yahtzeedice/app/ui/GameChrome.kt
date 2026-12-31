@@ -483,7 +483,7 @@ internal fun RollButton(
     } else {
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
-  val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
+  val shape = RoundedCornerShape(GameLayoutDefaults.RollButtonCornerRadius)
 
   // Use soundGatedClickable so click sound is gated strictly by soundSettings.rollDice.
   Surface(
@@ -492,7 +492,7 @@ internal fun RollButton(
     contentColor = contentColor,
     modifier =
       modifier
-        .heightIn(min = DiceTrayLayoutDefaults.RollButtonMinHeight)
+        .heightIn(min = GameLayoutDefaults.RollButtonMinHeight)
         .clip(shape)
         .soundGatedClickable(
           enabled = enabled,
@@ -508,7 +508,7 @@ internal fun RollButton(
         Modifier.fillMaxWidth()
           .padding(
             horizontal = 16.dp,
-            vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding,
+            vertical = GameLayoutDefaults.RollButtonVerticalPadding,
           ),
     ) {
       if (enabled) {
@@ -595,7 +595,7 @@ internal fun BotStatusCard(
   initialBorderTraceProgress: Float = 0f,
   onSaveBorderTraceProgress: (Float) -> Unit = {},
 ) {
-  val shape = RoundedCornerShape(DiceTrayLayoutDefaults.RollButtonCornerRadius)
+  val shape = RoundedCornerShape(GameLayoutDefaults.RollButtonCornerRadius)
   val isDark = LocalIsDarkTheme.current
   val latestOnSaveProgress by rememberUpdatedState(onSaveBorderTraceProgress)
   val latestSweepEnabled by rememberUpdatedState(borderTraceEnabled)
@@ -674,7 +674,7 @@ internal fun BotStatusCard(
           shaderHandle.controller.update(
             widthPx = size.width,
             heightPx = size.height,
-            cornerRadiusPx = DiceTrayLayoutDefaults.RollButtonCornerRadius.toPx(),
+            cornerRadiusPx = GameLayoutDefaults.RollButtonCornerRadius.toPx(),
             insetPx = 0.5.dp.toPx(),
             density = density,
             progress = traceProgressState.value,
@@ -699,7 +699,7 @@ internal fun BotStatusCard(
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     modifier =
-      modifier.heightIn(min = DiceTrayLayoutDefaults.RollButtonMinHeight).then(borderTraceModifier),
+      modifier.heightIn(min = GameLayoutDefaults.RollButtonMinHeight).then(borderTraceModifier),
   ) {
     Row(
       horizontalArrangement = Arrangement.Center,
@@ -728,7 +728,7 @@ internal fun BotStatusCard(
           }
           .padding(
             horizontal = 16.dp,
-            vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding,
+            vertical = GameLayoutDefaults.RollButtonVerticalPadding,
           ),
     ) {
       Icon(
@@ -849,7 +849,7 @@ internal fun BottomActionSlotSpacer(modifier: Modifier = Modifier) {
       modifier
         .fillMaxWidth()
         .clearAndSetSemantics {}
-        .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding),
+        .padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding),
   ) {
     // Matches DiceTrayCard vertical geometry without spinning up the AGSL shader.
     Column(
@@ -880,14 +880,14 @@ internal fun BottomActionSlotSpacer(modifier: Modifier = Modifier) {
         }
       }
     }
-    Spacer(modifier = Modifier.height(DiceTrayLayoutDefaults.TrayBottomGap))
+    Spacer(modifier = Modifier.height(GameLayoutDefaults.TrayBottomGap))
     // Mirrors RollButton's text-measured height so scorecard rows never resize at large fontScale.
     Box(
       contentAlignment = Alignment.Center,
       modifier =
         Modifier.fillMaxWidth()
-          .heightIn(min = DiceTrayLayoutDefaults.RollButtonMinHeight)
-          .padding(vertical = DiceTrayLayoutDefaults.RollButtonVerticalPadding),
+          .heightIn(min = GameLayoutDefaults.RollButtonMinHeight)
+          .padding(vertical = GameLayoutDefaults.RollButtonVerticalPadding),
     ) {
       Text(
         text = "Roll Again",
@@ -896,6 +896,6 @@ internal fun BottomActionSlotSpacer(modifier: Modifier = Modifier) {
         modifier = Modifier.alpha(0f),
       )
     }
-    Spacer(modifier = Modifier.height(DiceTrayLayoutDefaults.RollButtonBottomPadding))
+    Spacer(modifier = Modifier.height(GameLayoutDefaults.RollButtonBottomPadding))
   }
 }

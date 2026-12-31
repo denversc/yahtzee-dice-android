@@ -24,20 +24,14 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
-/** Shared geometry constants kept in sync across [DiceTrayCard], `RollButton`, and spacer. */
+/** Shared internal geometry constants for [DiceTrayCard], its background, slots, and spacer. */
 internal object DiceTrayLayoutDefaults {
-  val ScreenHorizontalPadding = 12.dp
-  val TrayBottomGap = 8.dp
-  val RollButtonBottomPadding = 12.dp
   val TrayHorizontalPadding = 12.dp
   val TrayTopPadding = 12.dp
   val TrayBottomPadding = 14.dp
   val HeaderDiceGap = 14.dp
   val DiceSpacing = 12.dp
   val TrayCornerRadius = 20.dp
-  val RollButtonCornerRadius = 14.dp
-  val RollButtonMinHeight = 52.dp
-  val RollButtonVerticalPadding = 12.dp
 }
 
 @Composable

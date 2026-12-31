@@ -46,7 +46,6 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.ui.bot.activeBotOrdinal
 import com.yahtzeedice.app.ui.bot.harmonizedBotAccentColor
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
-import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
@@ -257,7 +256,7 @@ fun GameScreen(
         modifier =
           Modifier.weight(1f)
             .fillMaxWidth()
-            .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
+            .padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
             .padding(bottom = 8.dp),
       )
 
@@ -267,8 +266,7 @@ fun GameScreen(
           BottomActionSlotSpacer()
           GameOverBanner(
             onPlayAgain = onPlayAgain,
-            modifier =
-              Modifier.padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding),
+            modifier = Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding),
           )
         }
       } else {
@@ -288,14 +286,14 @@ fun GameScreen(
             onToggleHold(index)
           },
           modifier =
-            Modifier.padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
-              .padding(bottom = DiceTrayLayoutDefaults.TrayBottomGap),
+            Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
+              .padding(bottom = GameLayoutDefaults.TrayBottomGap),
         )
 
         val bottomSlotModifier =
           Modifier.fillMaxWidth()
-            .padding(horizontal = DiceTrayLayoutDefaults.ScreenHorizontalPadding)
-            .padding(bottom = DiceTrayLayoutDefaults.RollButtonBottomPadding)
+            .padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding)
+            .padding(bottom = GameLayoutDefaults.RollButtonBottomPadding)
 
         if (game.isCurrentPlayerBot) {
           val primaryColor = MaterialTheme.colorScheme.primary
