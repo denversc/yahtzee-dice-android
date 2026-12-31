@@ -1,6 +1,5 @@
 package com.yahtzeedice.app.ui.bot
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -15,17 +14,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.BotIntelligence
 
 /** Reusable pill badge displaying a localized [BotIntelligence] difficulty tier. */
@@ -37,24 +31,13 @@ internal fun BotTierBadge(
   contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
   verticalPadding: Dp = 3.dp,
   showDropdownIcon: Boolean = false,
-  onClick: (() -> Unit)? = null,
 ) {
   val label = stringResource(tier.presentation().labelRes)
-  val chipShape = RoundedCornerShape(99.dp)
-  val clickModifier =
-    if (onClick != null) {
-      val clickDescription = stringResource(R.string.bot_tier_change_description, label)
-      Modifier.clip(chipShape)
-        .semantics { contentDescription = clickDescription }
-        .clickable(role = Role.DropdownList, onClick = onClick)
-    } else {
-      Modifier
-    }
 
   Surface(
-    shape = chipShape,
+    shape = RoundedCornerShape(99.dp),
     color = containerColor,
-    modifier = modifier.then(clickModifier),
+    modifier = modifier,
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,

@@ -49,16 +49,13 @@ internal data class ScorecardColors(
   val cardBorder: BorderStroke,
   val dividerColor: Color,
   val bonusRowBg: Color,
-  val activeColumnTint: Color,
   val lastScoredRowTint: Color,
-  val columnAccentColor: Color,
 )
 
 @Immutable
 internal data class ScorecardTableState(
   val players: List<PlayerScorecard>,
   val activePlayerIndex: Int,
-  val highlightedPlayerIndices: Set<Int>,
   val lastScoredCells: List<LastScoredCell>,
   val eligibleScores: Map<YahtzeeCategory, Int>,
   val scoringEnabled: Boolean,
@@ -197,14 +194,10 @@ internal fun TotalScorecardCard(
         modifier = Modifier.width(iconColWidth).fillMaxHeight(),
       )
       ScorecardVerticalDivider(color = colors.dividerColor)
-      players.forEachIndexed { index, card ->
-        val isHighlighted = index in tableState.highlightedPlayerIndices
+      players.forEach { card ->
         Box(
           contentAlignment = Alignment.Center,
-          modifier =
-            Modifier.weight(1f)
-              .fillMaxHeight()
-              .background(if (isHighlighted) colors.activeColumnTint else Color.Transparent),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
           Text(
             text = "${card.grandTotal}",
@@ -284,7 +277,6 @@ private fun ScorecardBonusRow(
     )
     ScorecardVerticalDivider(color = colors.dividerColor)
     players.forEachIndexed { index, card ->
-      val isHighlighted = index in tableState.highlightedPlayerIndices
       val text =
         when {
           card.upperBonus > 0 -> "${YahtzeeRules.UPPER_BONUS_POINTS}"
@@ -308,19 +300,16 @@ private fun ScorecardBonusRow(
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.weight(1f)
-            .fillMaxHeight()
-            .background(if (isHighlighted) colors.activeColumnTint else Color.Transparent)
-            .onGloballyPositioned { coords ->
-              val pos = coords.positionInRoot()
-              callbacks.onBonusCellPositioned(
-                index,
-                Offset(
-                  pos.x + coords.size.width * 0.5f,
-                  pos.y + coords.size.height * 0.5f,
-                ),
-              )
-            },
+          Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { coords ->
+            val pos = coords.positionInRoot()
+            callbacks.onBonusCellPositioned(
+              index,
+              Offset(
+                pos.x + coords.size.width * 0.5f,
+                pos.y + coords.size.height * 0.5f,
+              ),
+            )
+          },
       ) {
         Text(
           text = text,
@@ -393,7 +382,6 @@ private fun ScorecardCategoryRow(
     ScorecardVerticalDivider(color = colors.dividerColor)
     players.forEachIndexed { index, card ->
       val isActive = index == activePlayerIndex
-      val isHighlighted = index in tableState.highlightedPlayerIndices
       val recorded = card.scores[category]
       val preview = if (isActive && recorded == null) eligibleScore else null
       val isLastScored =
@@ -421,8 +409,6 @@ private fun ScorecardCategoryRow(
         isLastScored = isLastScored,
         isMostRecentScored = isMostRecentScored,
         scorePopScaleProvider = callbacks.scorePopScaleProvider,
-        isHighlightedColumn = isHighlighted,
-        activeColumnTint = colors.activeColumnTint,
         valueFontSize = valueFontSize,
         pillWidth = pillWidth,
         pillHeight = pillHeight,
@@ -439,8 +425,6 @@ private fun ScoreCell(
   isLastScored: Boolean,
   isMostRecentScored: Boolean,
   scorePopScaleProvider: () -> Float,
-  isHighlightedColumn: Boolean,
-  activeColumnTint: Color,
   valueFontSize: TextUnit,
   pillWidth: Dp,
   pillHeight: Dp,
@@ -450,8 +434,7 @@ private fun ScoreCell(
   val cellTextStyle = tabularScoreTextStyle(MaterialTheme.typography.bodyMedium, valueFontSize)
   Box(
     contentAlignment = Alignment.Center,
-    modifier =
-      modifier.background(if (isHighlightedColumn) activeColumnTint else Color.Transparent),
+    modifier = modifier,
   ) {
     when {
       pillValue != null -> {

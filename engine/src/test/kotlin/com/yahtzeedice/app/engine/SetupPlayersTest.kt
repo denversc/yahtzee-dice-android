@@ -16,14 +16,12 @@ class SetupPlayersTest {
   }
 
   @Test
-  fun canAddAndCanRemoveRespectEmptyAndMaxPlayerBounds() {
+  fun canAddRespectsEmptyAndMaxPlayerBounds() {
     val empty = emptyList<SetupPlayer>()
     SetupPlayers.canAdd(empty) shouldBe true
-    SetupPlayers.canRemove(empty) shouldBe false
 
     val single = SetupPlayers.DEFAULT_PLAYERS
     SetupPlayers.canAdd(single) shouldBe true
-    SetupPlayers.canRemove(single) shouldBe true
 
     val mid =
       listOf(
@@ -32,11 +30,9 @@ class SetupPlayersTest {
         SetupPlayer("Player 2"),
       )
     SetupPlayers.canAdd(mid) shouldBe true
-    SetupPlayers.canRemove(mid) shouldBe true
 
     val max = List(YahtzeeRules.MAX_PLAYERS) { SetupPlayer("Player ${it + 1}") }
     SetupPlayers.canAdd(max) shouldBe false
-    SetupPlayers.canRemove(max) shouldBe true
   }
 
   @Test
@@ -184,50 +180,29 @@ class SetupPlayersTest {
   }
 
   @Test
-  fun updateTypeAutoSwapsDefaultNamesPreservesCustomNamesAndKeepsNameAcrossTiers() {
+  fun updateBotIntelligenceUpdatesBotsIgnoresHumansAndPreservesNames() {
     val players =
       listOf(
         SetupPlayer("Player 1", PlayerType.Human),
         SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
         SetupPlayer("Alice", PlayerType.Human),
         SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.BEGINNER)),
-        SetupPlayer("   ", PlayerType.Human),
       )
 
-    // Untouched default "Player 1" -> Bot auto-swaps to smallest unused "Bot 2".
-    val p0AsBot = SetupPlayers.updateType(players, 0, PlayerType.Bot(BotIntelligence.MONKEY))
-    p0AsBot[0] shouldBe SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
-
-    // Untouched default "Bot 1" -> Human auto-swaps to smallest unused "Player 2".
-    val p1AsHuman = SetupPlayers.updateType(players, 1, PlayerType.Human)
-    p1AsHuman[1] shouldBe SetupPlayer("Player 2", PlayerType.Human)
-
-    // Custom human name "Alice" -> Bot preserves "Alice".
-    val p2AsBot = SetupPlayers.updateType(players, 2, PlayerType.Bot(BotIntelligence.EXPERT))
-    p2AsBot[2] shouldBe SetupPlayer("Alice", PlayerType.Bot(BotIntelligence.EXPERT))
-
-    // Custom bot name "Hal" -> Human preserves "Hal".
-    val p3AsHuman = SetupPlayers.updateType(players, 3, PlayerType.Human)
-    p3AsHuman[3] shouldBe SetupPlayer("Hal", PlayerType.Human)
-
     // Changing bot tier preserves both default ("Bot 1") and custom ("Hal") names.
-    val tierChangedDefault =
-      SetupPlayers.updateType(players, 1, PlayerType.Bot(BotIntelligence.EXPERT))
+    val tierChangedDefault = SetupPlayers.updateBotIntelligence(players, 1, BotIntelligence.EXPERT)
     tierChangedDefault[1] shouldBe SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT))
 
     val tierChangedCustom =
-      SetupPlayers.updateType(players, 3, PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+      SetupPlayers.updateBotIntelligence(players, 3, BotIntelligence.INTERMEDIATE)
     tierChangedCustom[3] shouldBe SetupPlayer("Hal", PlayerType.Bot(BotIntelligence.INTERMEDIATE))
 
-    // Blank name switched Human -> Bot auto-fills smallest unused "Bot 2".
-    val blankAsBot = SetupPlayers.updateType(players, 4, PlayerType.Bot(BotIntelligence.MONKEY))
-    blankAsBot[4] shouldBe SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY))
-
-    // No-op & out-of-bounds return exact instance.
-    assertSame(players, SetupPlayers.updateType(players, -1, PlayerType.Human))
-    assertSame(players, SetupPlayers.updateType(players, 99, PlayerType.Human))
-    assertSame(players, SetupPlayers.updateType(players, 0, PlayerType.Human))
-    assertSame(players, SetupPlayers.updateType(players, 1, PlayerType.Bot(BotIntelligence.MONKEY)))
+    // Humans, same-tier no-ops, and out-of-bounds return exact instance.
+    assertSame(players, SetupPlayers.updateBotIntelligence(players, 0, BotIntelligence.EXPERT))
+    assertSame(players, SetupPlayers.updateBotIntelligence(players, 2, BotIntelligence.BEGINNER))
+    assertSame(players, SetupPlayers.updateBotIntelligence(players, -1, BotIntelligence.EXPERT))
+    assertSame(players, SetupPlayers.updateBotIntelligence(players, 99, BotIntelligence.EXPERT))
+    assertSame(players, SetupPlayers.updateBotIntelligence(players, 1, BotIntelligence.MONKEY))
   }
 
   @Test

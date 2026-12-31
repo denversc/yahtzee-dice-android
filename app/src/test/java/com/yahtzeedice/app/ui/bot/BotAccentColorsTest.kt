@@ -1,10 +1,6 @@
 package com.yahtzeedice.app.ui.bot
 
 import androidx.compose.ui.graphics.Color
-import com.yahtzeedice.app.engine.BotIntelligence
-import com.yahtzeedice.app.engine.PlayerScorecard
-import com.yahtzeedice.app.engine.PlayerType
-import com.yahtzeedice.app.engine.YahtzeeGameState
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.floats.shouldBeGreaterThanOrEqual
@@ -21,25 +17,6 @@ class BotAccentColorsTest {
     val onPrimaryContainer: Color,
     val isDark: Boolean,
   )
-
-  @Test
-  fun activeBotOrdinalCountsOnlyBotsBeforeCurrentPlayer() {
-    val mixed =
-      YahtzeeGameState(
-        players =
-          listOf(
-            PlayerScorecard("Alice", type = PlayerType.Human),
-            PlayerScorecard("Bot 1", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
-            PlayerScorecard("Bob", type = PlayerType.Human),
-            PlayerScorecard("Bot 2", type = PlayerType.Bot(BotIntelligence.MONKEY)),
-            PlayerScorecard("Bot 3", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
-          ),
-      )
-
-    activeBotOrdinal(mixed.copy(currentPlayerIndex = 1)) shouldBe 0
-    activeBotOrdinal(mixed.copy(currentPlayerIndex = 3)) shouldBe 1
-    activeBotOrdinal(mixed.copy(currentPlayerIndex = 4)) shouldBe 2
-  }
 
   @Test
   fun oklchRoundTripPreservesSrgbColorsAccurately() {

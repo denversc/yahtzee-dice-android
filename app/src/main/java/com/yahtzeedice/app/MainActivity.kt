@@ -130,7 +130,7 @@ private fun YahtzeeApp(
                   defaultBotIntelligence = uiState.defaultBotIntelligence,
                   canCancel = uiState.canCancelSetup,
                   onNameChange = viewModel::updateSetupPlayerName,
-                  onTypeChange = viewModel::updateSetupPlayerType,
+                  onBotIntelligenceChange = viewModel::updateSetupBotIntelligence,
                   onColorChange = viewModel::updateSetupPlayerColor,
                   onMovePlayer = viewModel::moveSetupPlayer,
                   onAddHuman = viewModel::addSetupHuman,

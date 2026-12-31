@@ -211,10 +211,8 @@ internal fun ScorecardSection(
       cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
       dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
       bonusRowBg = if (isSinglePlayer) bonusRowSurfaceColor else Color.Transparent,
-      activeColumnTint = Color.Transparent,
       lastScoredRowTint =
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.16f),
-      columnAccentColor = columnAccentColor,
     )
 
   LaunchedEffect(activePlayerIndex, playerCount, turnTransitionAnimationEnabled) {
@@ -279,7 +277,6 @@ internal fun ScorecardSection(
       ScorecardTableState(
         players = game.players,
         activePlayerIndex = activePlayerIndex,
-        highlightedPlayerIndices = highlightedPlayers,
         lastScoredCells = lastScoredCells,
         eligibleScores = eligibleScores,
         scoringEnabled = scoringEnabled,

@@ -2,7 +2,6 @@ package com.yahtzeedice.app.ui.bot
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import com.yahtzeedice.app.engine.YahtzeeGameState
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -46,22 +45,6 @@ private data class LinearRgb(
   val b: Double,
 ) {
   fun isInGamut(): Boolean = r in -1e-6..1.000001 && g in -1e-6..1.000001 && b in -1e-6..1.000001
-}
-
-/**
- * Returns the 0-based ordinal of the current bot among all bots in [game] (ignoring human seats),
- * so the first bot in any roster always maps to ordinal `0`.
- */
-internal fun activeBotOrdinal(game: YahtzeeGameState): Int {
-  val idx = game.currentPlayerIndex
-  if (idx !in game.players.indices) return 0
-  var ordinal = 0
-  for (i in 0 until idx) {
-    if (game.players[i].isBot) {
-      ordinal++
-    }
-  }
-  return ordinal
 }
 
 /**

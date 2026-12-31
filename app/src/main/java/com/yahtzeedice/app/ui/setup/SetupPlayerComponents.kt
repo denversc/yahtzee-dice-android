@@ -61,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.BotIntelligence
-import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.ui.bot.BotTierBadge
@@ -83,7 +82,7 @@ internal fun PlayerSetupRow(
   onNextFocus: () -> Unit,
   onDoneFocus: () -> Unit,
   onNameChange: (String) -> Unit,
-  onTypeChange: (PlayerType) -> Unit,
+  onBotIntelligenceChange: (BotIntelligence) -> Unit,
   onColorChange: (Int) -> Unit,
   onRemove: () -> Unit,
   modifier: Modifier = Modifier,
@@ -125,7 +124,7 @@ internal fun PlayerSetupRow(
         stackTierChipBelow = stackTierChipBelow,
         expanded = menuExpanded,
         onExpandChange = { menuExpanded = it },
-        onSelect = onTypeChange,
+        onSelect = onBotIntelligenceChange,
         modifier = Modifier.weight(1f),
       )
     } else {
@@ -247,7 +246,7 @@ private fun BotSetupCard(
   stackTierChipBelow: Boolean,
   expanded: Boolean,
   onExpandChange: (Boolean) -> Unit,
-  onSelect: (PlayerType) -> Unit,
+  onSelect: (BotIntelligence) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val tierLabel = stringResource(tier.presentation().labelRes)
@@ -443,7 +442,7 @@ private fun BotTierSelector(
   tier: BotIntelligence,
   expanded: Boolean,
   onExpandChange: (Boolean) -> Unit,
-  onSelect: (PlayerType) -> Unit,
+  onSelect: (BotIntelligence) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Box(modifier = modifier) {
@@ -460,7 +459,7 @@ private fun BotTierSelector(
       currentTier = tier,
       onSelect = { selectedTier ->
         onExpandChange(false)
-        onSelect(PlayerType.Bot(selectedTier))
+        onSelect(selectedTier)
       },
       onDismiss = { onExpandChange(false) },
     )

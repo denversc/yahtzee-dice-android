@@ -19,13 +19,11 @@ import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
-import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.engine.botIntelligenceOrNull
 import com.yahtzeedice.app.ui.bot.BotCommentaryState
 import com.yahtzeedice.app.ui.bot.BotDecisionSnapshot
 import com.yahtzeedice.app.ui.bot.BotIntentFormatter
@@ -276,18 +274,6 @@ class YahtzeeViewModel(
     updateSetupPlayers { SetupPlayers.addHuman(it) }
   }
 
-  fun addSetupBot() {
-    val sessionChanged =
-      synchronized(stateLock) {
-        val current = _uiState.value
-        val resolvedTier = current.defaultBotIntelligence ?: return@synchronized false
-        addSetupBotLocked(current, resolvedTier)
-      }
-    if (sessionChanged) {
-      persistSession()
-    }
-  }
-
   fun addSetupBot(intelligence: BotIntelligence) {
     val sessionChanged = synchronized(stateLock) { addSetupBotLocked(_uiState.value, intelligence) }
     if (sessionChanged) {
@@ -295,29 +281,19 @@ class YahtzeeViewModel(
     }
   }
 
-  fun updateSetupPlayerType(index: Int, type: PlayerType) {
+  fun updateSetupBotIntelligence(index: Int, intelligence: BotIntelligence) {
     val sessionChanged =
       synchronized(stateLock) {
         val current = _uiState.value
-        val updated = SetupPlayers.updateType(current.setupPlayers, index, type)
+        val updated = SetupPlayers.updateBotIntelligence(current.setupPlayers, index, intelligence)
         if (updated == current.setupPlayers) return@synchronized false
 
-        val newTier = type.botIntelligenceOrNull
-        var nextLastAdded = lastAddedBotIndex
         val nextDefault =
           when {
             !hasAddedBotInSetup -> SetupPlayers.unanimousBotIntelligence(updated)
-            index == lastAddedBotIndex -> {
-              if (newTier != null) {
-                newTier
-              } else {
-                nextLastAdded = null
-                current.defaultBotIntelligence
-              }
-            }
+            index == lastAddedBotIndex -> intelligence
             else -> current.defaultBotIntelligence
           }
-        lastAddedBotIndex = nextLastAdded
         applySetupPlayersLocked(
           current = current,
           updated = updated,

@@ -139,7 +139,7 @@ class YahtzeeViewModelTest {
   }
 
   @Test
-  fun setupPlayerRosterSupportsHumansBotsTypeSwitchingAndBounds() = runTest {
+  fun setupPlayerRosterSupportsHumansBotsTierUpdatesAndBounds() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
@@ -155,13 +155,13 @@ class YahtzeeViewModelTest {
         SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 2),
       )
 
-    // Switch Player 2 -> Bot auto-swaps default name to "Bot 2"; switching tier keeps name.
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
+    // Updating a bot's tier keeps its name; updating a human slot is ignored.
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.EXPERT)
     viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.MONKEY), colorIndex = 1)
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.EXPERT))
-    viewModel.uiState.value.setupPlayers[1] shouldBe
-      SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 1)
+      SetupPlayer("Player 2", PlayerType.Human, colorIndex = 1)
+    viewModel.updateSetupBotIntelligence(2, BotIntelligence.EXPERT)
+    viewModel.uiState.value.setupPlayers[2] shouldBe
+      SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 2)
 
     // Remove middle player and add human -> picks smallest unused "Player 2".
     viewModel.removeSetupPlayer(1)
@@ -177,7 +177,7 @@ class YahtzeeViewModelTest {
       "X".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
 
     // Respects MAX_PLAYERS bound and allows deleting down to zero players.
-    repeat(10) { viewModel.addSetupBot() }
+    repeat(10) { viewModel.addSetupBot(BotIntelligence.EXPERT) }
     viewModel.uiState.value.setupPlayers.size shouldBe YahtzeeRules.MAX_PLAYERS
 
     repeat(10) { viewModel.removeSetupPlayer(0) }
@@ -191,15 +191,13 @@ class YahtzeeViewModelTest {
   }
 
   @Test
-  fun addSetupBotRequiresExplicitChoiceFirstThenReusesAndTracksMostRecentlyAddedBot() = runTest {
+  fun addSetupBotTracksSessionDefaultAndMostRecentlyAddedBot() = runTest {
     val persistence = FakeGamePersistence()
     val viewModel = YahtzeeViewModel(persistence)
     advanceUntilIdle()
 
-    // Fresh install with no bots has no default -> parameterless addSetupBot() is a no-op.
+    // Fresh install with no bots has no default until the user chooses one.
     viewModel.uiState.value.defaultBotIntelligence shouldBe null
-    viewModel.addSetupBot()
-    viewModel.uiState.value.setupPlayers.size shouldBe 1
 
     // Explicit choice sets the session default for subsequent adds.
     viewModel.addSetupBot(BotIntelligence.BEGINNER)
@@ -208,24 +206,24 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.setupPlayers.last() shouldBe
       SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 1)
 
-    viewModel.addSetupBot()
+    viewModel.addSetupBot(viewModel.uiState.value.defaultBotIntelligence!!)
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.last() shouldBe
       SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER), colorIndex = 2)
 
     // Changing the most-recently-added bot (index 2) updates the default.
-    viewModel.updateSetupPlayerType(2, PlayerType.Bot(BotIntelligence.INTERMEDIATE))
+    viewModel.updateSetupBotIntelligence(2, BotIntelligence.INTERMEDIATE)
     advanceUntilIdle()
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.INTERMEDIATE
 
     // Changing an earlier bot (index 1) leaves the default unaffected.
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.MONKEY))
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.MONKEY)
     advanceUntilIdle()
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.INTERMEDIATE
 
     // Reordering keeps tracking the same most-recently-added bot (index 2 -> index 0).
     viewModel.moveSetupPlayer(2, 0)
-    viewModel.updateSetupPlayerType(0, PlayerType.Bot(BotIntelligence.EXPERT))
+    viewModel.updateSetupBotIntelligence(0, BotIntelligence.EXPERT)
     advanceUntilIdle()
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
 
@@ -245,7 +243,7 @@ class YahtzeeViewModelTest {
     reloadedEmpty.uiState.value.defaultBotIntelligence shouldBe null
 
     // Adding a bot in-session still uses the remembered EXPERT default.
-    viewModel.addSetupBot()
+    viewModel.addSetupBot(viewModel.uiState.value.defaultBotIntelligence!!)
     advanceUntilIdle()
     viewModel.uiState.value.setupPlayers.single().botIntelligence shouldBe BotIntelligence.EXPERT
 
@@ -266,7 +264,7 @@ class YahtzeeViewModelTest {
 
     // Start a game with two unanimous BEGINNER bots.
     viewModel.addSetupBot(BotIntelligence.BEGINNER)
-    viewModel.addSetupBot()
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
     viewModel.startGameFromSetup()
     advanceUntilIdle()
 
@@ -276,15 +274,15 @@ class YahtzeeViewModelTest {
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.BEGINNER
 
     // Before any Add Bot click, changing one bot breaks unanimity -> default becomes null (prompt).
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.EXPERT))
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.EXPERT)
     viewModel.uiState.value.defaultBotIntelligence shouldBe null
 
     // Making both bots EXPERT restores unanimity -> default becomes EXPERT.
-    viewModel.updateSetupPlayerType(2, PlayerType.Bot(BotIntelligence.EXPERT))
+    viewModel.updateSetupBotIntelligence(2, BotIntelligence.EXPERT)
     viewModel.uiState.value.defaultBotIntelligence shouldBe BotIntelligence.EXPERT
 
     // Now start a mixed game (BEGINNER + EXPERT) and reopen New Game -> default is null (prompt).
-    viewModel.updateSetupPlayerType(1, PlayerType.Bot(BotIntelligence.BEGINNER))
+    viewModel.updateSetupBotIntelligence(1, BotIntelligence.BEGINNER)
     viewModel.startGameFromSetup()
     advanceUntilIdle()
     viewModel.openNewGameSetup()

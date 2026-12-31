@@ -14,15 +14,10 @@ object SetupPlayers {
       ),
     )
 
-  private val DEFAULT_HUMAN_NAME_REGEX = Regex("^Player [1-9]\\d*$")
-  private val DEFAULT_BOT_NAME_REGEX = Regex("^Bot [1-9]\\d*$")
-
   fun defaultName(type: PlayerType, number: Int): String =
     "${if (type.isBot) "Bot" else "Player"} $number"
 
   fun canAdd(players: List<SetupPlayer>): Boolean = players.size < YahtzeeRules.MAX_PLAYERS
-
-  fun canRemove(players: List<SetupPlayer>): Boolean = players.isNotEmpty()
 
   fun unanimousBotIntelligence(players: List<SetupPlayer>): BotIntelligence? {
     var common: BotIntelligence? = null
@@ -52,27 +47,17 @@ object SetupPlayers {
     intelligence: BotIntelligence = DEFAULT_BOT_INTELLIGENCE,
   ): List<SetupPlayer> = addPlayer(players, PlayerType.Bot(intelligence))
 
-  fun updateType(players: List<SetupPlayer>, index: Int, type: PlayerType): List<SetupPlayer> {
+  fun updateBotIntelligence(
+    players: List<SetupPlayer>,
+    index: Int,
+    intelligence: BotIntelligence,
+  ): List<SetupPlayer> {
     if (index !in players.indices) return players
     val current = players[index]
-    if (current.type == type) return players
-
-    val trimmed = current.name.trim()
-    val nextName =
-      if (current.isBot != type.isBot) {
-        val defaultPattern = if (current.isBot) DEFAULT_BOT_NAME_REGEX else DEFAULT_HUMAN_NAME_REGEX
-        if (trimmed.isEmpty() || defaultPattern.matches(trimmed)) {
-          nextDefaultName(players, type = type, excludeIndex = index)
-        } else {
-          current.name
-        }
-      } else {
-        current.name
-      }
-
-    return players.toMutableList().apply {
-      this[index] = current.copy(name = nextName, type = type)
-    }
+    if (!current.isBot) return players
+    val nextType = PlayerType.Bot(intelligence)
+    if (current.type == nextType) return players
+    return players.toMutableList().apply { this[index] = current.copy(type = nextType) }
   }
 
   fun updateColor(players: List<SetupPlayer>, index: Int, colorIndex: Int): List<SetupPlayer> {
@@ -93,7 +78,7 @@ object SetupPlayers {
   }
 
   fun removePlayer(players: List<SetupPlayer>, index: Int): List<SetupPlayer> {
-    if (!canRemove(players) || index !in players.indices) return players
+    if (index !in players.indices) return players
     return players.toMutableList().apply { removeAt(index) }
   }
 
@@ -113,12 +98,8 @@ object SetupPlayers {
   private fun nextDefaultName(
     players: List<SetupPlayer>,
     type: PlayerType,
-    excludeIndex: Int = -1,
   ): String {
-    val existing =
-      players
-        .mapIndexedNotNull { idx, player -> if (idx == excludeIndex) null else player.name.trim() }
-        .toSet()
+    val existing = players.map { it.name.trim() }.toSet()
     return generateSequence(1) { it + 1 }.map { defaultName(type, it) }.first { it !in existing }
   }
 }

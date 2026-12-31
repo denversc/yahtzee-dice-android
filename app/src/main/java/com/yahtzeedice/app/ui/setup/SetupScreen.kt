@@ -61,7 +61,6 @@ import androidx.compose.ui.zIndex
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.BotIntelligence
-import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeRules
@@ -75,7 +74,7 @@ fun SetupScreen(
   defaultBotIntelligence: BotIntelligence?,
   canCancel: Boolean,
   onNameChange: (Int, String) -> Unit,
-  onTypeChange: (Int, PlayerType) -> Unit,
+  onBotIntelligenceChange: (Int, BotIntelligence) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
@@ -118,7 +117,7 @@ fun SetupScreen(
         players = players,
         defaultBotIntelligence = defaultBotIntelligence,
         onNameChange = onNameChange,
-        onTypeChange = onTypeChange,
+        onBotIntelligenceChange = onBotIntelligenceChange,
         onColorChange = onColorChange,
         onMovePlayer = onMovePlayer,
         onAddHuman = onAddHuman,
@@ -175,7 +174,7 @@ private fun PlayerSetupCard(
   players: List<SetupPlayer>,
   defaultBotIntelligence: BotIntelligence?,
   onNameChange: (Int, String) -> Unit,
-  onTypeChange: (Int, PlayerType) -> Unit,
+  onBotIntelligenceChange: (Int, BotIntelligence) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
@@ -372,7 +371,7 @@ private fun PlayerSetupCard(
                 onNextFocus = { nextHumanIndex?.let { focusRequesters[it].requestFocus() } },
                 onDoneFocus = { focusManager.clearFocus() },
                 onNameChange = { onNameChange(index, it) },
-                onTypeChange = { onTypeChange(index, it) },
+                onBotIntelligenceChange = { onBotIntelligenceChange(index, it) },
                 onColorChange = { onColorChange(index, it) },
                 onRemove = {
                   pendingAutoFocusIndex = null
