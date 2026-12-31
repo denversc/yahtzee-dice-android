@@ -199,15 +199,12 @@ private fun HumanSetupField(
       }
     },
     singleLine = true,
-    label = { Text(stringResource(R.string.setup_player_field_label)) },
     colors =
       OutlinedTextFieldDefaults.colors(
         focusedBorderColor = activePalette.accent,
         unfocusedBorderColor = activePalette.accent.copy(alpha = 0.85f),
         focusedContainerColor = activePalette.accent.copy(alpha = 0.08f),
         unfocusedContainerColor = activePalette.accent.copy(alpha = 0.06f),
-        focusedLabelColor = activePalette.accent,
-        unfocusedLabelColor = activePalette.accent.copy(alpha = 0.85f),
         cursorColor = activePalette.accent,
       ),
     trailingIcon = {
