@@ -1,34 +1,25 @@
 package com.yahtzeedice.app.ui.settings
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.data.AppSettings
+import com.yahtzeedice.app.ui.OverlayScreenScaffold
 import com.yahtzeedice.app.ui.horizontalParallaxTransition
 
 private enum class SettingsSubpage(
@@ -79,7 +71,6 @@ private val PRIMARY_HUB_SUBPAGES =
   )
 private val META_HUB_SUBPAGES = listOf(SettingsSubpage.ABOUT)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
   settings: AppSettings,
@@ -95,31 +86,12 @@ fun SettingsScreen(
       onNavigateBack()
     }
   }
-  BackHandler(onBack = handleBack)
+  val title =
+    activeSubpage?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings_title)
 
-  Scaffold(
-    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-    contentWindowInsets = WindowInsets(0),
-    topBar = {
-      TopAppBar(
-        windowInsets = WindowInsets(0),
-        title = {
-          Text(
-            text =
-              activeSubpage?.let { stringResource(it.titleRes) }
-                ?: stringResource(R.string.settings_title),
-          )
-        },
-        navigationIcon = {
-          IconButton(onClick = handleBack) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(R.string.navigate_back),
-            )
-          }
-        },
-      )
-    },
+  OverlayScreenScaffold(
+    title = title,
+    onNavigateBack = handleBack,
   ) { innerPadding ->
     AnimatedContent(
       targetState = activeSubpage,

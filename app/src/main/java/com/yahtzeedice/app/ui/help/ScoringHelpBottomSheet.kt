@@ -18,8 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
-import com.yahtzeedice.app.engine.ScoringHelpCatalog
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.ui.applyHideStatusBar
 
 @OptIn(ExperimentalMaterial3Api::class)

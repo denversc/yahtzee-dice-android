@@ -4,7 +4,6 @@ import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.PlayerType
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
@@ -491,28 +490,6 @@ class GameScreenLogicTest {
     shouldStackGameOverBanner(maxWidthDp = 340f, fontScale = 1.0f).shouldBeFalse()
     shouldStackGameOverBanner(maxWidthDp = 420f, fontScale = 1.35f).shouldBeTrue()
     shouldStackGameOverBanner(maxWidthDp = 420f, fontScale = 1.34f).shouldBeFalse()
-  }
-
-  @Test
-  fun scoringHelpTargetCodecRoundTripsUpperBonusAndAllCategories() {
-    val encodedBonus = encodeScoringHelpTarget(ScoringHelpTarget.UpperBonus)
-    encodedBonus shouldBe "UPPER_BONUS"
-    decodeScoringHelpTarget(encodedBonus) shouldBe ScoringHelpTarget.UpperBonus
-
-    for (category in YahtzeeCategory.entries) {
-      val target = ScoringHelpTarget.Category(category)
-      val encoded = encodeScoringHelpTarget(target)
-      encoded shouldBe "CAT:${category.name}"
-      decodeScoringHelpTarget(encoded) shouldBe target
-    }
-  }
-
-  @Test
-  fun scoringHelpTargetCodecReturnsNullForInvalidInputs() {
-    encodeScoringHelpTarget(null).shouldBeNull()
-    decodeScoringHelpTarget(null).shouldBeNull()
-    decodeScoringHelpTarget("UNKNOWN").shouldBeNull()
-    decodeScoringHelpTarget("CAT:NO_SUCH_CATEGORY").shouldBeNull()
   }
 
   private fun scorecardWithUpperBonus(name: String): PlayerScorecard =

@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.GamePhase
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.ui.bot.BotAccentPalette
@@ -50,6 +49,9 @@ import com.yahtzeedice.app.ui.bot.activeBotOrdinal
 import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
+import com.yahtzeedice.app.ui.help.ScoringHelpTarget
+import com.yahtzeedice.app.ui.help.decodeScoringHelpTarget
+import com.yahtzeedice.app.ui.help.encodeScoringHelpTarget
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 private val ScoringHelpTargetSaver =

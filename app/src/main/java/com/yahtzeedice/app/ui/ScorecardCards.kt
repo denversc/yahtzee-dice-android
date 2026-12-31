@@ -37,9 +37,9 @@ import androidx.compose.ui.unit.sp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.PlayerScorecard
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.help.ScoringHelpTarget
 
 private val ScoreCardShape = RoundedCornerShape(16.dp)
 

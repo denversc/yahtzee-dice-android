@@ -99,4 +99,12 @@
   <string name="cd_setup_remove_bot">Remove bot %1$d</string>
   <string name="cd_setup_remove_player">Remove player %1$d</string>
   <string name="cd_selected">Selected</string>
+  <string name="help_section_upper">Upper Section</string>
+  <string name="help_section_lower">Lower Section</string>
+  <string name="help_tip_prefix">Tip:</string>
+  <string name="help_tip_body">Long-press any row on the scorecard during a game to pop up its rule right away.</string>
+  <plurals name="cd_help_example_roll">
+    <item quantity="one">Example roll: %1$s, scores %2$d point</item>
+    <item quantity="other">Example roll: %1$s, scores %2$d points</item>
+  </plurals>
 </resources>

@@ -3,13 +3,9 @@ package com.yahtzeedice.app.ui
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
-import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-
-private const val SAVED_UPPER_BONUS_KEY = "UPPER_BONUS"
-private const val SAVED_CATEGORY_PREFIX = "CAT:"
 
 /**
  * Pure state machine governing scorecard preview pill timing across animated rolls:
@@ -223,19 +219,3 @@ internal fun multiplayerHeaderLabels(players: List<PlayerScorecard>): List<Strin
 
 internal fun shouldStackGameOverBanner(maxWidthDp: Float, fontScale: Float): Boolean =
   maxWidthDp < 340f || fontScale >= 1.35f
-
-internal fun encodeScoringHelpTarget(target: ScoringHelpTarget?): String? =
-  when (target) {
-    null -> null
-    ScoringHelpTarget.UpperBonus -> SAVED_UPPER_BONUS_KEY
-    is ScoringHelpTarget.Category -> "$SAVED_CATEGORY_PREFIX${target.category.name}"
-  }
-
-internal fun decodeScoringHelpTarget(raw: String?): ScoringHelpTarget? {
-  if (raw == null) return null
-  if (raw == SAVED_UPPER_BONUS_KEY) return ScoringHelpTarget.UpperBonus
-  if (!raw.startsWith(SAVED_CATEGORY_PREFIX)) return null
-  val categoryName = raw.removePrefix(SAVED_CATEGORY_PREFIX)
-  val category = YahtzeeCategory.entries.firstOrNull { it.name == categoryName } ?: return null
-  return ScoringHelpTarget.Category(category)
-}
