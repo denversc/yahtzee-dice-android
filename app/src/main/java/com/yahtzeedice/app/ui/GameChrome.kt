@@ -67,9 +67,7 @@ import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import kotlinx.coroutines.delay
 
 private const val ROLL_SHEEN_SWEEP_DURATION_MS = 1_000
-private const val ROLL_SHEEN_RIGHT_PAUSE_MS = 600L
 private const val ROLL_SHEEN_PAUSE_DURATION_MS = 1_000L
-private const val ROLL_SHEEN_RIGHT_STOP_PROGRESS = 0.75f
 private const val ROLL_SHEEN_PEAK_ALPHA = 0.26f
 
 @Composable
@@ -265,10 +263,9 @@ internal fun RollButton(
     while (true) {
       sheenProgress.snapTo(0f)
       sheenProgress.animateTo(
-        targetValue = ROLL_SHEEN_RIGHT_STOP_PROGRESS,
+        targetValue = 1f,
         animationSpec = tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = EaseOutCubic),
       )
-      delay(ROLL_SHEEN_RIGHT_PAUSE_MS)
       sheenProgress.animateTo(
         targetValue = 0f,
         animationSpec = tween(durationMillis = ROLL_SHEEN_SWEEP_DURATION_MS, easing = EaseOutCubic),
