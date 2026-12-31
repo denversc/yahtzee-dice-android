@@ -12,11 +12,14 @@ object BotStrategies : BotStrategyResolver {
   private val beginnerByPersonality: Map<BeginnerPersonality, BeginnerBotStrategy> =
     BeginnerPersonality.entries.associateWith(::BeginnerBotStrategy)
 
+  private val intermediateByTemperament: Map<IntermediateTemperament, IntermediateBotStrategy> =
+    IntermediateTemperament.entries.associateWith(::IntermediateBotStrategy)
+
   /**
    * Returns the [BotStrategy] for [intelligence] and optional seat [profile].
    *
-   * `INTERMEDIATE`, `ADVANCED`, and `EXPERT` currently route to [MonkeyBotStrategy] until their
-   * dedicated strategies are implemented.
+   * `ADVANCED` and `EXPERT` currently route to [MonkeyBotStrategy] until their dedicated strategies
+   * are implemented.
    */
   override fun resolve(
     intelligence: BotIntelligence,
@@ -29,7 +32,11 @@ object BotStrategies : BotStrategyResolver {
           (profile as? BotProfile.Beginner)?.personality ?: BeginnerPersonality.BALANCED
         beginnerByPersonality.getValue(personality)
       }
-      BotIntelligence.INTERMEDIATE -> MonkeyBotStrategy
+      BotIntelligence.INTERMEDIATE -> {
+        val temperament =
+          (profile as? BotProfile.Intermediate)?.temperament ?: IntermediateTemperament.BALANCED
+        intermediateByTemperament.getValue(temperament)
+      }
       BotIntelligence.ADVANCED -> MonkeyBotStrategy
       BotIntelligence.EXPERT -> MonkeyBotStrategy
     }
@@ -50,18 +57,40 @@ object BotStrategies : BotStrategyResolver {
         }
       }
     }
-    return BeginnerPersonality.assignForPlayers(
+    val existingIntermediate = buildMap {
+      for ((index, profile) in existing) {
+        if (profile is BotProfile.Intermediate) {
+          put(index, profile.temperament)
+        }
+      }
+    }
+    val beginnerProfiles =
+      BeginnerPersonality.assignForPlayers(
         players = players,
         existing = existingBeginner,
         random = random,
       )
-      .mapValues { (_, personality) -> BotProfile.Beginner(personality) }
+    val intermediateProfiles =
+      IntermediateTemperament.assignForPlayers(
+        players = players,
+        existing = existingIntermediate,
+        random = random,
+      )
+    return buildMap(beginnerProfiles.size + intermediateProfiles.size) {
+      for ((index, personality) in beginnerProfiles) {
+        put(index, BotProfile.Beginner(personality))
+      }
+      for ((index, temperament) in intermediateProfiles) {
+        put(index, BotProfile.Intermediate(temperament))
+      }
+    }
   }
 
   /** Encodes [profile] into a stable persistence token. */
   fun encodeProfile(profile: BotProfile): String =
     when (profile) {
       is BotProfile.Beginner -> profile.personality.name
+      is BotProfile.Intermediate -> profile.temperament.name
     }
 
   /**
@@ -75,8 +104,11 @@ object BotStrategies : BotStrategyResolver {
     when (intelligence) {
       BotIntelligence.BEGINNER ->
         BeginnerPersonality.entries.firstOrNull { it.name == token }?.let(BotProfile::Beginner)
+      BotIntelligence.INTERMEDIATE ->
+        IntermediateTemperament.entries
+          .firstOrNull { it.name == token }
+          ?.let(BotProfile::Intermediate)
       BotIntelligence.MONKEY,
-      BotIntelligence.INTERMEDIATE,
       BotIntelligence.ADVANCED,
       BotIntelligence.EXPERT -> null
     }

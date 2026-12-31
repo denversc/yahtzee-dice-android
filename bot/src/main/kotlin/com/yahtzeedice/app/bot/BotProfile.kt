@@ -12,6 +12,9 @@ import com.yahtzeedice.app.engine.BotIntelligence
 sealed interface BotProfile {
   /** Play-style profile for a [BotIntelligence.BEGINNER] seat. */
   data class Beginner(val personality: BeginnerPersonality) : BotProfile
+
+  /** Risk-temperament profile for a [BotIntelligence.INTERMEDIATE] seat. */
+  data class Intermediate(val temperament: IntermediateTemperament) : BotProfile
 }
 
 /**
