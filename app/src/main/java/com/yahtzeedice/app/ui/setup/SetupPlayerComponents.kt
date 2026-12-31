@@ -37,8 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -125,22 +128,24 @@ private fun BotSetupCard(
   onSelect: (PlayerType) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val tierLabel = stringResource(tier.presentation().labelRes)
+  val clickDescription = stringResource(R.string.bot_tier_change_description, tierLabel)
   Surface(
+    onClick = { onExpandChange(true) },
     shape = RoundedCornerShape(4.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    color = Color.Transparent,
     border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
-    modifier = modifier.heightIn(min = 56.dp),
+    modifier =
+      modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
+        contentDescription = clickDescription
+      },
   ) {
     if (stackTierChipBelow) {
       Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
       ) {
-        Text(
-          text = stringResource(R.string.setup_bot_field_label),
-          style = MaterialTheme.typography.bodyLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+        BotCardLabel()
         BotTierSelector(
           tier = tier,
           expanded = expanded,
@@ -155,11 +160,7 @@ private fun BotSetupCard(
         modifier =
           Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
       ) {
-        Text(
-          text = stringResource(R.string.setup_bot_field_label),
-          style = MaterialTheme.typography.bodyLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+        BotCardLabel()
         BotTierSelector(
           tier = tier,
           expanded = expanded,
@@ -168,6 +169,26 @@ private fun BotSetupCard(
         )
       }
     }
+  }
+}
+
+@Composable
+private fun BotCardLabel() {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Icon(
+      imageVector = Icons.Rounded.SmartToy,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(20.dp),
+    )
+    Text(
+      text = stringResource(R.string.setup_bot_field_label),
+      style = MaterialTheme.typography.bodyLarge,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
   }
 }
 
@@ -183,7 +204,7 @@ private fun BotTierSelector(
     BotTierBadge(
       tier = tier,
       verticalPadding = 5.dp,
-      onClick = { onExpandChange(true) },
+      showDropdownIcon = true,
     )
 
     BotTierDropdownMenu(

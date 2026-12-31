@@ -1,12 +1,19 @@
 package com.yahtzeedice.app.ui.bot
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -28,6 +35,7 @@ internal fun BotTierBadge(
   containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
   contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
   verticalPadding: Dp = 3.dp,
+  showDropdownIcon: Boolean = false,
   onClick: (() -> Unit)? = null,
 ) {
   val label = stringResource(tier.presentation().labelRes)
@@ -47,14 +55,33 @@ internal fun BotTierBadge(
     color = containerColor,
     modifier = modifier.then(clickModifier),
   ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelMedium,
-      fontWeight = FontWeight.SemiBold,
-      color = contentColor,
-      maxLines = 1,
-      softWrap = false,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = verticalPadding),
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
+      modifier =
+        Modifier.padding(
+          start = 10.dp,
+          end = if (showDropdownIcon) 6.dp else 10.dp,
+          top = verticalPadding,
+          bottom = verticalPadding,
+        ),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = contentColor,
+        maxLines = 1,
+        softWrap = false,
+      )
+      if (showDropdownIcon) {
+        Icon(
+          imageVector = Icons.Rounded.ArrowDropDown,
+          contentDescription = null,
+          tint = contentColor,
+          modifier = Modifier.size(16.dp),
+        )
+      }
+    }
   }
 }
