@@ -4,19 +4,6 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.random.Random
 
-/** Semantic reason attached to an Advanced score choice before `HandPriority` annotation. */
-internal enum class AdvancedScoreReason {
-  STANDARD,
-  SMART_DUMP,
-  PROTECT_LEAD,
-}
-
-/** Category selection result produced by [AdvancedScoringPolicy]. */
-internal data class AdvancedScoreChoice(
-  val category: YahtzeeCategory,
-  val reason: AdvancedScoreReason = AdvancedScoreReason.STANDARD,
-)
-
 /**
  * Early-stop and Roll 3 category-selection policy for [AdvancedBotStrategy].
  *
@@ -37,7 +24,7 @@ internal class AdvancedScoringPolicy(
   private val profile: AdvancedTemperamentProfile,
 ) {
   /**
-   * Returns an [AdvancedScoreChoice] to commit immediately on Rolls 1 and 2, or `null` to continue
+   * Returns an [BotScoreChoice] to commit immediately on Rolls 1 and 2, or `null` to continue
    * rolling.
    */
   fun earlyStop(
@@ -46,7 +33,7 @@ internal class AdvancedScoringPolicy(
     scoreboard: ScoreboardAssessment,
     allOpponentsComplete: Boolean,
     random: Random,
-  ): AdvancedScoreChoice? {
+  ): BotScoreChoice? {
     val open = context.openCategories
     val scores = context.eligibleScores
 
@@ -55,7 +42,7 @@ internal class AdvancedScoringPolicy(
       YahtzeeCategory.YAHTZEE in open &&
         scores[YahtzeeCategory.YAHTZEE] == YahtzeeRules.YAHTZEE_POINTS
     ) {
-      return AdvancedScoreChoice(YahtzeeCategory.YAHTZEE)
+      return BotScoreChoice(YahtzeeCategory.YAHTZEE)
     }
 
     // 2. Always lock in an open Large Straight (40).
@@ -63,7 +50,7 @@ internal class AdvancedScoringPolicy(
       YahtzeeCategory.LARGE_STRAIGHT in open &&
         scores[YahtzeeCategory.LARGE_STRAIGHT] == YahtzeeRules.LARGE_STRAIGHT_POINTS
     ) {
-      return AdvancedScoreChoice(YahtzeeCategory.LARGE_STRAIGHT)
+      return BotScoreChoice(YahtzeeCategory.LARGE_STRAIGHT)
     }
 
     // 3. Final-turn exact-tie / pass / unimprovable handling when only 1 category remains.
@@ -79,7 +66,7 @@ internal class AdvancedScoringPolicy(
         scores[YahtzeeCategory.FULL_HOUSE] == YahtzeeRules.FULL_HOUSE_POINTS
     ) {
       if (!shouldBreakFullHouse(context, pace, scoreboard)) {
-        return AdvancedScoreChoice(YahtzeeCategory.FULL_HOUSE)
+        return BotScoreChoice(YahtzeeCategory.FULL_HOUSE)
       }
     }
 
@@ -89,12 +76,12 @@ internal class AdvancedScoringPolicy(
         scores[YahtzeeCategory.SMALL_STRAIGHT] == YahtzeeRules.SMALL_STRAIGHT_POINTS
     ) {
       if (YahtzeeCategory.LARGE_STRAIGHT !in open) {
-        return AdvancedScoreChoice(YahtzeeCategory.SMALL_STRAIGHT)
+        return BotScoreChoice(YahtzeeCategory.SMALL_STRAIGHT)
       }
       if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.SMALL_STRAIGHT,
-          reason = AdvancedScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
     }
@@ -131,13 +118,13 @@ internal class AdvancedScoringPolicy(
       val currentChance = scores.getValue(YahtzeeCategory.CHANCE)
       val mustSwingForSix = needed != null && currentChance < needed && context.dice.any { it < 6 }
       if (!mustSwingForSix) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.CHANCE,
           reason =
             if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-              AdvancedScoreReason.PROTECT_LEAD
+              BotScoreReason.PROTECT_LEAD
             } else {
-              AdvancedScoreReason.STANDARD
+              BotScoreReason.STANDARD
             },
         )
       }
@@ -168,10 +155,12 @@ internal class AdvancedScoringPolicy(
     val bonusAlive = pace.isRealisticallyReachable && !pace.isClinched
 
     // COMEBACK_SWING: check post-bank projection first; if banking 25 still leaves our projected
-    // finish short of targetScore, apply the non-mandatory-leg theorem so we only break when a
+    // finish short of targetScore, apply the non-mandatory-leg theorem to immediately break when a
     // live higher-upside box can reach needed WITHOUT Full House (25) AND banking 25 cannot reach
-    // needed without that box. If banking 25 already catches/passes targetScore on projection,
-    // fall through to normal NEUTRAL CalculatedBreak rules.
+    // needed without that box. Otherwise fall through monotonically to normal NEUTRAL
+    // CalculatedBreak rules (which allow EV-positive 5s/6s breaks when turnsRemaining >= 4 and
+    // immediately return false when turnsRemaining < 4, preserving Rounds 11–13 mandatory-leg
+    // protections).
     if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
       val needed = scoreboard.pointsNeededToTieTarget ?: return false
       val targetScore = scoreboard.targetProjectedScore ?: return false
@@ -183,17 +172,21 @@ internal class AdvancedScoringPolicy(
             context.player.scores + (YahtzeeCategory.FULL_HOUSE to YahtzeeRules.FULL_HOUSE_POINTS),
         )
       if (BotScoreboardAnalyzer.projectTypicalFinish(cardAfterFullHouse) < targetScore) {
-        return hasComebackFullHouseUpside(
-          tripleFace = tripleFace,
-          open = open,
-          pace = pace,
-          needed = needed,
-        )
+        if (
+          hasComebackFullHouseUpside(
+            tripleFace = tripleFace,
+            open = open,
+            pace = pace,
+            needed = needed,
+          )
+        ) {
+          return true
+        }
       }
     }
 
-    // Normal play (NEUTRAL, or COMEBACK_SWING where banking 25 already catches target projection):
-    // never break 1s-4s Full Houses, and require >= 4 turns remaining so Full House stays readily
+    // Normal play (NEUTRAL, or COMEBACK_SWING falling through when turnsRemaining >= 4): never
+    // break 1s-4s Full Houses, and require >= 4 turns remaining so Full House stays readily
     // re-hittable across the rest of the game.
     if (tripleFace < 5 || scoreboard.turnsRemaining < BREAK_FULL_HOUSE_MIN_TURNS_REMAINING) {
       return false
@@ -334,18 +327,18 @@ internal class AdvancedScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): AdvancedScoreChoice {
+  ): BotScoreChoice {
     val scores = context.eligibleScores
     if (scores.size == 1) {
       val only = scores.keys.single()
       val pts = scores.getValue(only)
       val reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD && pts > 0) {
-          AdvancedScoreReason.PROTECT_LEAD
+          BotScoreReason.PROTECT_LEAD
         } else {
-          AdvancedScoreReason.STANDARD
+          BotScoreReason.STANDARD
         }
-      return AdvancedScoreChoice(only, reason)
+      return BotScoreChoice(only, reason)
     }
 
     val maxRawPoints = scores.values.max()
@@ -368,7 +361,7 @@ internal class AdvancedScoringPolicy(
 
     val chosenPoints = scores.getValue(chosen)
     val reason = classifyScoreReason(chosen, chosenPoints, maxRawPoints, scoreboard)
-    return AdvancedScoreChoice(category = chosen, reason = reason)
+    return BotScoreChoice(category = chosen, reason = reason)
   }
 
   private fun finalTurnEarlyStop(
@@ -376,7 +369,7 @@ internal class AdvancedScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     allOpponentsComplete: Boolean,
-  ): AdvancedScoreChoice? {
+  ): BotScoreChoice? {
     val lastCategory = context.openCategories.single()
     val points = context.eligibleScores.getValue(lastCategory)
     val bonusDelta =
@@ -388,11 +381,11 @@ internal class AdvancedScoringPolicy(
     if (points >= maxPoints) {
       val reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD && points > 0) {
-          AdvancedScoreReason.PROTECT_LEAD
+          BotScoreReason.PROTECT_LEAD
         } else {
-          AdvancedScoreReason.STANDARD
+          BotScoreReason.STANDARD
         }
-      return AdvancedScoreChoice(lastCategory, reason)
+      return BotScoreChoice(lastCategory, reason)
     }
 
     // Multiplayer exact-tie / outright-pass evaluation on the final turn (only when all opponents
@@ -414,27 +407,27 @@ internal class AdvancedScoringPolicy(
     if (targetNeededToTie != null) {
       val targetNeededToPass = targetNeededToTie + 1
       if (immediateGain >= targetNeededToPass && points > 0) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = lastCategory,
-          reason = AdvancedScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
 
       if (immediateGain == targetNeededToTie && immediateGain > 0) {
         return when (profile.finalTurnTieAttitude) {
           FinalTurnTieAttitude.LOCK_TIE ->
-            AdvancedScoreChoice(
+            BotScoreChoice(
               category = lastCategory,
-              reason = AdvancedScoreReason.PROTECT_LEAD,
+              reason = BotScoreReason.PROTECT_LEAD,
             )
           FinalTurnTieAttitude.PUSH_FOR_WIN -> null
           FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY ->
             if (hasSafeOrHighOddsFinalTurnUpgrade(context, lastCategory, pace, targetNeededToTie)) {
               null
             } else {
-              AdvancedScoreChoice(
+              BotScoreChoice(
                 category = lastCategory,
-                reason = AdvancedScoreReason.PROTECT_LEAD,
+                reason = BotScoreReason.PROTECT_LEAD,
               )
             }
         }
@@ -492,7 +485,7 @@ internal class AdvancedScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): AdvancedScoreChoice? {
+  ): BotScoreChoice? {
     val face = context.faceCounts.keys.single()
     val open = context.openCategories
     val matchingUpper = YahtzeeCategory.forFace(face)
@@ -532,7 +525,7 @@ internal class AdvancedScoringPolicy(
     context: BotTurnContext,
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
-  ): AdvancedScoreChoice? {
+  ): BotScoreChoice? {
     val open = context.openCategories
     val scores = context.eligibleScores
     val yahtzeeClosed = YahtzeeCategory.YAHTZEE !in open
@@ -552,7 +545,7 @@ internal class AdvancedScoringPolicy(
         clinchingUpperFaces
           .firstOrNull { (face, _, pts) -> pts >= 4 * face }
           ?.let { (_, cat, _) ->
-            return AdvancedScoreChoice(cat, AdvancedScoreReason.PROTECT_LEAD)
+            return BotScoreChoice(cat, BotScoreReason.PROTECT_LEAD)
           }
       }
       if (clinchingUpperFaces.any { (face, _, _) -> (context.faceCounts[face] ?: 0) >= 3 }) {
@@ -562,7 +555,7 @@ internal class AdvancedScoringPolicy(
         clinchingUpperFaces.maxWith(
           compareBy<Triple<Int, YahtzeeCategory, Int>> { it.third }.thenBy { it.first },
         )
-      return AdvancedScoreChoice(bestClinch.second, AdvancedScoreReason.PROTECT_LEAD)
+      return BotScoreChoice(bestClinch.second, BotScoreReason.PROTECT_LEAD)
     }
 
     val fourKind = scores[YahtzeeCategory.FOUR_OF_A_KIND] ?: 0
@@ -578,9 +571,9 @@ internal class AdvancedScoringPolicy(
               YahtzeeCategory.forFace(face) in open
           } ?: false
       if (!matchingUpperOpen) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.FOUR_OF_A_KIND,
-          reason = AdvancedScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
     }
@@ -597,9 +590,9 @@ internal class AdvancedScoringPolicy(
           !pace.isClinched &&
           YahtzeeCategory.forFace(tripleFace) in open
       if (!preferUpper) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.THREE_OF_A_KIND,
-          reason = AdvancedScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
     }
@@ -616,20 +609,20 @@ internal class AdvancedScoringPolicy(
             scoreboard.myCurrentScore + chanceScore >= scoreboard.closestChallengerProjected))
     ) {
       if (fourKind >= chanceScore && yahtzeeClosed) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.FOUR_OF_A_KIND,
-          reason = AdvancedScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
       if (threeKind >= chanceScore) {
-        return AdvancedScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.THREE_OF_A_KIND,
-          reason = AdvancedScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
-      return AdvancedScoreChoice(
+      return BotScoreChoice(
         category = YahtzeeCategory.CHANCE,
-        reason = AdvancedScoreReason.PROTECT_LEAD,
+        reason = BotScoreReason.PROTECT_LEAD,
       )
     }
 
@@ -785,10 +778,10 @@ internal class AdvancedScoringPolicy(
     chosenPoints: Int,
     maxRawPoints: Int,
     scoreboard: ScoreboardAssessment,
-  ): AdvancedScoreReason {
+  ): BotScoreReason {
     // 1. Deliberate strategic 0 scratch when positive points were available.
     if (chosenPoints == 0 && maxRawPoints > 0) {
-      return AdvancedScoreReason.SMART_DUMP
+      return BotScoreReason.SMART_DUMP
     }
 
     // 2. Deliberate cheap low-upper dump passing up a higher raw-point box (such as Sixes = 6 or
@@ -801,7 +794,7 @@ internal class AdvancedScoringPolicy(
         else -> false
       }
     if (isCheapLowUpperDump && chosenPoints < maxRawPoints) {
-      return AdvancedScoreReason.SMART_DUMP
+      return BotScoreReason.SMART_DUMP
     }
 
     // 3. Defensive late-game score when protecting a lead.
@@ -810,10 +803,10 @@ internal class AdvancedScoringPolicy(
         chosenPoints > 0 &&
         (chosenPoints >= 15 || scoreboard.turnsRemaining <= 2)
     ) {
-      return AdvancedScoreReason.PROTECT_LEAD
+      return BotScoreReason.PROTECT_LEAD
     }
 
-    return AdvancedScoreReason.STANDARD
+    return BotScoreReason.STANDARD
   }
 
   private fun lateReservationScale(turnsRemaining: Int): Float =

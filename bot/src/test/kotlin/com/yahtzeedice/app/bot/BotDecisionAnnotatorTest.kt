@@ -356,4 +356,147 @@ class BotDecisionAnnotatorTest {
     monkeyDecision.pacing shouldBe BotDecisionPacing.ROUTINE
     monkeyDecision.intent shouldBe null
   }
+
+  @Test
+  fun annotateHoldClassifiesStraightOnlyFiveSixSeedAsChaseStraightWithoutAffectingOtherOpenBoxes() {
+    // Straight-only [5, 6] seed (Chance, 3oK, 4oK, Fives, Sixes all closed) -> ChaseStraight!
+    for (straightOpen in
+      listOf(
+        setOf(YahtzeeCategory.SMALL_STRAIGHT),
+        setOf(YahtzeeCategory.LARGE_STRAIGHT),
+        setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT),
+        setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.YAHTZEE, YahtzeeCategory.ONES),
+      )) {
+      val ctx =
+        validateTurnContext(
+          playingState(dice = listOf(1, 1, 2, 5, 6), rollCount = 1, open = straightOpen),
+        )
+      BotDecisionAnnotator.annotateHold(ctx, listOf(false, false, false, true, true)) shouldBe
+        BotDecision.HoldAndRoll(
+          targetHeld = listOf(false, false, false, true, true),
+          pacing = BotDecisionPacing.ROUTINE,
+          intent = BotIntent.ChaseStraight,
+        )
+    }
+
+    // When Chance is open alongside a straight, holding [5, 6] stays ChaseChance.
+    val withChance =
+      validateTurnContext(
+        playingState(
+          dice = listOf(1, 1, 2, 5, 6),
+          rollCount = 1,
+          open = setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.CHANCE),
+        ),
+      )
+    BotDecisionAnnotator.annotateHold(withChance, listOf(false, false, false, true, true))
+      .intent shouldBe BotIntent.ChaseChance
+
+    // When 3oK, 4oK, Fives, or Sixes is open alongside a straight, [5, 6] stays KeepHighDice.
+    for (highBox in
+      listOf(
+        YahtzeeCategory.THREE_OF_A_KIND,
+        YahtzeeCategory.FOUR_OF_A_KIND,
+        YahtzeeCategory.FIVES,
+        YahtzeeCategory.SIXES,
+      )) {
+      val ctx =
+        validateTurnContext(
+          playingState(
+            dice = listOf(1, 1, 2, 5, 6),
+            rollCount = 1,
+            open = setOf(YahtzeeCategory.SMALL_STRAIGHT, highBox),
+          ),
+        )
+      BotDecisionAnnotator.annotateHold(ctx, listOf(false, false, false, true, true))
+        .intent shouldBe BotIntent.KeepHighDice
+    }
+  }
+
+  @Test
+  fun enrichedAnnotatorEnforcesHandPriorityAcrossScoresAndHolds() {
+    // ClinchUpperBonus outranks PROTECT_LEAD and SMART_DUMP on scores.
+    val nearClinchState =
+      playingState(
+        dice = listOf(6, 6, 6, 2, 1),
+        rollCount = 3,
+        open = setOf(YahtzeeCategory.SIXES, YahtzeeCategory.CHANCE),
+      )
+    val nearClinchCard =
+      nearClinchState.currentPlayer!!.copy(
+        scores =
+          nearClinchState.currentPlayer!!.scores +
+            mapOf(
+              YahtzeeCategory.ONES to 3,
+              YahtzeeCategory.TWOS to 6,
+              YahtzeeCategory.THREES to 9,
+              YahtzeeCategory.FOURS to 12,
+              YahtzeeCategory.FIVES to 15,
+            ),
+      )
+    val clinchContext = validateTurnContext(nearClinchState.copy(players = listOf(nearClinchCard)))
+    val clinchPace = UpperBonusPace.analyze(nearClinchCard)
+    BotEnrichedAnnotator.annotateScore(
+      clinchContext,
+      clinchPace,
+      BotScoreChoice(YahtzeeCategory.SIXES, BotScoreReason.PROTECT_LEAD),
+    ) shouldBe
+      BotDecision.Score(
+        category = YahtzeeCategory.SIXES,
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ClinchUpperBonus,
+      )
+
+    // BreakFullHouse emits HIGH pacing and preserves the triple face.
+    val fhContext = validateTurnContext(playingState(dice = listOf(6, 6, 6, 2, 2), rollCount = 1))
+    val neutralScoreboard =
+      BotScoreboardAnalyzer.analyze(playingState(dice = listOf(6, 6, 6, 2, 2), rollCount = 1))
+    BotEnrichedAnnotator.annotateHold(
+      fhContext,
+      neutralScoreboard,
+      BotHoldChoice(
+        targetHeld = listOf(true, true, true, false, false),
+        reason = BotHoldReason.BREAK_FULL_HOUSE,
+        breakFullHouseFace = 6,
+      ),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, false, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.BreakFullHouse(6),
+      )
+
+    // High-drama ChaseYahtzee stays on top of COMEBACK_SWING on holds.
+    val yahtzeeChaseCtx =
+      validateTurnContext(playingState(dice = listOf(6, 6, 6, 6, 2), rollCount = 2))
+    BotEnrichedAnnotator.annotateHold(
+      yahtzeeChaseCtx,
+      neutralScoreboard,
+      BotHoldChoice(
+        targetHeld = listOf(true, true, true, true, false),
+        reason = BotHoldReason.COMEBACK_SWING,
+      ),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.PEAK,
+        intent = BotIntent.ChaseYahtzee,
+      )
+
+    // ProtectLead never masks a 5-die RerollAll hold.
+    val rerollCtx = validateTurnContext(playingState(dice = listOf(1, 2, 3, 5, 6), rollCount = 1))
+    val protectScoreboard = neutralScoreboard.copy(mode = ScoreboardMode.PROTECT_LEAD)
+    BotEnrichedAnnotator.annotateHold(
+      rerollCtx,
+      protectScoreboard,
+      BotHoldChoice(
+        targetHeld = YahtzeeRules.INITIAL_HELD,
+        reason = BotHoldReason.PROTECT_LEAD,
+      ),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = YahtzeeRules.INITIAL_HELD,
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.RerollAll,
+      )
+  }
 }

@@ -2093,4 +2093,528 @@ class AdvancedBotStrategyTest {
         intent = BotIntent.ProtectLead,
       )
   }
+
+  // ---------------------------------------------------------------------------
+  // 8. Round 3 Medium Regression Tests (Findings 1-7)
+  // ---------------------------------------------------------------------------
+
+  @Test
+  fun finalTurnChanceRoll2UnholdsLowestDiceToKeepComebackTargetReachable() {
+    val finalChance200 =
+      partialCardWithTotal("Advanced 1", open = setOf(YahtzeeCategory.CHANCE), targetTotal = 200)
+    val opp223 = fullCardWithTotal("Intermediate 1", targetTotal = 223)
+
+    // Roll 2 [4, 4, 4, 4, 1] needing 23: holding four 4s caps at 16 + 6 = 22 < 23; must unhold one
+    // 4 so [4, 4, 4] held leaves 12 + 12 = 24 >= 23 reachable!
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(finalChance200, opp223),
+        dice = listOf(4, 4, 4, 4, 1),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, false, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ComebackSwing,
+      )
+
+    // Roll 2 [4, 4, 4, 4, 4] needing 23: unholds one 4 via mask.all { it } and a second 4 via the
+    // reachability loop -> holds [4, 4, 4] and rerolls 2 dice!
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(finalChance200, opp223),
+        dice = listOf(4, 4, 4, 4, 4),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, false, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ComebackSwing,
+      )
+
+    // Sticky tie-break when unholding a 4 on [4, 4, 4, 4, 1]: prefers unholding a non-held die
+    // before an already-held index.
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(finalChance200, opp223),
+        dice = listOf(4, 4, 4, 4, 1),
+        rollCount = 2,
+        held = listOf(false, false, false, true, false),
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, true, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ComebackSwing,
+      )
+
+    // When needing 22, four 4s + 6 = 22 IS reachable -> keeps all four 4s!
+    val opp222 = fullCardWithTotal("Intermediate 1", targetTotal = 222)
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(finalChance200, opp222),
+        dice = listOf(4, 4, 4, 4, 1),
+        rollCount = 2,
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ComebackSwing,
+      )
+  }
+
+  @Test
+  fun bonusClinchingLowPairsAndLastOpenOnesArePreservedAcrossPreferHighSinglesRerollAllAndComeback() {
+    // 1. Clinching [1, 1] (upperSubtotal = 61 -> +2 = 63 -> +35) is kept with ChaseUpperBonus(1)
+    //    instead of dropping for 1-2-3 or single 6 in PreferHighSingles!
+    val clinchOnesScores =
+      mapOf(
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 15,
+        YahtzeeCategory.FOURS to 20,
+        YahtzeeCategory.FIVES to 20, // upperSubtotal = 61
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+        YahtzeeCategory.CHANCE to 20,
+      ) // open = {ONES, SIXES, FULL_HOUSE, SMALL_STRAIGHT}
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = clinchOnesScores, dice = listOf(1, 1, 2, 3, 6), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseUpperBonus(1),
+      )
+
+    // 2. Clinching [2, 2] (upperSubtotal = 59 -> +4 = 63 -> +35) with Full House closed is kept
+    //    against both PreferHighSingles (2-3-4 / 6) and RerollAllWeakPairs!
+    val clinchTwosScores =
+      mapOf(
+        YahtzeeCategory.ONES to 2,
+        YahtzeeCategory.THREES to 12,
+        YahtzeeCategory.FOURS to 20,
+        YahtzeeCategory.FIVES to 25, // upperSubtotal = 59
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+        YahtzeeCategory.CHANCE to 20,
+      ) // open = {TWOS, SIXES, FOUR_OF_A_KIND, SMALL_STRAIGHT}
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = clinchTwosScores, dice = listOf(2, 2, 3, 4, 6), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseUpperBonus(2),
+      )
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = clinchTwosScores, dice = listOf(2, 2, 1, 3, 5), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseUpperBonus(2),
+      )
+
+    // 3. Last open upper category is ONES with upperSubtotal = 60 (bonusAlive, needs 3x Ones):
+    //    keeps [1, 1] with ChaseUpperBonus(1) even with Full House closed and 1-2-3 present!
+    val lastOpenOnesScores =
+      mapOf(
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.SIXES to 18, // upperSubtotal = 60
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+        YahtzeeCategory.CHANCE to 20,
+      ) // open = {ONES, FOUR_OF_A_KIND, SMALL_STRAIGHT}
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = lastOpenOnesScores, dice = listOf(1, 1, 2, 3, 5), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseUpperBonus(1),
+      )
+
+    // 4. COMEBACK_SWING with deficit >= 12 still protects a bonus-clinching [1, 1] pair instead
+    //    of dropping it for Large Straight or open Sixes!
+    val comebackClinchCard =
+      scorecard(
+        "Advanced 1",
+        mapOf(
+          YahtzeeCategory.TWOS to 6,
+          YahtzeeCategory.THREES to 15,
+          YahtzeeCategory.FOURS to 20,
+          YahtzeeCategory.FIVES to 20, // upperSubtotal = 61
+          YahtzeeCategory.THREE_OF_A_KIND to 20,
+          YahtzeeCategory.FOUR_OF_A_KIND to 20,
+          YahtzeeCategory.FULL_HOUSE to 25,
+          YahtzeeCategory.SMALL_STRAIGHT to 15,
+          YahtzeeCategory.YAHTZEE to 0,
+          YahtzeeCategory.CHANCE to 20,
+        ),
+      ) // grandTotal = 161, open = {ONES, SIXES, LARGE_STRAIGHT}, projected = 229, ceiling = 259
+    val opp250 = fullCardWithTotal("Intermediate 1", targetTotal = 250)
+    val comebackClinchState =
+      multiplayerState(
+        players = listOf(comebackClinchCard, opp250),
+        dice = listOf(1, 1, 2, 3, 6),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        comebackClinchState,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.COMEBACK_SWING
+    AdvancedBotStrategy.DEFAULT.decide(comebackClinchState, Random(1)) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseUpperBonus(1),
+      )
+  }
+
+  @Test
+  fun fiveOfAKindCommitsEvDominantFivesAndRoll2FoursUnlessComebackRequiresHigherTotal() {
+    val open4oKAndSixes =
+      YahtzeeCategory.entries
+        .filter { it !in setOf(YahtzeeCategory.FOUR_OF_A_KIND, YahtzeeCategory.SIXES) }
+        .associateWith { 10 }
+    val open3oKAndSixes =
+      YahtzeeCategory.entries
+        .filter { it !in setOf(YahtzeeCategory.THREE_OF_A_KIND, YahtzeeCategory.SIXES) }
+        .associateWith { 10 }
+
+    // Five 5s (25) with Full House & Fives closed commits immediately on Roll 1 for 4oK and 3oK.
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = open4oKAndSixes, dice = listOf(5, 5, 5, 5, 5), rollCount = 1),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = open3oKAndSixes, dice = listOf(5, 5, 5, 5, 5), rollCount = 1),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
+
+    // Five 4s (20) with Full House & Fours closed:
+    // - Roll 2 commits immediately (20.0 > 19.5 EV).
+    // - Roll 1 rerolls 1 die for 4oK (20.25 EV) and 2 dice for 3oK (20.50 EV).
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = open4oKAndSixes, dice = listOf(4, 4, 4, 4, 4), rollCount = 2),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = open3oKAndSixes, dice = listOf(4, 4, 4, 4, 4), rollCount = 2),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.THREE_OF_A_KIND)
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = open4oKAndSixes, dice = listOf(4, 4, 4, 4, 4), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.BoostKickers,
+      )
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = open3oKAndSixes, dice = listOf(4, 4, 4, 4, 4), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.BoostKickers,
+      )
+
+    // COMEBACK_SWING guard: {FOUR_OF_A_KIND, SMALL_STRAIGHT}, myCurrent = 160, opp = 216
+    // (needed = 56): banking 25 caps at 25 + 30 = 55 < 56 -> splits to four 5s to chase a 6!
+    // Against opp = 215 (needed = 55), 25 + 30 = 55 >= 55 -> commits immediately!
+    val meComeback5s =
+      partialCardWithTotal(
+        "Advanced 1",
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND, YahtzeeCategory.SMALL_STRAIGHT),
+        targetTotal = 160,
+      )
+    val opp216 = fullCardWithTotal("Intermediate 1", targetTotal = 216)
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(meComeback5s, opp216),
+        dice = listOf(5, 5, 5, 5, 5),
+        rollCount = 1,
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, true, false),
+        pacing = BotDecisionPacing.MODERATE,
+        intent = BotIntent.ComebackSwing,
+      )
+    val opp215 = fullCardWithTotal("Intermediate 1", targetTotal = 215)
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(meComeback5s, opp215),
+        dice = listOf(5, 5, 5, 5, 5),
+        rollCount = 1,
+      ),
+      Random(1),
+    ) shouldBe BotDecision.Score(YahtzeeCategory.FOUR_OF_A_KIND)
+  }
+
+  @Test
+  fun comebackUnwinnableQuadSplitsToThreeDiceWhenFullHouseIsOpenAndReachable() {
+    // Round 12 {FOUR_OF_A_KIND, FULL_HOUSE}, myCurrent = 160, opp = 205 (needed = 45):
+    // [3, 3, 3, 3, 2] maxes at 18 + 25 = 43 < 45 as a quad, but Full House (25) + 4oK (<= 30) =
+    // 55 >= 45 IS reachable -> splits to [3, 3, 3] with ComebackSwing!
+    val myCard =
+      partialCardWithTotal(
+        "Advanced 1",
+        open = setOf(YahtzeeCategory.FOUR_OF_A_KIND, YahtzeeCategory.FULL_HOUSE),
+        targetTotal = 160,
+      )
+    val opp205 = fullCardWithTotal("Intermediate 1", targetTotal = 205)
+    val state =
+      multiplayerState(
+        players = listOf(myCard, opp205),
+        dice = listOf(3, 3, 3, 3, 2),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        state,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.COMEBACK_SWING
+    AdvancedBotStrategy.DEFAULT.decide(state, Random(1)) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, false, false),
+        pacing = BotDecisionPacing.MODERATE,
+        intent = BotIntent.ComebackSwing,
+      )
+
+    // Preserves sticky indices on Roll 2 when splitting!
+    AdvancedBotStrategy.DEFAULT.decide(
+      multiplayerState(
+        players = listOf(myCard, opp205),
+        dice = listOf(3, 3, 3, 3, 2),
+        rollCount = 2,
+        held = listOf(false, true, true, true, false),
+      ),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(false, true, true, true, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.ComebackSwing,
+      )
+  }
+
+  @Test
+  fun roll2GappedFourStraightYieldsCleanlyToOneTwoThreeAndFourFiveSixForSmallStraight() {
+    // Roll 2 [1, 1, 2, 3, 5] and [2, 2, 4, 5, 6] with Small Straight open yield from gapped
+    // 4-straight to PreferHighSingles and hold 1-2-3 / 4-5-6 (ChaseStraight)!
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = emptyMap(), dice = listOf(1, 1, 2, 3, 5), rollCount = 2),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, false, true, true, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
+      )
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = emptyMap(), dice = listOf(2, 2, 4, 5, 6), rollCount = 2),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(false, false, true, true, true),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
+      )
+
+    // When [1, 1] clinches the Upper Bonus, Finding 2 still protects [1, 1] on Roll 2!
+    val clinchOnesScores =
+      mapOf(
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 15,
+        YahtzeeCategory.FOURS to 20,
+        YahtzeeCategory.FIVES to 20, // upperSubtotal = 61
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+        YahtzeeCategory.CHANCE to 20,
+      )
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = clinchOnesScores, dice = listOf(1, 1, 2, 3, 5), rollCount = 2),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseUpperBonus(1),
+      )
+  }
+
+  @Test
+  fun breakFullHouseIsMonotonicAcrossNeutralAndComebackSwingInRound10() {
+    // Round 10 (turnsRemaining = 4), open = {FULL_HOUSE, SIXES, FOUR_OF_A_KIND, SMALL_STRAIGHT},
+    // upperSubtotal = 63 (bonus already clinched), grandTotal = 185, projected = 251,
+    // afterFH = 260, ceiling = 280. Roll 1 [6, 6, 6, 2, 2] MUST break monotonically across
+    // NEUTRAL (solo & opp = 255), COMEBACK_SWING with afterFH >= target (opp = 259), AND
+    // COMEBACK_SWING with afterFH < target (opp = 262)!
+    val round10Card =
+      scorecard(
+        "Advanced 1",
+        mapOf(
+          YahtzeeCategory.ONES to 3,
+          YahtzeeCategory.TWOS to 8,
+          YahtzeeCategory.THREES to 12,
+          YahtzeeCategory.FOURS to 20,
+          YahtzeeCategory.FIVES to 20, // upperSubtotal = 63 -> +35 bonus = 98
+          YahtzeeCategory.THREE_OF_A_KIND to 25,
+          YahtzeeCategory.LARGE_STRAIGHT to 40,
+          YahtzeeCategory.YAHTZEE to 0,
+          YahtzeeCategory.CHANCE to 22, // 98 + 87 = 185
+        ),
+      )
+    round10Card.upperSubtotal shouldBe 63
+    round10Card.grandTotal shouldBe 185
+
+    val expectedBreak =
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, true, false, false),
+        pacing = BotDecisionPacing.HIGH,
+        intent = BotIntent.BreakFullHouse(6),
+      )
+
+    // NEUTRAL (solo & trailing slightly below comeback threshold at 255).
+    val opp255State =
+      multiplayerState(
+        players = listOf(round10Card, fullCardWithTotal("Intermediate 1", targetTotal = 255)),
+        dice = listOf(6, 6, 6, 2, 2),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        opp255State,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.NEUTRAL
+    AdvancedBotStrategy.DEFAULT.decide(opp255State, Random(1)) shouldBe expectedBreak
+
+    // COMEBACK_SWING with afterFH (260) >= target (259).
+    val opp259State =
+      multiplayerState(
+        players = listOf(round10Card, fullCardWithTotal("Intermediate 1", targetTotal = 259)),
+        dice = listOf(6, 6, 6, 2, 2),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        opp259State,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.COMEBACK_SWING
+    AdvancedBotStrategy.DEFAULT.decide(opp259State, Random(1)) shouldBe expectedBreak
+
+    // COMEBACK_SWING with afterFH (260) < target (262) -> MUST stay monotonic and break!
+    val opp262State =
+      multiplayerState(
+        players = listOf(round10Card, fullCardWithTotal("Intermediate 1", targetTotal = 262)),
+        dice = listOf(6, 6, 6, 2, 2),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        opp262State,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.COMEBACK_SWING
+    AdvancedBotStrategy.DEFAULT.decide(opp262State, Random(1)) shouldBe expectedBreak
+
+    // PROTECT_LEAD (live challenger at 250 <= 251) still banks Full House (25).
+    val opp250State =
+      multiplayerState(
+        players = listOf(round10Card, fullCardWithTotal("Intermediate 1", targetTotal = 250)),
+        dice = listOf(6, 6, 6, 2, 2),
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(
+        opp250State,
+        AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED),
+      )
+      .mode shouldBe ScoreboardMode.PROTECT_LEAD
+    AdvancedBotStrategy.DEFAULT.decide(opp250State, Random(1)) shouldBe
+      BotDecision.Score(
+        category = YahtzeeCategory.FULL_HOUSE,
+        pacing = BotDecisionPacing.MODERATE,
+        intent = BotIntent.ScoreFullHouse,
+      )
+  }
+
+  @Test
+  fun twoDieStraightSeedPrefersTwoWayInteriorOverEndCapsAndAnnotatesFiveSixAsChaseStraight() {
+    val straightsOnly =
+      YahtzeeCategory.entries
+        .filter { it !in setOf(YahtzeeCategory.SMALL_STRAIGHT, YahtzeeCategory.LARGE_STRAIGHT) }
+        .associateWith { 10 }
+
+    // 2-way interior {3, 5} outranks 1-way end-cap {5, 6} (and {1, 3}) on [1, 3, 5, 6, 1]!
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = straightsOnly, dice = listOf(1, 3, 5, 6, 1), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(false, true, true, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
+      )
+
+    // 2-way interior {2, 4} outranks 1-way end-caps {1, 2} and {4, 6} on [1, 2, 4, 6, 1]!
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = straightsOnly, dice = listOf(1, 2, 4, 6, 1), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(false, true, true, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
+      )
+
+    // Interior adjacent {2, 3} still outranks interior gapped {3, 5} on [2, 3, 5, 2, 5]!
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = straightsOnly, dice = listOf(2, 3, 5, 2, 5), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(true, true, false, false, false),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
+      )
+
+    // When only end-cap {5, 6} vs {1, 2} exists ([1, 1, 2, 5, 6]), picks {5, 6} AND emits
+    // ChaseStraight (not KeepHighDice)!
+    AdvancedBotStrategy.DEFAULT.decide(
+      soloStateWithScores(scores = straightsOnly, dice = listOf(1, 1, 2, 5, 6), rollCount = 1),
+      Random(1),
+    ) shouldBe
+      BotDecision.HoldAndRoll(
+        targetHeld = listOf(false, false, false, true, true),
+        pacing = BotDecisionPacing.ROUTINE,
+        intent = BotIntent.ChaseStraight,
+      )
+  }
 }

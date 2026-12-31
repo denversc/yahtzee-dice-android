@@ -4,19 +4,6 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.random.Random
 
-/** Semantic reason attached to an Intermediate score choice before `HandPriority` annotation. */
-internal enum class IntermediateScoreReason {
-  STANDARD,
-  SMART_DUMP,
-  PROTECT_LEAD,
-}
-
-/** Category selection result produced by [IntermediateScoringPolicy]. */
-internal data class IntermediateScoreChoice(
-  val category: YahtzeeCategory,
-  val reason: IntermediateScoreReason = IntermediateScoreReason.STANDARD,
-)
-
 /**
  * Early-stop and Roll 3 category-selection policy for [IntermediateBotStrategy].
  *
@@ -29,8 +16,8 @@ internal class IntermediateScoringPolicy(
   private val profile: BotTemperamentProfile,
 ) {
   /**
-   * Returns an [IntermediateScoreChoice] to commit immediately on Rolls 1 and 2, or `null` to
-   * continue rolling.
+   * Returns an [BotScoreChoice] to commit immediately on Rolls 1 and 2, or `null` to continue
+   * rolling.
    */
   fun earlyStop(
     context: BotTurnContext,
@@ -38,7 +25,7 @@ internal class IntermediateScoringPolicy(
     scoreboard: ScoreboardAssessment,
     allOpponentsComplete: Boolean,
     random: Random,
-  ): IntermediateScoreChoice? {
+  ): BotScoreChoice? {
     val open = context.openCategories
     val scores = context.eligibleScores
 
@@ -47,7 +34,7 @@ internal class IntermediateScoringPolicy(
       YahtzeeCategory.YAHTZEE in open &&
         scores[YahtzeeCategory.YAHTZEE] == YahtzeeRules.YAHTZEE_POINTS
     ) {
-      return IntermediateScoreChoice(YahtzeeCategory.YAHTZEE)
+      return BotScoreChoice(YahtzeeCategory.YAHTZEE)
     }
 
     // 2. Always lock in an open Large Straight (40).
@@ -55,7 +42,7 @@ internal class IntermediateScoringPolicy(
       YahtzeeCategory.LARGE_STRAIGHT in open &&
         scores[YahtzeeCategory.LARGE_STRAIGHT] == YahtzeeRules.LARGE_STRAIGHT_POINTS
     ) {
-      return IntermediateScoreChoice(YahtzeeCategory.LARGE_STRAIGHT)
+      return BotScoreChoice(YahtzeeCategory.LARGE_STRAIGHT)
     }
 
     // 3. Final-turn exact-tie / pass / unimprovable handling when only 1 category remains.
@@ -74,7 +61,7 @@ internal class IntermediateScoringPolicy(
         scores[YahtzeeCategory.FULL_HOUSE] == YahtzeeRules.FULL_HOUSE_POINTS
     ) {
       if (!shouldRefuseFullHouseForComeback(open, scoreboard)) {
-        return IntermediateScoreChoice(YahtzeeCategory.FULL_HOUSE)
+        return BotScoreChoice(YahtzeeCategory.FULL_HOUSE)
       }
     }
 
@@ -84,12 +71,12 @@ internal class IntermediateScoringPolicy(
         scores[YahtzeeCategory.SMALL_STRAIGHT] == YahtzeeRules.SMALL_STRAIGHT_POINTS
     ) {
       if (YahtzeeCategory.LARGE_STRAIGHT !in open) {
-        return IntermediateScoreChoice(YahtzeeCategory.SMALL_STRAIGHT)
+        return BotScoreChoice(YahtzeeCategory.SMALL_STRAIGHT)
       }
       if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-        return IntermediateScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.SMALL_STRAIGHT,
-          reason = IntermediateScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
     }
@@ -119,13 +106,13 @@ internal class IntermediateScoringPolicy(
     // 9. If only Chance is open and all 5 dice are 5s/6s (sum >= 25), lock in Chance so we never
     //    build an invalid all-5-held mask.
     if (open.size == 1 && YahtzeeCategory.CHANCE in open && context.dice.all { it >= 5 }) {
-      return IntermediateScoreChoice(
+      return BotScoreChoice(
         category = YahtzeeCategory.CHANCE,
         reason =
           if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-            IntermediateScoreReason.PROTECT_LEAD
+            BotScoreReason.PROTECT_LEAD
           } else {
-            IntermediateScoreReason.STANDARD
+            BotScoreReason.STANDARD
           },
       )
     }
@@ -142,18 +129,18 @@ internal class IntermediateScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): IntermediateScoreChoice {
+  ): BotScoreChoice {
     val scores = context.eligibleScores
     if (scores.size == 1) {
       val only = scores.keys.single()
       val pts = scores.getValue(only)
       val reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD && pts > 0) {
-          IntermediateScoreReason.PROTECT_LEAD
+          BotScoreReason.PROTECT_LEAD
         } else {
-          IntermediateScoreReason.STANDARD
+          BotScoreReason.STANDARD
         }
-      return IntermediateScoreChoice(only, reason)
+      return BotScoreChoice(only, reason)
     }
 
     val maxRawPoints = scores.values.max()
@@ -191,7 +178,7 @@ internal class IntermediateScoringPolicy(
 
     val chosenPoints = scores.getValue(chosen)
     val reason = classifyScoreReason(chosen, chosenPoints, maxRawPoints, scoreboard)
-    return IntermediateScoreChoice(category = chosen, reason = reason)
+    return BotScoreChoice(category = chosen, reason = reason)
   }
 
   private fun finalTurnEarlyStop(
@@ -199,7 +186,7 @@ internal class IntermediateScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     allOpponentsComplete: Boolean,
-  ): IntermediateScoreChoice? {
+  ): BotScoreChoice? {
     val lastCategory = context.openCategories.single()
     val points = context.eligibleScores.getValue(lastCategory)
     val bonusDelta =
@@ -211,11 +198,11 @@ internal class IntermediateScoringPolicy(
     if (points >= maxPoints) {
       val reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD && points > 0) {
-          IntermediateScoreReason.PROTECT_LEAD
+          BotScoreReason.PROTECT_LEAD
         } else {
-          IntermediateScoreReason.STANDARD
+          BotScoreReason.STANDARD
         }
-      return IntermediateScoreChoice(lastCategory, reason)
+      return BotScoreChoice(lastCategory, reason)
     }
 
     // Multiplayer exact-tie / outright-pass evaluation on the final turn.
@@ -238,9 +225,9 @@ internal class IntermediateScoringPolicy(
       // Already beats the target rank (or finished challenger) outright on the final turn: lock
       // it in!
       if (immediateGain >= targetNeededToPass && points > 0) {
-        return IntermediateScoreChoice(
+        return BotScoreChoice(
           category = lastCategory,
-          reason = IntermediateScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
 
@@ -248,18 +235,18 @@ internal class IntermediateScoringPolicy(
       if (immediateGain == targetNeededToTie && immediateGain > 0) {
         return when (profile.finalTurnTieAttitude) {
           FinalTurnTieAttitude.LOCK_TIE ->
-            IntermediateScoreChoice(
+            BotScoreChoice(
               category = lastCategory,
-              reason = IntermediateScoreReason.PROTECT_LEAD,
+              reason = BotScoreReason.PROTECT_LEAD,
             )
           FinalTurnTieAttitude.PUSH_FOR_WIN -> null
           FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY ->
             if (hasSafeOrHighOddsFinalTurnUpgrade(context, lastCategory, pace, targetNeededToTie)) {
               null
             } else {
-              IntermediateScoreChoice(
+              BotScoreChoice(
                 category = lastCategory,
-                reason = IntermediateScoreReason.PROTECT_LEAD,
+                reason = BotScoreReason.PROTECT_LEAD,
               )
             }
         }
@@ -334,7 +321,7 @@ internal class IntermediateScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): IntermediateScoreChoice? {
+  ): BotScoreChoice? {
     val face = context.faceCounts.keys.single()
     val open = context.openCategories
     val matchingUpper = YahtzeeCategory.forFace(face)
@@ -369,7 +356,7 @@ internal class IntermediateScoringPolicy(
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): IntermediateScoreChoice? {
+  ): BotScoreChoice? {
     val open = context.openCategories
     val scores = context.eligibleScores
     val hasLiveYahtzeeQuad =
@@ -404,7 +391,7 @@ internal class IntermediateScoringPolicy(
     context: BotTurnContext,
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateScoreChoice? {
+  ): BotScoreChoice? {
     val open = context.openCategories
     val scores = context.eligibleScores
     val yahtzeeClosed = YahtzeeCategory.YAHTZEE !in open
@@ -415,7 +402,7 @@ internal class IntermediateScoringPolicy(
         val cat = YahtzeeCategory.forFace(face)
         val pts = scores[cat] ?: continue
         if (pts >= 4 * face && pace.wouldClinch(cat, pts)) {
-          return IntermediateScoreChoice(cat, IntermediateScoreReason.PROTECT_LEAD)
+          return BotScoreChoice(cat, BotScoreReason.PROTECT_LEAD)
         }
       }
     }
@@ -434,9 +421,9 @@ internal class IntermediateScoringPolicy(
               YahtzeeCategory.forFace(face) in open
           } ?: false
       if (!matchingUpperOpen) {
-        return IntermediateScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.FOUR_OF_A_KIND,
-          reason = IntermediateScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
     }
@@ -455,9 +442,9 @@ internal class IntermediateScoringPolicy(
           !pace.isClinched &&
           YahtzeeCategory.forFace(tripleFace) in open
       if (!preferUpper) {
-        return IntermediateScoreChoice(
+        return BotScoreChoice(
           category = YahtzeeCategory.THREE_OF_A_KIND,
-          reason = IntermediateScoreReason.PROTECT_LEAD,
+          reason = BotScoreReason.PROTECT_LEAD,
         )
       }
     }
@@ -474,9 +461,9 @@ internal class IntermediateScoringPolicy(
           (scoreboard.closestChallengerProjected != null &&
             scoreboard.myCurrentScore + chanceScore >= scoreboard.closestChallengerProjected))
     ) {
-      return IntermediateScoreChoice(
+      return BotScoreChoice(
         category = YahtzeeCategory.CHANCE,
-        reason = IntermediateScoreReason.PROTECT_LEAD,
+        reason = BotScoreReason.PROTECT_LEAD,
       )
     }
 
@@ -633,10 +620,10 @@ internal class IntermediateScoringPolicy(
     chosenPoints: Int,
     maxRawPoints: Int,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateScoreReason {
+  ): BotScoreReason {
     // 1. Deliberate strategic 0 scratch when positive points were available.
     if (chosenPoints == 0 && maxRawPoints > 0) {
-      return IntermediateScoreReason.SMART_DUMP
+      return BotScoreReason.SMART_DUMP
     }
 
     // 2. Deliberate cheap low-upper dump passing up a higher raw-point box (such as Sixes = 6 or
@@ -649,7 +636,7 @@ internal class IntermediateScoringPolicy(
         else -> false
       }
     if (isCheapLowUpperDump && chosenPoints < maxRawPoints) {
-      return IntermediateScoreReason.SMART_DUMP
+      return BotScoreReason.SMART_DUMP
     }
 
     // 3. Defensive late-game score when protecting a lead.
@@ -658,10 +645,10 @@ internal class IntermediateScoringPolicy(
         chosenPoints > 0 &&
         (chosenPoints >= 15 || scoreboard.turnsRemaining <= 2)
     ) {
-      return IntermediateScoreReason.PROTECT_LEAD
+      return BotScoreReason.PROTECT_LEAD
     }
 
-    return IntermediateScoreReason.STANDARD
+    return BotScoreReason.STANDARD
   }
 
   private fun lateReservationScale(turnsRemaining: Int): Float =

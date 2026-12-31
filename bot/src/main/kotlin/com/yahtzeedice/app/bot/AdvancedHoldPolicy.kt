@@ -4,38 +4,21 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.random.Random
 
-/** Semantic strategic reason driving an Advanced Roll 1–2 hold decision before annotation. */
-internal enum class AdvancedHoldReason {
-  STANDARD,
-  CHASE_UPPER_BONUS,
-  COMEBACK_SWING,
-  PROTECT_LEAD,
-  BREAK_FULL_HOUSE,
-}
-
-/** Hold mask and strategic reason produced by [AdvancedHoldPolicy]. */
-internal data class AdvancedHoldChoice(
-  val targetHeld: List<Boolean>,
-  val reason: AdvancedHoldReason = AdvancedHoldReason.STANDARD,
-  val upperBonusFace: Int? = null,
-  val breakFullHouseFace: Int? = null,
-)
-
 /**
  * Type-safe outcome produced by [AdvancedHoldPolicy.chooseHold]: either hold a subset of dice and
  * roll again, or commit a specific open category immediately (e.g., an unimprovable 4-of-a-kind +
  * `6` kicker or high `Three of a Kind` with two high kickers).
  */
 internal sealed interface AdvancedHoldOutcome {
-  data class Hold(val choice: AdvancedHoldChoice) : AdvancedHoldOutcome
+  data class Hold(val choice: BotHoldChoice) : AdvancedHoldOutcome
 
-  data class ScoreImmediate(val choice: AdvancedScoreChoice) : AdvancedHoldOutcome
+  data class ScoreImmediate(val choice: BotScoreChoice) : AdvancedHoldOutcome
 }
 
 private sealed interface HoldStepResult {
-  data class Hold(val choice: AdvancedHoldChoice) : HoldStepResult
+  data class Hold(val choice: BotHoldChoice) : HoldStepResult
 
-  data class ScoreImmediate(val choice: AdvancedScoreChoice) : HoldStepResult
+  data class ScoreImmediate(val choice: BotScoreChoice) : HoldStepResult
 
   data object NoMatch : HoldStepResult
 
@@ -90,9 +73,9 @@ internal class AdvancedHoldPolicy(
       val tripleFace = context.faceCounts.entries.firstOrNull { it.value == 3 }?.key
       if (tripleFace != null) {
         return AdvancedHoldOutcome.Hold(
-          AdvancedHoldChoice(
+          BotHoldChoice(
             targetHeld = context.dice.map { it == tripleFace },
-            reason = AdvancedHoldReason.BREAK_FULL_HOUSE,
+            reason = BotHoldReason.BREAK_FULL_HOUSE,
             breakFullHouseFace = tripleFace,
           ),
         )
@@ -139,6 +122,7 @@ internal class AdvancedHoldPolicy(
         pairFaces = pairFaces,
         bonusAlive = bonusAlive,
         behindBonusPace = behindBonusPace,
+        pace = pace,
         scoreboard = scoreboard,
         random = random,
       )
@@ -159,13 +143,13 @@ internal class AdvancedHoldPolicy(
     val bonusAlive = pace.isRealisticallyReachable && !pace.isClinched
     val modeReason =
       when (scoreboard.mode) {
-        ScoreboardMode.COMEBACK_SWING -> AdvancedHoldReason.COMEBACK_SWING
-        ScoreboardMode.PROTECT_LEAD -> AdvancedHoldReason.PROTECT_LEAD
-        ScoreboardMode.NEUTRAL -> AdvancedHoldReason.STANDARD
+        ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+        ScoreboardMode.PROTECT_LEAD -> BotHoldReason.PROTECT_LEAD
+        ScoreboardMode.NEUTRAL -> BotHoldReason.STANDARD
       }
     val scoreImmediate = {
       AdvancedHoldOutcome.ScoreImmediate(
-        AdvancedScoreChoice(
+        BotScoreChoice(
           category = lastCategory,
           reason = finalTurnScoreReason(context, lastCategory, scoreboard),
         ),
@@ -242,16 +226,15 @@ internal class AdvancedHoldPolicy(
           if (holdMask.all { it }) return scoreImmediate()
           val reason =
             when {
-              scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> AdvancedHoldReason.COMEBACK_SWING
-              bonusAlive && holdMask.any { it } -> AdvancedHoldReason.CHASE_UPPER_BONUS
+              scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+              bonusAlive && holdMask.any { it } -> BotHoldReason.CHASE_UPPER_BONUS
               else -> modeReason
             }
           return AdvancedHoldOutcome.Hold(
-            AdvancedHoldChoice(
+            BotHoldChoice(
               targetHeld = holdMask,
               reason = reason,
-              upperBonusFace =
-                if (reason == AdvancedHoldReason.CHASE_UPPER_BONUS) targetFace else null,
+              upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) targetFace else null,
             ),
           )
         }
@@ -263,21 +246,21 @@ internal class AdvancedHoldPolicy(
       }
 
     if (mask.all { it }) return scoreImmediate()
-    return AdvancedHoldOutcome.Hold(AdvancedHoldChoice(targetHeld = mask, reason = modeReason))
+    return AdvancedHoldOutcome.Hold(BotHoldChoice(targetHeld = mask, reason = modeReason))
   }
 
   private fun finalTurnScoreReason(
     context: BotTurnContext,
     category: YahtzeeCategory,
     scoreboard: ScoreboardAssessment,
-  ): AdvancedScoreReason =
+  ): BotScoreReason =
     if (
       scoreboard.mode == ScoreboardMode.PROTECT_LEAD &&
         context.eligibleScores.getValue(category) > 0
     ) {
-      AdvancedScoreReason.PROTECT_LEAD
+      BotScoreReason.PROTECT_LEAD
     } else {
-      AdvancedScoreReason.STANDARD
+      BotScoreReason.STANDARD
     }
 
   private fun finalTurnFourOfAKindMask(
@@ -428,7 +411,7 @@ internal class AdvancedHoldPolicy(
         needed != null && needed >= 24 -> 5
         else -> 4
       }
-    val mask = context.dice.map { it >= minKeep }
+    val mask = context.dice.map { it >= minKeep }.toMutableList()
     if (mask.all { it }) {
       val minFace = context.dice.min()
       if (minFace == 6) return null
@@ -437,7 +420,25 @@ internal class AdvancedHoldPolicy(
           .filter { context.dice[it] == minFace }
           .sortedWith(compareBy<Int> { if (context.held[it]) 1 else 0 }.thenByDescending { it })
           .first()
-      return context.dice.indices.map { it != rerollIdx }
+      mask[rerollIdx] = false
+    }
+    if (needed != null) {
+      var sumHeld = context.dice.indices.sumOf { if (mask[it]) context.dice[it] else 0 }
+      var unheldCount = mask.count { !it }
+      while (sumHeld + 6 * unheldCount < needed && mask.any { it }) {
+        val dropIdx =
+          context.dice.indices
+            .filter { mask[it] }
+            .sortedWith(
+              compareBy<Int> { context.dice[it] }
+                .thenBy { if (context.held[it]) 1 else 0 }
+                .thenByDescending { it },
+            )
+            .first()
+        mask[dropIdx] = false
+        sumHeld -= context.dice[dropIdx]
+        unheldCount += 1
+      }
     }
     return mask
   }
@@ -466,6 +467,43 @@ internal class AdvancedHoldPolicy(
   ): AdvancedHoldOutcome {
     val face = context.faceCounts.keys.single()
     val open = context.openCategories
+
+    // When Full House is closed and 4oK/3oK applies, keeping all five 5s (25 vs <= 24.25 EV) or
+    // Roll 2 five 4s (20 vs <= 19.5 EV) is EV-dominant unless COMEBACK_SWING requires chasing a
+    // higher total. On Roll 1 with face <= 4 in 3oK, rerolling two dice (12 + 2*4.25 = 20.50 EV
+    // for 4s) beats rerolling one (20.25) and keeping all five (20.0), so count = 3 stays optimal.
+    if (
+      YahtzeeCategory.FULL_HOUSE !in open &&
+        (YahtzeeCategory.FOUR_OF_A_KIND in open || YahtzeeCategory.THREE_OF_A_KIND in open)
+    ) {
+      val targetCat =
+        if (YahtzeeCategory.FOUR_OF_A_KIND in open) {
+          YahtzeeCategory.FOUR_OF_A_KIND
+        } else {
+          YahtzeeCategory.THREE_OF_A_KIND
+        }
+      val isEvDominant = face >= 5 || (face == 4 && context.rollCount == 2)
+      val needed =
+        if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
+          scoreboard.pointsNeededToTieTarget
+        } else {
+          null
+        }
+      val canCommitInMode =
+        needed == null ||
+          YahtzeeRules.DICE_COUNT * face +
+            maxRemainingGainExcluding(setOf(targetCat), open, pace) >= needed
+      if (isEvDominant && canCommitInMode) {
+        val scoreReason =
+          if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
+            BotScoreReason.PROTECT_LEAD
+          } else {
+            BotScoreReason.STANDARD
+          }
+        return AdvancedHoldOutcome.ScoreImmediate(BotScoreChoice(targetCat, scoreReason))
+      }
+    }
+
     val mask =
       when {
         YahtzeeCategory.FULL_HOUSE in open ->
@@ -482,13 +520,13 @@ internal class AdvancedHoldPolicy(
           )
       }
     return AdvancedHoldOutcome.Hold(
-      AdvancedHoldChoice(
+      BotHoldChoice(
         targetHeld = mask,
         reason =
           if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-            AdvancedHoldReason.COMEBACK_SWING
+            BotHoldReason.COMEBACK_SWING
           } else {
-            AdvancedHoldReason.STANDARD
+            BotHoldReason.STANDARD
           },
       ),
     )
@@ -513,7 +551,7 @@ internal class AdvancedHoldPolicy(
         YahtzeeCategory.FULL_HOUSE in open
     ) {
       return HoldStepResult.Hold(
-        AdvancedHoldChoice(
+        BotHoldChoice(
           targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, face, count = 3),
         ),
       )
@@ -529,6 +567,18 @@ internal class AdvancedHoldPolicy(
           null
         }
       if (needed != null && !canQuadReachComebackTarget(face, open, pace, needed)) {
+        if (
+          YahtzeeCategory.FULL_HOUSE in open &&
+            YahtzeeRules.FULL_HOUSE_POINTS +
+              maxRemainingGainExcluding(setOf(YahtzeeCategory.FULL_HOUSE), open, pace) >= needed
+        ) {
+          return HoldStepResult.Hold(
+            BotHoldChoice(
+              targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, face, count = 3),
+              reason = BotHoldReason.COMEBACK_SWING,
+            ),
+          )
+        }
         return HoldStepResult.NoMatch
       }
 
@@ -543,13 +593,13 @@ internal class AdvancedHoldPolicy(
       ) {
         val scoreReason =
           if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-            AdvancedScoreReason.PROTECT_LEAD
+            BotScoreReason.PROTECT_LEAD
           } else {
-            AdvancedScoreReason.STANDARD
+            BotScoreReason.STANDARD
           }
         if (YahtzeeCategory.FOUR_OF_A_KIND in open) {
           return HoldStepResult.ScoreImmediate(
-            AdvancedScoreChoice(YahtzeeCategory.FOUR_OF_A_KIND, scoreReason),
+            BotScoreChoice(YahtzeeCategory.FOUR_OF_A_KIND, scoreReason),
           )
         }
         // Only THREE_OF_A_KIND applies: on Roll 1 with a weak 1s/2s quad (10/14) and high-value
@@ -558,7 +608,7 @@ internal class AdvancedHoldPolicy(
           return HoldStepResult.NoMatch
         }
         return HoldStepResult.ScoreImmediate(
-          AdvancedScoreChoice(YahtzeeCategory.THREE_OF_A_KIND, scoreReason),
+          BotScoreChoice(YahtzeeCategory.THREE_OF_A_KIND, scoreReason),
         )
       }
 
@@ -566,22 +616,22 @@ internal class AdvancedHoldPolicy(
       val upperBonusHold = bonusAlive && face >= 4 && YahtzeeCategory.forFace(face) in open
       val reason =
         when {
-          scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> AdvancedHoldReason.COMEBACK_SWING
-          upperBonusHold -> AdvancedHoldReason.CHASE_UPPER_BONUS
-          else -> AdvancedHoldReason.STANDARD
+          scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+          upperBonusHold -> BotHoldReason.CHASE_UPPER_BONUS
+          else -> BotHoldReason.STANDARD
         }
       return HoldStepResult.Hold(
-        AdvancedHoldChoice(
+        BotHoldChoice(
           targetHeld = mask,
           reason = reason,
-          upperBonusFace = if (reason == AdvancedHoldReason.CHASE_UPPER_BONUS) face else null,
+          upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) face else null,
         ),
       )
     }
 
     if (YahtzeeCategory.FULL_HOUSE in open) {
       return HoldStepResult.Hold(
-        AdvancedHoldChoice(
+        BotHoldChoice(
           targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, face, count = 3),
         ),
       )
@@ -632,7 +682,7 @@ internal class AdvancedHoldPolicy(
     context: BotTurnContext,
     bonusAlive: Boolean,
     scoreboard: ScoreboardAssessment,
-  ): AdvancedHoldChoice? {
+  ): BotHoldChoice? {
     val open = context.openCategories
     if (YahtzeeCategory.LARGE_STRAIGHT !in open) return null
     val run = findFirstRun(context, FOUR_STRAIGHT_RUNS) ?: return null
@@ -648,13 +698,13 @@ internal class AdvancedHoldPolicy(
       }
     }
 
-    return AdvancedHoldChoice(
+    return BotHoldChoice(
       targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, run),
       reason =
         if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-          AdvancedHoldReason.COMEBACK_SWING
+          BotHoldReason.COMEBACK_SWING
         } else {
-          AdvancedHoldReason.STANDARD
+          BotHoldReason.STANDARD
         },
     )
   }
@@ -694,16 +744,16 @@ internal class AdvancedHoldPolicy(
           val upperBonusHold = bonusAlive && YahtzeeCategory.SIXES in open
           val reason =
             when {
-              scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> AdvancedHoldReason.COMEBACK_SWING
-              upperBonusHold -> AdvancedHoldReason.CHASE_UPPER_BONUS
-              scoreboard.mode == ScoreboardMode.PROTECT_LEAD -> AdvancedHoldReason.PROTECT_LEAD
-              else -> AdvancedHoldReason.STANDARD
+              scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+              upperBonusHold -> BotHoldReason.CHASE_UPPER_BONUS
+              scoreboard.mode == ScoreboardMode.PROTECT_LEAD -> BotHoldReason.PROTECT_LEAD
+              else -> BotHoldReason.STANDARD
             }
           return HoldStepResult.Hold(
-            AdvancedHoldChoice(
+            BotHoldChoice(
               targetHeld = context.dice.map { it == 6 },
               reason = reason,
-              upperBonusFace = if (reason == AdvancedHoldReason.CHASE_UPPER_BONUS) 6 else null,
+              upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) 6 else null,
             ),
           )
         }
@@ -730,9 +780,9 @@ internal class AdvancedHoldPolicy(
                 )
               if (adjusted.any { !it }) {
                 return HoldStepResult.Hold(
-                  AdvancedHoldChoice(
+                  BotHoldChoice(
                     targetHeld = adjusted,
-                    reason = AdvancedHoldReason.COMEBACK_SWING,
+                    reason = BotHoldReason.COMEBACK_SWING,
                   ),
                 )
               }
@@ -743,23 +793,23 @@ internal class AdvancedHoldPolicy(
 
         val scoreReason =
           if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-            AdvancedScoreReason.PROTECT_LEAD
+            BotScoreReason.PROTECT_LEAD
           } else {
-            AdvancedScoreReason.STANDARD
+            BotScoreReason.STANDARD
           }
         return HoldStepResult.ScoreImmediate(
-          AdvancedScoreChoice(YahtzeeCategory.THREE_OF_A_KIND, scoreReason),
+          BotScoreChoice(YahtzeeCategory.THREE_OF_A_KIND, scoreReason),
         )
       }
       if (heldKickers > 0) {
         return HoldStepResult.Hold(
-          AdvancedHoldChoice(
+          BotHoldChoice(
             targetHeld = mask,
             reason =
               if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-                AdvancedHoldReason.PROTECT_LEAD
+                BotHoldReason.PROTECT_LEAD
               } else {
-                AdvancedHoldReason.STANDARD
+                BotHoldReason.STANDARD
               },
           ),
         )
@@ -776,15 +826,15 @@ internal class AdvancedHoldPolicy(
         scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
           (YahtzeeCategory.YAHTZEE in open ||
             YahtzeeCategory.FOUR_OF_A_KIND in open ||
-            face >= 4) -> AdvancedHoldReason.COMEBACK_SWING
-        isUpperBonusTriple -> AdvancedHoldReason.CHASE_UPPER_BONUS
-        else -> AdvancedHoldReason.STANDARD
+            face >= 4) -> BotHoldReason.COMEBACK_SWING
+        isUpperBonusTriple -> BotHoldReason.CHASE_UPPER_BONUS
+        else -> BotHoldReason.STANDARD
       }
     return HoldStepResult.Hold(
-      AdvancedHoldChoice(
+      BotHoldChoice(
         targetHeld = mask,
         reason = reason,
-        upperBonusFace = if (reason == AdvancedHoldReason.CHASE_UPPER_BONUS) face else null,
+        upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) face else null,
       ),
     )
   }
@@ -793,7 +843,7 @@ internal class AdvancedHoldPolicy(
     context: BotTurnContext,
     bonusAlive: Boolean,
     scoreboard: ScoreboardAssessment,
-  ): AdvancedHoldChoice? {
+  ): BotHoldChoice? {
     val open = context.openCategories
     val largeOpen = YahtzeeCategory.LARGE_STRAIGHT in open
     val smallOpen = YahtzeeCategory.SMALL_STRAIGHT in open
@@ -849,13 +899,13 @@ internal class AdvancedHoldPolicy(
       }
     }
 
-    return AdvancedHoldChoice(
+    return BotHoldChoice(
       targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, gappedFaces),
       reason =
         if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-          AdvancedHoldReason.COMEBACK_SWING
+          BotHoldReason.COMEBACK_SWING
         } else {
-          AdvancedHoldReason.STANDARD
+          BotHoldReason.STANDARD
         },
     )
   }
@@ -865,7 +915,7 @@ internal class AdvancedHoldPolicy(
     pairFaces: List<Int>,
     bonusAlive: Boolean,
     scoreboard: ScoreboardAssessment,
-  ): AdvancedHoldChoice? {
+  ): BotHoldChoice? {
     if (pairFaces.size != 2 || YahtzeeCategory.FULL_HOUSE !in context.openCategories) return null
     val open = context.openCategories
     val highPair = pairFaces.max()
@@ -888,9 +938,9 @@ internal class AdvancedHoldPolicy(
         !isPairFullyHeld(context, lowPair) &&
         hasUpperKindOrYahtzee(highPair, open)
     ) {
-      return AdvancedHoldChoice(
+      return BotHoldChoice(
         targetHeld = context.dice.map { it == highPair },
-        reason = AdvancedHoldReason.COMEBACK_SWING,
+        reason = BotHoldReason.COMEBACK_SWING,
       )
     }
 
@@ -906,22 +956,22 @@ internal class AdvancedHoldPolicy(
         scoreboard.mode != ScoreboardMode.PROTECT_LEAD &&
         bestOpenHighUpperPair != null
     ) {
-      return AdvancedHoldChoice(
+      return BotHoldChoice(
         targetHeld = context.dice.map { it == bestOpenHighUpperPair },
-        reason = AdvancedHoldReason.CHASE_UPPER_BONUS,
+        reason = BotHoldReason.CHASE_UPPER_BONUS,
         upperBonusFace = bestOpenHighUpperPair,
       )
     }
 
     // Otherwise hold both pairs for Full House (25).
     val pairSet = pairFaces.toSet()
-    return AdvancedHoldChoice(
+    return BotHoldChoice(
       targetHeld = context.dice.map { it in pairSet },
       reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-          AdvancedHoldReason.PROTECT_LEAD
+          BotHoldReason.PROTECT_LEAD
         } else {
-          AdvancedHoldReason.STANDARD
+          BotHoldReason.STANDARD
         },
     )
   }
@@ -931,9 +981,10 @@ internal class AdvancedHoldPolicy(
     pairFaces: List<Int>,
     bonusAlive: Boolean,
     behindBonusPace: Boolean,
+    pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): AdvancedHoldChoice? {
+  ): BotHoldChoice? {
     val open = context.openCategories
     val bestPairFace = selectBestPairFace(context, pairFaces, bonusAlive, random)
     val threeStraightRun =
@@ -946,9 +997,14 @@ internal class AdvancedHoldPolicy(
 
     if (bestPairFace != null) {
       val pairHeld = isPairFullyHeld(context, bestPairFace)
+      val pairCat = YahtzeeCategory.forFace(bestPairFace)
+      val pairClinchesBonus = pairCat in open && pace.wouldClinch(pairCat, bestPairFace * 2)
+      val keepLastOpenOnesForBonus =
+        bestPairFace == 1 && bonusAlive && pace.openUpperCategories == setOf(YahtzeeCategory.ONES)
+      val protectPairForBonus = pairClinchesBonus || keepLastOpenOnesForBonus
 
       // ComebackSwing aggressive override: drop a weak pair (<= 3) for a Large Straight draw or
-      // open high upper face when trailing significantly.
+      // open high upper face when trailing significantly, unless the pair already clinches +35.
       val comebackDeficit =
         if (
           scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
@@ -962,28 +1018,30 @@ internal class AdvancedHoldPolicy(
         scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
           comebackDeficit >= COMEBACK_DROP_WEAK_PAIR_DEFICIT &&
           bestPairFace <= 3 &&
-          !pairHeld
+          !pairHeld &&
+          !pairClinchesBonus
       ) {
         if (threeStraightRun != null && YahtzeeCategory.LARGE_STRAIGHT in open) {
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, threeStraightRun),
-            reason = AdvancedHoldReason.COMEBACK_SWING,
+            reason = BotHoldReason.COMEBACK_SWING,
           )
         }
         if (6 in context.dice && YahtzeeCategory.SIXES in open && context.rollCount == 1) {
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 6, count = 1),
-            reason = AdvancedHoldReason.COMEBACK_SWING,
+            reason = BotHoldReason.COMEBACK_SWING,
           )
         }
       }
 
       // Open-ended 3-straight (2-3-4 or 3-4-5) when Small Straight is open has ~80% hit rate
       // (24+ EV, ~26 with Large Straight open): beat unheld 3s pairs (unless behind bonus pace with
-      // Threes open), closed-upper 4s/5s pairs, and Roll 1 closed-upper 6s when both straights are
-      // open.
+      // Threes open or clinching +35), closed-upper 4s/5s pairs, and Roll 1 closed-upper 6s when
+      // both straights are open.
       if (
         !pairHeld &&
+          !pairClinchesBonus &&
           isOpenEndedThreeStraight &&
           threeStraightRun != null &&
           YahtzeeCategory.SMALL_STRAIGHT in open &&
@@ -994,37 +1052,38 @@ internal class AdvancedHoldPolicy(
               YahtzeeCategory.SIXES !in open &&
               YahtzeeCategory.LARGE_STRAIGHT in open))
       ) {
-        return AdvancedHoldChoice(
+        return BotHoldChoice(
           targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, threeStraightRun),
           reason =
             if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-              AdvancedHoldReason.COMEBACK_SWING
+              BotHoldReason.COMEBACK_SWING
             } else {
-              AdvancedHoldReason.STANDARD
+              BotHoldReason.STANDARD
             },
         )
       }
 
       // PreferHighSingles: avoid clinging to weak unheld 1s/2s pairs (or closed 3s pairs) when an
-      // open-ended 3-straight (2-3-4 / 3-4-5), a Roll 1 straight draw with Small Straight open, or
-      // an open high single (6, or 5 off 1s while bonus is alive) offers stronger upside.
+      // open-ended 3-straight (2-3-4 / 3-4-5), a 3-straight draw off 1s/2s with Small Straight
+      // open, or an open high single (6, or 5 off 1s while bonus is alive) offers stronger upside,
+      // while preserving bonus-clinching pairs and last-open Ones needed for the Upper Bonus.
       val isWeakUnheldPair =
-        !pairHeld && (bestPairFace <= 2 || (bestPairFace == 3 && YahtzeeCategory.THREES !in open))
+        !pairHeld &&
+          !protectPairForBonus &&
+          (bestPairFace <= 2 || (bestPairFace == 3 && YahtzeeCategory.THREES !in open))
       if (isWeakUnheldPair) {
         if (
           threeStraightRun != null &&
             (isOpenEndedThreeStraight ||
-              (context.rollCount == 1 &&
-                bestPairFace <= 2 &&
-                YahtzeeCategory.SMALL_STRAIGHT in open))
+              (bestPairFace <= 2 && YahtzeeCategory.SMALL_STRAIGHT in open))
         ) {
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, threeStraightRun),
             reason =
               if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-                AdvancedHoldReason.COMEBACK_SWING
+                BotHoldReason.COMEBACK_SWING
               } else {
-                AdvancedHoldReason.STANDARD
+                BotHoldReason.STANDARD
               },
           )
         }
@@ -1038,11 +1097,11 @@ internal class AdvancedHoldPolicy(
         if (canPivotToOpenSix) {
           val reason =
             if (bonusAlive) {
-              AdvancedHoldReason.CHASE_UPPER_BONUS
+              BotHoldReason.CHASE_UPPER_BONUS
             } else {
-              AdvancedHoldReason.STANDARD
+              BotHoldReason.STANDARD
             }
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 6, count = 1),
             reason = reason,
             upperBonusFace = if (bonusAlive) 6 else null,
@@ -1058,9 +1117,9 @@ internal class AdvancedHoldPolicy(
             5 in context.dice &&
             YahtzeeCategory.FIVES in open
         ) {
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 5, count = 1),
-            reason = AdvancedHoldReason.CHASE_UPPER_BONUS,
+            reason = BotHoldReason.CHASE_UPPER_BONUS,
             upperBonusFace = 5,
           )
         }
@@ -1068,8 +1127,9 @@ internal class AdvancedHoldPolicy(
 
       // RerollAllWeakPairs: on Roll 1 (outside PROTECT_LEAD, unheld pair) when Full House is
       // closed, drop a dead low pair (1s/2s, or 3s when Threes is closed) for any straight draw,
-      // open 6/5 single, or a clean 5-die reset while high-value boxes remain open (preserving an
-      // open Twos pair once Fours/Fives/Sixes are already filled and Upper Bonus is still alive).
+      // open 6/5 single, or a clean 5-die reset while high-value boxes remain open (preserving
+      // bonus-clinching pairs, last-open Ones needed for the Upper Bonus, and open Twos once
+      // Fours/Fives/Sixes are already filled while Upper Bonus is still alive).
       val keepOpenTwosForBonus =
         bestPairFace == 2 &&
           bonusAlive &&
@@ -1078,9 +1138,10 @@ internal class AdvancedHoldPolicy(
           YahtzeeCategory.FIVES !in open &&
           YahtzeeCategory.SIXES !in open
       val isDeadLowPair =
-        (bestPairFace == 1 ||
-          (bestPairFace == 2 && !keepOpenTwosForBonus) ||
-          (bestPairFace == 3 && YahtzeeCategory.THREES !in open))
+        !protectPairForBonus &&
+          (bestPairFace == 1 ||
+            (bestPairFace == 2 && !keepOpenTwosForBonus) ||
+            (bestPairFace == 3 && YahtzeeCategory.THREES !in open))
       if (
         context.rollCount == 1 &&
           scoreboard.mode != ScoreboardMode.PROTECT_LEAD &&
@@ -1089,13 +1150,13 @@ internal class AdvancedHoldPolicy(
           isDeadLowPair
       ) {
         if (threeStraightRun != null) {
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, threeStraightRun),
             reason =
               if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-                AdvancedHoldReason.COMEBACK_SWING
+                BotHoldReason.COMEBACK_SWING
               } else {
-                AdvancedHoldReason.STANDARD
+                BotHoldReason.STANDARD
               },
           )
         }
@@ -1106,11 +1167,11 @@ internal class AdvancedHoldPolicy(
         if (openHighSingle != null) {
           val reason =
             if (bonusAlive) {
-              AdvancedHoldReason.CHASE_UPPER_BONUS
+              BotHoldReason.CHASE_UPPER_BONUS
             } else {
-              AdvancedHoldReason.STANDARD
+              BotHoldReason.STANDARD
             }
-          return AdvancedHoldChoice(
+          return BotHoldChoice(
             targetHeld =
               BotHoldMasks.stickyHoldFace(context.dice, context.held, openHighSingle, count = 1),
             reason = reason,
@@ -1118,40 +1179,41 @@ internal class AdvancedHoldPolicy(
           )
         }
         if (hasHighValueBoxOpen(open)) {
-          return AdvancedHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD)
+          return BotHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD)
         }
       }
 
       // Keep the pair.
       val isUpperBonusPair =
-        bonusAlive &&
-          YahtzeeCategory.forFace(bestPairFace) in open &&
-          (bestPairFace >= 5 || (bestPairFace == 4 && behindBonusPace))
+        protectPairForBonus ||
+          (bonusAlive &&
+            YahtzeeCategory.forFace(bestPairFace) in open &&
+            (bestPairFace >= 5 || (bestPairFace == 4 && behindBonusPace)))
       val reason =
         when {
           scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
             bestPairFace >= 5 &&
-            hasUpperKindOrYahtzee(bestPairFace, open) -> AdvancedHoldReason.COMEBACK_SWING
-          isUpperBonusPair -> AdvancedHoldReason.CHASE_UPPER_BONUS
+            hasUpperKindOrYahtzee(bestPairFace, open) -> BotHoldReason.COMEBACK_SWING
+          isUpperBonusPair -> BotHoldReason.CHASE_UPPER_BONUS
           scoreboard.mode == ScoreboardMode.PROTECT_LEAD && bestPairFace >= 4 ->
-            AdvancedHoldReason.PROTECT_LEAD
-          else -> AdvancedHoldReason.STANDARD
+            BotHoldReason.PROTECT_LEAD
+          else -> BotHoldReason.STANDARD
         }
-      return AdvancedHoldChoice(
+      return BotHoldChoice(
         targetHeld = context.dice.map { it == bestPairFace },
         reason = reason,
-        upperBonusFace = if (reason == AdvancedHoldReason.CHASE_UPPER_BONUS) bestPairFace else null,
+        upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) bestPairFace else null,
       )
     }
 
     return threeStraightRun?.let { run ->
-      AdvancedHoldChoice(
+      BotHoldChoice(
         targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, run),
         reason =
           if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-            AdvancedHoldReason.COMEBACK_SWING
+            BotHoldReason.COMEBACK_SWING
           } else {
-            AdvancedHoldReason.STANDARD
+            BotHoldReason.STANDARD
           },
       )
     }
@@ -1179,16 +1241,16 @@ internal class AdvancedHoldPolicy(
         val reason =
           when {
             scoreboard.mode == ScoreboardMode.COMEBACK_SWING && highestOpenUpperFace >= 5 ->
-              AdvancedHoldReason.COMEBACK_SWING
-            isUpperBonus -> AdvancedHoldReason.CHASE_UPPER_BONUS
-            else -> AdvancedHoldReason.STANDARD
+              BotHoldReason.COMEBACK_SWING
+            isUpperBonus -> BotHoldReason.CHASE_UPPER_BONUS
+            else -> BotHoldReason.STANDARD
           }
         return AdvancedHoldOutcome.Hold(
-          AdvancedHoldChoice(
+          BotHoldChoice(
             targetHeld = mask,
             reason = reason,
             upperBonusFace =
-              if (reason == AdvancedHoldReason.CHASE_UPPER_BONUS) highestOpenUpperFace else null,
+              if (reason == BotHoldReason.CHASE_UPPER_BONUS) highestOpenUpperFace else null,
           ),
         )
       }
@@ -1214,23 +1276,23 @@ internal class AdvancedHoldPolicy(
       if (highMask.all { it }) {
         val scoreReason =
           if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-            AdvancedScoreReason.PROTECT_LEAD
+            BotScoreReason.PROTECT_LEAD
           } else {
-            AdvancedScoreReason.STANDARD
+            BotScoreReason.STANDARD
           }
         return AdvancedHoldOutcome.ScoreImmediate(
-          AdvancedScoreChoice(YahtzeeCategory.CHANCE, scoreReason),
+          BotScoreChoice(YahtzeeCategory.CHANCE, scoreReason),
         )
       }
       if (highMask.any { it }) {
         return AdvancedHoldOutcome.Hold(
-          AdvancedHoldChoice(
+          BotHoldChoice(
             targetHeld = highMask,
             reason =
               if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-                AdvancedHoldReason.PROTECT_LEAD
+                BotHoldReason.PROTECT_LEAD
               } else {
-                AdvancedHoldReason.STANDARD
+                BotHoldReason.STANDARD
               },
           ),
         )
@@ -1241,7 +1303,7 @@ internal class AdvancedHoldPolicy(
     if (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) {
       findBestStraightWindow(context, minDistinct = 2, maxSpan = 2)?.let { faces ->
         return AdvancedHoldOutcome.Hold(
-          AdvancedHoldChoice(
+          BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, faces),
           ),
         )
@@ -1249,7 +1311,7 @@ internal class AdvancedHoldPolicy(
     }
 
     // 4. Reroll all 5 dice.
-    return AdvancedHoldOutcome.Hold(AdvancedHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD))
+    return AdvancedHoldOutcome.Hold(BotHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD))
   }
 
   private fun hasHighValueBoxOpen(open: Set<YahtzeeCategory>): Boolean =
@@ -1335,11 +1397,18 @@ internal class AdvancedHoldPolicy(
         }
       val heldMatches = chosen.count { face -> heldCountOfFace(context, face) > 0 }
       val containsThreeRun = THREE_STRAIGHT_RUNS.any { run -> run.all { it in chosen } }
-      val isAdjacentPair = chosen.size == 2 && (chosen.max() - chosen.min() == 1)
+      val isInteriorPair = chosen.size == 2 && chosen.min() >= 2 && chosen.max() <= 5
+      val isInteriorAdjacentPair = isInteriorPair && chosen.max() - chosen.min() == 1
+      val pairSeedBonus =
+        when {
+          isInteriorAdjacentPair -> 50
+          isInteriorPair -> 35
+          else -> 0
+        }
       val windowScore =
         chosen.size * 1000 +
           (if (containsThreeRun) 100 else 0) +
-          (if (isAdjacentPair) 50 else 0) +
+          pairSeedBonus +
           heldMatches * 25 +
           chosen.sum()
       if (windowScore > bestScore) {

@@ -4,21 +4,6 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.random.Random
 
-/** Semantic strategic reason driving a Roll 1–2 hold decision before `HandPriority` annotation. */
-internal enum class IntermediateHoldReason {
-  STANDARD,
-  CHASE_UPPER_BONUS,
-  COMEBACK_SWING,
-  PROTECT_LEAD,
-}
-
-/** Hold mask and strategic reason produced by [IntermediateHoldPolicy]. */
-internal data class IntermediateHoldChoice(
-  val targetHeld: List<Boolean>,
-  val reason: IntermediateHoldReason = IntermediateHoldReason.STANDARD,
-  val upperBonusFace: Int? = null,
-)
-
 /**
  * Die-holding policy for [IntermediateBotStrategy] on Rolls 1 and 2.
  *
@@ -31,15 +16,15 @@ internal class IntermediateHoldPolicy(
   private val profile: BotTemperamentProfile,
 ) {
   /**
-   * Returns an [IntermediateHoldChoice] with at least one unheld die, or `null` if every die would
-   * be held (signaling the caller to score immediately instead).
+   * Returns an [BotHoldChoice] with at least one unheld die, or `null` if every die would be held
+   * (signaling the caller to score immediately instead).
    */
   fun chooseHold(
     context: BotTurnContext,
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     // Dedicated single-category hold logic on Round 13 (`isFinalTurn`).
     if (scoreboard.isFinalTurn) {
       return chooseFinalTurnHold(context, pace, scoreboard)
@@ -95,14 +80,14 @@ internal class IntermediateHoldPolicy(
     context: BotTurnContext,
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     val lastCategory = context.openCategories.single()
     val bonusAlive = pace.isRealisticallyReachable && !pace.isClinched
     val modeReason =
       when (scoreboard.mode) {
-        ScoreboardMode.COMEBACK_SWING -> IntermediateHoldReason.COMEBACK_SWING
-        ScoreboardMode.PROTECT_LEAD -> IntermediateHoldReason.PROTECT_LEAD
-        ScoreboardMode.NEUTRAL -> IntermediateHoldReason.STANDARD
+        ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+        ScoreboardMode.PROTECT_LEAD -> BotHoldReason.PROTECT_LEAD
+        ScoreboardMode.NEUTRAL -> BotHoldReason.STANDARD
       }
 
     val mask: List<Boolean> =
@@ -175,16 +160,14 @@ internal class IntermediateHoldPolicy(
           if (holdMask.all { it }) return null
           val reason =
             when {
-              scoreboard.mode == ScoreboardMode.COMEBACK_SWING ->
-                IntermediateHoldReason.COMEBACK_SWING
-              bonusAlive && holdMask.any { it } -> IntermediateHoldReason.CHASE_UPPER_BONUS
+              scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+              bonusAlive && holdMask.any { it } -> BotHoldReason.CHASE_UPPER_BONUS
               else -> modeReason
             }
-          return IntermediateHoldChoice(
+          return BotHoldChoice(
             targetHeld = holdMask,
             reason = reason,
-            upperBonusFace =
-              if (reason == IntermediateHoldReason.CHASE_UPPER_BONUS) targetFace else null,
+            upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) targetFace else null,
           )
         }
 
@@ -194,7 +177,7 @@ internal class IntermediateHoldPolicy(
       }
 
     if (mask.all { it }) return null
-    return IntermediateHoldChoice(targetHeld = mask, reason = modeReason)
+    return BotHoldChoice(targetHeld = mask, reason = modeReason)
   }
 
   private fun finalTurnFourOfAKindMask(
@@ -315,7 +298,7 @@ internal class IntermediateHoldPolicy(
     context: BotTurnContext,
     pace: UpperBonusPace,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     val face = context.faceCounts.keys.single()
     val open = context.openCategories
     val mask =
@@ -333,13 +316,13 @@ internal class IntermediateHoldPolicy(
             scoreboard,
           )
       }
-    return IntermediateHoldChoice(
+    return BotHoldChoice(
       targetHeld = mask,
       reason =
         if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-          IntermediateHoldReason.COMEBACK_SWING
+          BotHoldReason.COMEBACK_SWING
         } else {
-          IntermediateHoldReason.STANDARD
+          BotHoldReason.STANDARD
         },
     )
   }
@@ -348,7 +331,7 @@ internal class IntermediateHoldPolicy(
     context: BotTurnContext,
     bonusAlive: Boolean,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     val face = context.faceCounts.entries.firstOrNull { it.value == 4 }?.key ?: return null
     val open = context.openCategories
 
@@ -357,19 +340,19 @@ internal class IntermediateHoldPolicy(
       val upperBonusHold = bonusAlive && face >= 4 && YahtzeeCategory.forFace(face) in open
       val reason =
         when {
-          scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> IntermediateHoldReason.COMEBACK_SWING
-          upperBonusHold -> IntermediateHoldReason.CHASE_UPPER_BONUS
-          else -> IntermediateHoldReason.STANDARD
+          scoreboard.mode == ScoreboardMode.COMEBACK_SWING -> BotHoldReason.COMEBACK_SWING
+          upperBonusHold -> BotHoldReason.CHASE_UPPER_BONUS
+          else -> BotHoldReason.STANDARD
         }
-      return IntermediateHoldChoice(
+      return BotHoldChoice(
         targetHeld = mask,
         reason = reason,
-        upperBonusFace = if (reason == IntermediateHoldReason.CHASE_UPPER_BONUS) face else null,
+        upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) face else null,
       )
     }
 
     if (YahtzeeCategory.FULL_HOUSE in open) {
-      return IntermediateHoldChoice(
+      return BotHoldChoice(
         targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, face, count = 3),
       )
     }
@@ -380,16 +363,16 @@ internal class IntermediateHoldPolicy(
   private fun chooseConsecutiveFourStraightHold(
     context: BotTurnContext,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     if (YahtzeeCategory.LARGE_STRAIGHT !in context.openCategories) return null
     val run = findFirstRun(context, FOUR_STRAIGHT_RUNS) ?: return null
-    return IntermediateHoldChoice(
+    return BotHoldChoice(
       targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, run),
       reason =
         if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-          IntermediateHoldReason.COMEBACK_SWING
+          BotHoldReason.COMEBACK_SWING
         } else {
-          IntermediateHoldReason.STANDARD
+          BotHoldReason.STANDARD
         },
     )
   }
@@ -399,7 +382,7 @@ internal class IntermediateHoldPolicy(
     bonusAlive: Boolean,
     behindBonusPace: Boolean,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     val face = context.faceCounts.entries.firstOrNull { it.value == 3 }?.key ?: return null
     val open = context.openCategories
     if (!hasAnyMultipleCategory(face, open)) return null
@@ -414,14 +397,14 @@ internal class IntermediateHoldPolicy(
         scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
           (YahtzeeCategory.YAHTZEE in open ||
             YahtzeeCategory.FOUR_OF_A_KIND in open ||
-            face >= 4) -> IntermediateHoldReason.COMEBACK_SWING
-        isUpperBonusTriple -> IntermediateHoldReason.CHASE_UPPER_BONUS
-        else -> IntermediateHoldReason.STANDARD
+            face >= 4) -> BotHoldReason.COMEBACK_SWING
+        isUpperBonusTriple -> BotHoldReason.CHASE_UPPER_BONUS
+        else -> BotHoldReason.STANDARD
       }
-    return IntermediateHoldChoice(
+    return BotHoldChoice(
       targetHeld = mask,
       reason = reason,
-      upperBonusFace = if (reason == IntermediateHoldReason.CHASE_UPPER_BONUS) face else null,
+      upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) face else null,
     )
   }
 
@@ -429,7 +412,7 @@ internal class IntermediateHoldPolicy(
     context: BotTurnContext,
     pairFaces: List<Int>,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     if (pairFaces.size != 2 || YahtzeeCategory.FULL_HOUSE !in context.openCategories) return null
     val open = context.openCategories
     val highPair = pairFaces.max()
@@ -452,21 +435,21 @@ internal class IntermediateHoldPolicy(
         !isPairFullyHeld(context, lowPair) &&
         hasUpperKindOrYahtzee(highPair, open)
     ) {
-      return IntermediateHoldChoice(
+      return BotHoldChoice(
         targetHeld = context.dice.map { it == highPair },
-        reason = IntermediateHoldReason.COMEBACK_SWING,
+        reason = BotHoldReason.COMEBACK_SWING,
       )
     }
 
     // Otherwise hold both pairs for Full House (25).
     val pairSet = pairFaces.toSet()
-    return IntermediateHoldChoice(
+    return BotHoldChoice(
       targetHeld = context.dice.map { it in pairSet },
       reason =
         if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-          IntermediateHoldReason.PROTECT_LEAD
+          BotHoldReason.PROTECT_LEAD
         } else {
-          IntermediateHoldReason.STANDARD
+          BotHoldReason.STANDARD
         },
     )
   }
@@ -478,7 +461,7 @@ internal class IntermediateHoldPolicy(
     behindBonusPace: Boolean,
     scoreboard: ScoreboardAssessment,
     random: Random,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     val open = context.openCategories
     val bestPairFace = selectBestPairFace(context, pairFaces, bonusAlive, random)
     val threeStraightRun =
@@ -509,15 +492,15 @@ internal class IntermediateHoldPolicy(
           !pairHeld
       ) {
         if (threeStraightRun != null && YahtzeeCategory.LARGE_STRAIGHT in open) {
-          return IntermediateHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, threeStraightRun),
-            reason = IntermediateHoldReason.COMEBACK_SWING,
+            reason = BotHoldReason.COMEBACK_SWING,
           )
         }
         if (6 in context.dice && YahtzeeCategory.SIXES in open && context.rollCount == 1) {
-          return IntermediateHoldChoice(
+          return BotHoldChoice(
             targetHeld = BotHoldMasks.stickyHoldFace(context.dice, context.held, 6, count = 1),
-            reason = IntermediateHoldReason.COMEBACK_SWING,
+            reason = BotHoldReason.COMEBACK_SWING,
           )
         }
       }
@@ -531,28 +514,27 @@ internal class IntermediateHoldPolicy(
         when {
           scoreboard.mode == ScoreboardMode.COMEBACK_SWING &&
             bestPairFace >= 5 &&
-            hasUpperKindOrYahtzee(bestPairFace, open) -> IntermediateHoldReason.COMEBACK_SWING
-          isUpperBonusPair -> IntermediateHoldReason.CHASE_UPPER_BONUS
+            hasUpperKindOrYahtzee(bestPairFace, open) -> BotHoldReason.COMEBACK_SWING
+          isUpperBonusPair -> BotHoldReason.CHASE_UPPER_BONUS
           scoreboard.mode == ScoreboardMode.PROTECT_LEAD && bestPairFace >= 4 ->
-            IntermediateHoldReason.PROTECT_LEAD
-          else -> IntermediateHoldReason.STANDARD
+            BotHoldReason.PROTECT_LEAD
+          else -> BotHoldReason.STANDARD
         }
-      return IntermediateHoldChoice(
+      return BotHoldChoice(
         targetHeld = context.dice.map { it == bestPairFace },
         reason = reason,
-        upperBonusFace =
-          if (reason == IntermediateHoldReason.CHASE_UPPER_BONUS) bestPairFace else null,
+        upperBonusFace = if (reason == BotHoldReason.CHASE_UPPER_BONUS) bestPairFace else null,
       )
     }
 
     return threeStraightRun?.let { run ->
-      IntermediateHoldChoice(
+      BotHoldChoice(
         targetHeld = BotHoldMasks.stickyHoldFaces(context.dice, context.held, run),
         reason =
           if (scoreboard.mode == ScoreboardMode.COMEBACK_SWING) {
-            IntermediateHoldReason.COMEBACK_SWING
+            BotHoldReason.COMEBACK_SWING
           } else {
-            IntermediateHoldReason.STANDARD
+            BotHoldReason.STANDARD
           },
       )
     }
@@ -562,7 +544,7 @@ internal class IntermediateHoldPolicy(
     context: BotTurnContext,
     bonusAlive: Boolean,
     scoreboard: ScoreboardAssessment,
-  ): IntermediateHoldChoice? {
+  ): BotHoldChoice? {
     val open = context.openCategories
 
     // 1. Highest open upper face (4..6, or any open upper when Chance is closed).
@@ -579,15 +561,15 @@ internal class IntermediateHoldPolicy(
         val reason =
           when {
             scoreboard.mode == ScoreboardMode.COMEBACK_SWING && highestOpenUpperFace >= 5 ->
-              IntermediateHoldReason.COMEBACK_SWING
-            isUpperBonus -> IntermediateHoldReason.CHASE_UPPER_BONUS
-            else -> IntermediateHoldReason.STANDARD
+              BotHoldReason.COMEBACK_SWING
+            isUpperBonus -> BotHoldReason.CHASE_UPPER_BONUS
+            else -> BotHoldReason.STANDARD
           }
-        return IntermediateHoldChoice(
+        return BotHoldChoice(
           targetHeld = mask,
           reason = reason,
           upperBonusFace =
-            if (reason == IntermediateHoldReason.CHASE_UPPER_BONUS) highestOpenUpperFace else null,
+            if (reason == BotHoldReason.CHASE_UPPER_BONUS) highestOpenUpperFace else null,
         )
       }
     }
@@ -597,20 +579,20 @@ internal class IntermediateHoldPolicy(
       val highMask = context.dice.map { it >= 5 }
       if (highMask.all { it }) return null
       if (highMask.any { it }) {
-        return IntermediateHoldChoice(
+        return BotHoldChoice(
           targetHeld = highMask,
           reason =
             if (scoreboard.mode == ScoreboardMode.PROTECT_LEAD) {
-              IntermediateHoldReason.PROTECT_LEAD
+              BotHoldReason.PROTECT_LEAD
             } else {
-              IntermediateHoldReason.STANDARD
+              BotHoldReason.STANDARD
             },
         )
       }
     }
 
     // 3. Reroll all 5 dice.
-    return IntermediateHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD)
+    return BotHoldChoice(targetHeld = YahtzeeRules.INITIAL_HELD)
   }
 
   private fun selectBestPairFace(

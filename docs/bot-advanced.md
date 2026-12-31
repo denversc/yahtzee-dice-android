@@ -3,7 +3,8 @@
 This document describes the behavior and recorded design decisions for the **Advanced** bot
 intelligence tier (`BotIntelligence.ADVANCED`), implemented in `AdvancedBotStrategy` alongside
 `AdvancedHoldPolicy`, `AdvancedScoringPolicy`, `AdvancedTemperamentProfile`, `UpperBonusPace`,
-`BotScoreboardAnalyzer`, `BotHoldMasks`, and `BotDecisionAnnotator` (`:bot` subproject).
+`BotScoreboardAnalyzer`, `BotHoldMasks`, `BotDecisionAnnotator`, and `BotEnrichedAnnotator` (`:bot`
+subproject).
 
 ## Overview & 5-Tier Bot Intelligence Ladder (`FiveTiers`)
 
@@ -16,14 +17,14 @@ Yahtzee rules in this app use standard 13-category scoring with the `+35` Upper 
 | 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_             | Pure random holds and category picks                                                                                                                                         | Implemented (`MonkeyBotStrategy`)                                                                   |
 | 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_           | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard                               | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))                         |
 | 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_     | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score                      | Implemented (`IntermediateBotStrategy`, pure logic; see [bot-intermediate.md](bot-intermediate.md)) |
-| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~232.0–232.5` _(`BALANCED`: `232.5`)_ | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic)                                                     |
+| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~231.4–232.0` _(`BALANCED`: `232.0`)_ | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic)                                                     |
 | 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~246–248` _(13-box optimum, target)_  | Full 13-round mastery                                                                                                                                                        | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)                 |
 
 ### Design Philosophy
 
-- **Calibrated veteran strength (`UpgradedHeuristics`, `~232.0–232.5` avg)**: Clearly stronger than
-  **Intermediate** (`202.1` `BALANCED`) by `+29.9` to `+30.4` points (`+30.4` on `BALANCED`),
-  securing the `+35` Upper Bonus in `54.3%–58.2%` of solo games (`55.7%` `BALANCED` vs.
+- **Calibrated veteran strength (`UpgradedHeuristics`, `~231.4–232.0` avg)**: Clearly stronger than
+  **Intermediate** (`202.1` `BALANCED`) by `+29.3` to `+29.9` points (`+29.9` on `BALANCED`),
+  securing the `+35` Upper Bonus in `53.1%–56.8%` of solo games (`53.1%` `BALANCED` vs.
   Intermediate's `4.5%`) while leaving crisp headroom below the `~246–248` theoretical **Expert** AI
   optimum. See [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) for exact
   `BotBenchmarkTest` results across all four hidden temperaments and multiplayer matchups.
@@ -35,7 +36,7 @@ Yahtzee rules in this app use standard 13-category scoring with the `+35` Upper 
   `AdvancedBotStrategy.decide` is reproducible, using `random` only on razor-thin utility ties
   (`TIE_EPSILON = 0.05f`, preferring a lone positive upper box while the Upper Bonus is alive) and
   equivalent `Yahtzee`/`Full House` pair ties (`selectBestPairFace`). All four temperaments stay
-  tightly clustered within `0.5` points of `BALANCED` (`232.0–232.5`).
+  tightly clustered within `0.6` points of `BALANCED` (`231.4–232.0`).
 
 ## Decision Flow (`UpgradedHeuristics`, `SqueezeEveryRoll`)
 
@@ -64,12 +65,14 @@ On each decision step (`rollCount` in `1..3`):
    open-ended 3-straight / `PreferHighSingles` / `RerollAllWeakPairs`, and fallback with Roll 1
    `6`-only `Chance` discipline and `2-die` straight seeds), building hold masks via `BotHoldMasks`
    (`Sticky`). Returns a type-safe `AdvancedHoldOutcome` (`Hold` or `ScoreImmediate`), committing
-   unimprovable hands (such as a 4-of-a-kind + `6` kicker, high `Three of a Kind` with two
-   qualifying kickers, or EV-dominant Round 13 `4oK`/`3oK`/`Chance` hands) directly to their target
-   category without falling through.
-5. **Enriched Annotation (`AddBreakFullHouseCue`, `HandPriority`)**: Layers
-   `BotIntent.BreakFullHouse(face)` (`HIGH`, `+400 ms`) and the 5 shared strategic cues over
-   `BotDecisionAnnotator` with `HandPriority` precedence for `BotTurnRunner` and `BotStatusCard`.
+   unimprovable or EV-dominant hands (such as five `5`s or Roll 2 five `4`s for `4oK`/`3oK` when
+   `Full House` is closed, a 4-of-a-kind + `6` kicker, high `Three of a Kind` with two qualifying
+   kickers, or EV-dominant Round 13 `4oK`/`3oK`/`Chance` hands) directly to their target category
+   without falling through.
+5. **Enriched Annotation (`AddBreakFullHouseCue`, `HandPriority`)**: Delegates to shared
+   `BotEnrichedAnnotator` (shared with Intermediate) to layer `BotIntent.BreakFullHouse(face)`
+   (`HIGH`, `+400 ms`) and the 5 shared strategic cues over `BotDecisionAnnotator` with
+   `HandPriority` precedence for `BotTurnRunner` and `BotStatusCard`.
 
 ## Pillar 1: Sharp Holds (`ReclaimSharpHolds`)
 
@@ -97,17 +100,22 @@ Intermediate:
     open `4`s+ pair on Roll 2.
 - **Open-ended 3-straights & `PreferHighSingles`**:
   - Open-ended 3-straights (`2-3-4` or `3-4-5`, ~`80%` hit rate) with `Small Straight` open beat
-    unheld `3`s pairs (unless behind bonus pace with `Threes` open), closed-upper `4`s/`5`s pairs,
-    and Roll 1 closed-upper `6`s pairs when `Large Straight` is also open.
-  - `PreferHighSingles` drops weak unheld pairs (`1`s/`2`s, or `3`s when `Threes` is closed) for:
-    - An open-ended 3-straight (`2-3-4` / `3-4-5`), or any Roll 1 3-straight off `1`s/`2`s when
-      `Small Straight` is open;
+    unheld `3`s pairs (unless behind bonus pace with `Threes` open or clinching `+35`), closed-upper
+    `4`s/`5`s pairs, and Roll 1 closed-upper `6`s pairs when `Large Straight` is also open.
+  - `PreferHighSingles` drops weak unheld pairs (`1`s/`2`s, or `3`s when `Threes` is closed)—unless
+    the pair already clinches the `+35` Upper Bonus (`pairClinchesBonus`) or `Ones` is the sole
+    remaining open upper category while `bonusAlive` (`keepLastOpenOnesForBonus`), both of which are
+    kept with `ChaseUpperBonus`—for:
+    - An open-ended 3-straight (`2-3-4` / `3-4-5`), or any Roll 1/2 3-straight (`1-2-3` / `4-5-6`)
+      off `1`s/`2`s when `Small Straight` is open (receiving Roll 2 handoffs cleanly from
+      `GappedStraights`' 3-straight yield);
     - A lone open `6` (outside `PROTECT_LEAD`, when `pair <= 2` or `bonusAlive`, on Roll 1 or on
       Roll 2 when `bonusAlive` and `Full House` is closed); or
     - A lone open `5` on Roll 1 while `bonusAlive` (outside `PROTECT_LEAD`, off `1`s or behind-pace
       `2`s).
-  - In `COMEBACK_SWING` (`COMEBACK_DROP_WEAK_PAIR_DEFICIT = 12`), drops an unheld `1`s–`3`s pair for
-    a 3-straight toward open `Large Straight` or an open `6` on Roll 1.
+  - In `COMEBACK_SWING` (`COMEBACK_DROP_WEAK_PAIR_DEFICIT = 12`), drops an unheld `1`s–`3`s pair
+    (unless `pairClinchesBonus`) for a 3-straight toward open `Large Straight` or an open `6` on
+    Roll 1.
 - **`UpperOverTwoPair`**:
   - On Roll 1 while `bonusAlive` (and outside `PROTECT_LEAD`), splits `Two Pair` to hold only the
     highest open high upper pair (`5`s or `6`s; also `4`s for `BONUS_MINDED`) rather than holding
@@ -115,12 +123,19 @@ Intermediate:
   - In `COMEBACK_SWING` (`COMEBACK_SPLIT_TWO_PAIR_DEFICIT = 10`), splits `Two Pair` to swing on a
     `5`s/`6`s pair whenever the low pair isn't already held and `Upper`, `3oK`, `4oK`, or `Yahtzee`
     is open.
-- **Low `4-of-a-kind` `Full House` splits & unimprovable quad guard**:
+- **Five-of-a-kind EV-dominant commits & low `4-of-a-kind` `Full House` splits**:
+  - When holding a five-of-a-kind with `Yahtzee`, matching Upper, and `Full House` closed and
+    `Four of a Kind` or `Three of a Kind` open, commits five `5`s (`25`) immediately on Rolls 1–2
+    and five `4`s (`20`) immediately on Roll 2 via `ScoreImmediate` (unless `COMEBACK_SWING` needs a
+    higher total to reach `pointsNeededToTieTarget`); on Roll 1, five `4`s rerolls 1 die for
+    `Four of a Kind` (`20.25` EV) or 2 dice for `Three of a Kind` (`20.50` EV).
   - When holding four `1`s or `2`s with `Yahtzee` and the matching upper box closed but `Full House`
     open, keeps 3 of the 4 dice (`BotHoldMasks.stickyHoldFace(..., count = 3)`) to roll a pair for
     `25` instead of settling for low `3oK`/`4oK` points.
   - In `COMEBACK_SWING`, avoids locking or holding an unwinnable low quad when even the maximum
-    score reachable from keeping those 4 dice leaves `pointsNeededToTieTarget` unreachable.
+    score reachable from keeping those 4 dice leaves `pointsNeededToTieTarget` unreachable—splitting
+    the quad to 3 dice (`ComebackSwing`) when `Full House` is open and keeps the target reachable
+    (`25 + maxRemainingGainExcluding({FULL_HOUSE}) >= needed`).
   - When holding an unimprovable 4-of-a-kind plus a `6` kicker with `Yahtzee`, matching Upper, and
     `Full House` all closed, commits `Four of a Kind` immediately via
     `AdvancedHoldOutcome.ScoreImmediate` instead of discarding the `6` or falling through; when only
@@ -139,8 +154,10 @@ Intermediate:
     `Four of a Kind`, `Full House`, or `Yahtzee`, holds only `6`s rather than locking mixed
     `5`s+`6`s into `Chance`; on Roll 2 or `PROTECT_LEAD` keeps `>= 4`, otherwise `>= 5`.
   - When only straight boxes remain applicable in fallback, keeps a tight `2-die` straight seed
-    (`findBestStraightWindow(minDistinct = 2, maxSpan = 2)` over `3..5`, `2..4`, `4..6`, `1..3`,
-    preferring adjacent middle seeds like `3-4`, `2-3`, `4-5`).
+    (`findBestStraightWindow(minDistinct = 2, maxSpan = 2)` over `3..5`, `2..4`, `4..6`, `1..3`),
+    ranking interior adjacent pairs (`2-3`, `3-4`, `4-5`) above 2-way interior seeds (`2-4`, `3-5`),
+    which in turn outrank 1-way end-caps (`1-2`, `1-3`, `4-6`, `5-6`); when only straight scoring
+    applies, `BotDecisionAnnotator` tags straight-only `[5, 6]` seeds as `ChaseStraight`.
 - **Round 13 exact `finalTurnChanceMask` (and dedicated final-turn holds)**:
   - On Round 13 (`isFinalTurn`), runs dedicated single-category logic for every category:
     - `finalTurnFourOfAKindMask` guards quads by target feasibility (`4 * face + 6 >= needed`) so
@@ -156,7 +173,9 @@ Intermediate:
       sum to `needed` (for example, needing `27` on `5-5-5-5-6` keeps three `5`s + the `6` and
       rerolls one `5`). Otherwise keeps `>= 5` on Roll 1 or when needing `>= 24`, else `>= 4`; if
       all 5 dice meet `minKeep` (without being all `6`s), rerolls a single lowest die (preferring an
-      unheld die, right-to-left).
+      unheld die, right-to-left), and then whenever `needed != null` runs a reachability loop
+      unholding the lowest held die(s) until `sumHeld + 6 * unheldCount >= needed` (so Roll 2
+      `4-4-4-4-1` or `4-4-4-4-4` needing `23` keeps `4-4-4` and rerolls 2 dice).
 
 ### Sticky Holds (`Sticky`, `LeftToRight`, `UnholdFirst`)
 
@@ -171,24 +190,24 @@ spot—Advanced actively breaks made Full Houses whenever holding the 3 matching
 stronger expected value or is needed to climb the scoreboard
 (`AdvancedScoringPolicy.shouldBreakFullHouse`):
 
-| Context          | Roll   | Triple Face  | Condition to Break Made `Full House (25)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ---------------- | ------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROTECT_LEAD`   | Any    | Any          | **Never breaks** — always banks the guaranteed `25`                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `COMEBACK_SWING` | 1 or 2 | `1`s–`6`s    | `pointsNeededToTieTarget > 25`, banking `25` still leaves `projectTypicalFinish(cardAfterFullHouse) < targetScore` (otherwise falls through to `NEUTRAL` rules), **and** a live higher-upside box (`> 25` from the triple: `Yahtzee 50`, `4oK` for `5`s/`6`s, or matching Upper via realistic `4×`—allowing `5×` only when banking `25` + `4×` cannot reach `needed`) satisfies the non-mandatory-leg theorem: reaches `needed` **without** `Full House (25)` while banking `25` cannot reach `needed` without that box |
-| `NEUTRAL`        | 1      | `5`s or `6`s | `turnsRemaining >= 4` (Rounds 1–10) **and** any of: (a) matching Upper open & `bonusAlive`; (b) `6`s with `Sixes` open & (`4oK` or `Yahtzee` open); or (c) `6`s with `4oK` & `Yahtzee` open                                                                                                                                                                                                                                                                                                                             |
-| `NEUTRAL`        | 2      | `6`s only    | `turnsRemaining >= 4`, `Sixes` open, `bonusAlive`, **and** (`pace.parDelta < 0`, **or** `BONUS_MINDED`, **or** `AGGRESSIVE` with both `Four of a Kind` & `Yahtzee` open)                                                                                                                                                                                                                                                                                                                                                |
-| `NEUTRAL`        | 1 or 2 | `1`s–`4`s    | **Never breaks** in normal play                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Context          | Roll   | Triple Face  | Condition to Break Made `Full House (25)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------- | ------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROTECT_LEAD`   | Any    | Any          | **Never breaks** — always banks the guaranteed `25`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `COMEBACK_SWING` | 1 or 2 | `1`s–`6`s    | `pointsNeededToTieTarget > 25`, banking `25` still leaves `projectTypicalFinish(cardAfterFullHouse) < targetScore`, **and** a live higher-upside box (`> 25` from the triple: `Yahtzee 50`, `4oK` for `5`s/`6`s, or matching Upper via realistic `4×`—allowing `5×` only when banking `25` + `4×` cannot reach `needed`) satisfies the non-mandatory-leg theorem (reaches `needed` **without** `Full House (25)` while banking `25` cannot reach `needed` without that box). Otherwise falls through monotonically to the `NEUTRAL` rules below (allowing EV-positive `5`s/`6`s breaks in Rounds 9–10 when `turnsRemaining >= 4`, while returning `false` in Rounds 11–13 to preserve mandatory-leg protections) |
+| `NEUTRAL`        | 1      | `5`s or `6`s | `turnsRemaining >= 4` (Rounds 1–10) **and** any of: (a) matching Upper open & `bonusAlive`; (b) `6`s with `Sixes` open & (`4oK` or `Yahtzee` open); or (c) `6`s with `4oK` & `Yahtzee` open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `NEUTRAL`        | 2      | `6`s only    | `turnsRemaining >= 4`, `Sixes` open, `bonusAlive`, **and** (`pace.parDelta < 0`, **or** `BONUS_MINDED`, **or** `AGGRESSIVE` with both `Four of a Kind` & `Yahtzee` open)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `NEUTRAL`        | 1 or 2 | `1`s–`4`s    | **Never breaks** in normal play                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 - Whenever `shouldBreakFullHouse` triggers, `earlyStop` declines `Full House (25)` and
   `AdvancedHoldPolicy` holds the 3 matching triple dice (`context.dice.map { it == tripleFace }`)
-  with `AdvancedHoldReason.BREAK_FULL_HOUSE`, emitting `BotIntent.BreakFullHouse(tripleFace)` at
+  with `BotHoldReason.BREAK_FULL_HOUSE`, emitting `BotIntent.BreakFullHouse(tripleFace)` at
   `BotDecisionPacing.HIGH` (`+400 ms`).
 
 ## Pillar 3: Dropping Dead Low Pairs (`RerollAllWeakPairs`)
 
 When `Full House` is already closed, clinging to a weak low pair on Roll 1 wastes a full turn
 chasing low-ceiling scores. On Roll 1 (outside `PROTECT_LEAD`, with an unheld pair) when
-`Full House` is closed, Advanced treats `1`s, `2`s (subject to the late-bonus exception below), and
+`Full House` is closed, Advanced treats `1`s, `2`s (subject to the bonus exceptions below), and
 closed-`Threes` `3`s as dead low pairs:
 
 1. Pivots to any 3-straight draw (`3..5`, `2..4`, `4..6`, `1..3`) if present;
@@ -197,9 +216,11 @@ closed-`Threes` `3`s as dead low pairs:
    high-value box remains open (`HIGH_VALUE_REROLL_BOXES`: `Fours`, `Fives`, `Sixes`,
    `Small Straight`, `Large Straight`, `Four of a Kind`).
 
-- **Late open `Twos` protection (`keepOpenTwosForBonus`)**: A pair of `2`s is **not** tossed when
-  `bonusAlive`, `Twos` is still open, and `Fours`, `Fives`, and `Sixes` are all already filled—so
-  Advanced protects the final upper points needed to cross `63`.
+- **Upper Bonus low-pair protections**: A low pair is **never** tossed (or dropped in
+  `PreferHighSingles`) when it immediately clinches the `+35` Upper Bonus (`pairClinchesBonus`),
+  when `Ones` is the sole open upper box while `bonusAlive` (`keepLastOpenOnesForBonus`), or for an
+  open `Twos` pair once `Fours`, `Fives`, and `Sixes` are all filled while `bonusAlive`
+  (`keepOpenTwosForBonus`)—keeping clinching pairs and last-open `Ones` tagged `ChaseUpperBonus`.
 
 ## Pillar 4: Clinical Roll 3 Valuation, Upper Bonus & `Chance` (`ClinicalRoll3AndBonus`)
 
@@ -311,8 +332,9 @@ stronger kickers, `Full House`, `Large Straight`, or `Yahtzee`, stopping early *
 7. Single-remaining-`Chance` all-`5`s/`6`s guard (unless `COMEBACK_SWING` still needs more points
    and at least one `5` can be rerolled); or
 8. A type-safe `AdvancedHoldOutcome.ScoreImmediate` commit from `AdvancedHoldPolicy.chooseHold`
-   (such as an unimprovable 4-of-a-kind + `6` kicker, high `Three of a Kind` with two qualifying
-   kickers, or EV-dominant Round 13 `4oK`/`3oK`/`Chance` hands).
+   (such as EV-dominant five `5`s or Roll 2 five `4`s for `4oK`/`3oK`, an unimprovable 4-of-a-kind +
+   `6` kicker, high `Three of a Kind` with two qualifying kickers, or EV-dominant Round 13
+   `4oK`/`3oK`/`Chance` hands).
 
 ## Multiplayer Scoreboard Awareness (`LateGame`, `ReuseIntermediate`)
 
@@ -376,6 +398,8 @@ kicker holds and 5-of-a-kind splits—plus Intermediate's 5 strategic cues: `Cha
 
 ### `HandPriority` Precedence & Suspense Pacing (`BeforeOnly`, `KeepSnappy`)
 
+Implemented once in shared `BotEnrichedAnnotator` for both Intermediate and Advanced:
+
 - **Holding precedence**:
   1. `BreakFullHouse(face)` (`HIGH`, `+400 ms`) always takes top priority whenever `CalculatedBreak`
      breaks a made Full House—even during `COMEBACK_SWING`—so the bold break is unmistakably
@@ -408,27 +432,27 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematic
 | `Monkey`                  | `97.2`          | `-104.9`                      | `0.0%`                   | `17.4`       | `—`        | `0`                       |
 | `Beginner`                | `165.1`         | `-37.0`                       | `0.3%`                   | `17.8`       | `2.02`     | `0`                       |
 | `Intermediate (BALANCED)` | `202.1`         | `—`                           | `4.5%`                   | `21.7`       | `1.47`     | `0`                       |
-| `Advanced (BALANCED)`     | **`232.5`**     | **`+30.4`**                   | **`55.7%`**              | `21.4`       | `1.75`     | `135`                     |
-| `Advanced (AGGRESSIVE)`   | **`232.0`**     | **`+29.9`**                   | **`55.1%`**              | `21.4`       | `1.73`     | `207`                     |
-| `Advanced (CONSERVATIVE)` | **`232.1`**     | **`+30.0`**                   | **`54.3%`**              | `21.2`       | `1.73`     | `125`                     |
-| `Advanced (BONUS_MINDED)` | **`232.3`**     | **`+30.2`**                   | **`58.2%`**              | `21.4`       | `1.76`     | `215`                     |
+| `Advanced (BALANCED)`     | **`232.0`**     | **`+29.9`**                   | **`53.1%`**              | `21.5`       | `1.72`     | `131`                     |
+| `Advanced (AGGRESSIVE)`   | **`231.7`**     | **`+29.7`**                   | **`54.8%`**              | `21.5`       | `1.76`     | `209`                     |
+| `Advanced (CONSERVATIVE)` | **`231.4`**     | **`+29.3`**                   | **`53.4%`**              | `21.2`       | `1.77`     | `105`                     |
+| `Advanced (BONUS_MINDED)` | **`231.9`**     | **`+29.8`**                   | **`56.8%`**              | `21.4`       | `1.78`     | `233`                     |
 
-- Every Advanced temperament decisively outscores Intermediate (`202.1`) by `+29.9` to `+30.4`
-  points, stays tightly clustered within `0.5` points of `BALANCED`, earns the `+35` Upper Bonus in
-  over half of all games (`54.3%–58.2%` vs. Intermediate's `4.5%`), and fires `BreakFullHouse`
-  naturally (`125–215` triggers per `2,000` solo games).
-- Notice Advanced's higher average zero count (`1.73–1.76` vs. Intermediate's `1.47`): that reflects
+- Every Advanced temperament decisively outscores Intermediate (`202.1`) by `+29.3` to `+29.9`
+  points, stays tightly clustered within `0.6` points of `BALANCED`, earns the `+35` Upper Bonus in
+  over half of all games (`53.1%–56.8%` vs. Intermediate's `4.5%`), and fires `BreakFullHouse`
+  naturally (`105–233` triggers per `2,000` solo games).
+- Notice Advanced's higher average zero count (`1.72–1.78` vs. Intermediate's `1.47`): that reflects
   ruthless `SmartDumps`—deliberately sacrificing `Yahtzee = 0` or a cheap upper box to protect high
   upper boxes (`+35` bonus) and `Chance`.
-- Sitting cleanly at `~232.0–232.5` delivers crisp, well-spaced progression across the entire 5-tier
+- Sitting cleanly at `~231.4–232.0` delivers crisp, well-spaced progression across the entire 5-tier
   ladder: `97 → 165 (+68) → 202 (+37) → 232 (+30) → ~246–248`.
 
 ### Multiplayer Head-to-Head Matchups
 
 | Format                                                      | Sample Size    | Seed           | Result                                                         |
 | ----------------------------------------------------------- | -------------- | -------------- | -------------------------------------------------------------- |
-| 2-Player (`1 Advanced` vs. `1 Intermediate`, alt. 1st turn) | `1,500` games  | `Random(5050)` | **71.8%** Advanced win rate (`1,077/1,500`, `13` ties)         |
-| 4-Player 2v2 (`2 Advanced` vs. `2 Intermediate`)            | `1,000` tables | `Random(9090)` | **74.2%** Advanced 1st-place (or tied 1st-place) (`742/1,000`) |
+| 2-Player (`1 Advanced` vs. `1 Intermediate`, alt. 1st turn) | `1,500` games  | `Random(5050)` | **70.9%** Advanced win rate (`1,063/1,500`, `15` ties)         |
+| 4-Player 2v2 (`2 Advanced` vs. `2 Intermediate`)            | `1,000` tables | `Random(9090)` | **74.6%** Advanced 1st-place (or tied 1st-place) (`746/1,000`) |
 
 ## Tier Routing (`KeepMonkey`)
 
