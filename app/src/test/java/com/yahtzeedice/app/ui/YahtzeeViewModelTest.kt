@@ -1552,4 +1552,68 @@ class YahtzeeViewModelTest {
       restoredPersistence.savedSessions.last().botPersonalities shouldBe
         mapOf(0 to BeginnerPersonality.SAFE_SCORER)
     }
+
+  @Test
+  fun playAgainAndStartGameFromSetupMidBotSuspenseDelayRestartBotRunnerCleanly() = runTest {
+    val timing = BotTurnTiming()
+    // Roll 1 in game 1 rolls Yahtzee -> enters PEAK suspense delay before scoring.
+    // Roll 1 in game 2 (after playAgain) and game 3 (after startGameFromSetup) also roll Yahtzee.
+    val rolls = ArrayDeque(listOf(6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4))
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          state = botGame,
+          settings = AppSettings(rollAnimationEnabled = true),
+          botPersonalities = mapOf(0 to BeginnerPersonality.BALANCED),
+        ),
+      )
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = timing,
+        nextDie = { rolls.removeFirst() },
+      )
+    advanceUntilIdle()
+
+    viewModel.setBotExecutionActive(true)
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    // Settle Roll 1 and advance 100 ms into game 1's PEAK suspense delay (before scoring).
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(timing.postSettleDelayMs + 100L)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.game.players[0].scores.isEmpty() shouldBe true
+
+    // Resetting mid-suspense via playAgain() cancels the stale coroutine and starts game 2 cleanly.
+    viewModel.playAgain()
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.game.dice shouldBe listOf(5, 5, 5, 5, 5)
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(timing.postSettleDelayMs + 100L)
+    runCurrent()
+    viewModel.uiState.value.game.players[0].scores.isEmpty() shouldBe true
+
+    // Resetting mid-suspense via startGameFromSetup() also restarts cleanly and completes the turn.
+    viewModel.startGameFromSetup()
+    advanceTimeBy(timing.turnStartDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.rollCount shouldBe 1
+    viewModel.uiState.value.game.dice shouldBe listOf(4, 4, 4, 4, 4)
+    viewModel.onRollAnimationSettled(1)
+    advanceTimeBy(timing.postSettleDelayMs + timing.peakSuspenseDelayMs)
+    runCurrent()
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
+    viewModel.uiState.value.game.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
+  }
 }

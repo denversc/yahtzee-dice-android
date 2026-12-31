@@ -261,7 +261,7 @@ class YahtzeeViewModel(
           lastPlayers = sanitizedPlayers,
           botPersonalities = dealtPersonalities,
         )
-      syncBotRunnerLocked()
+      restartBotRunnerLocked()
     }
     persistSession()
   }
@@ -300,38 +300,34 @@ class YahtzeeViewModel(
   }
 
   fun playAgain() {
-    val started =
-      synchronized(stateLock) {
-        val current = _uiState.value
-        if (current.game.players.isEmpty()) return
-        val newGame = YahtzeeRules.playAgain(current.game)
-        val players = newGame.players.map { SetupPlayer(name = it.name, type = it.type) }
-        val dealtPersonalities =
-          BeginnerPersonality.assignForPlayers(newGame.players, random = botRandom)
-        botPersonalities = dealtPersonalities
-        _settledRollSequence.value = newGame.rollSequence
-        activeBotIntent = null
-        _uiState.value =
-          current.copy(
-            game = newGame,
-            setupPlayers = players,
-            canCancelSetup = false,
-            lastScoredCells = emptyList(),
-            botStatusText = null,
-          )
-        latestSession =
-          SessionRecord(
-            state = newGame,
-            lastScoredCells = emptyList(),
-            lastPlayers = players,
-            botPersonalities = dealtPersonalities,
-          )
-        syncBotRunnerLocked()
-        true
-      }
-    if (started) {
-      persistSession()
+    synchronized(stateLock) {
+      val current = _uiState.value
+      if (current.game.players.isEmpty()) return
+      val newGame = YahtzeeRules.playAgain(current.game)
+      val players = newGame.players.map { SetupPlayer(name = it.name, type = it.type) }
+      val dealtPersonalities =
+        BeginnerPersonality.assignForPlayers(newGame.players, random = botRandom)
+      botPersonalities = dealtPersonalities
+      _settledRollSequence.value = newGame.rollSequence
+      activeBotIntent = null
+      _uiState.value =
+        current.copy(
+          game = newGame,
+          setupPlayers = players,
+          canCancelSetup = false,
+          lastScoredCells = emptyList(),
+          botStatusText = null,
+        )
+      latestSession =
+        SessionRecord(
+          state = newGame,
+          lastScoredCells = emptyList(),
+          lastPlayers = players,
+          botPersonalities = dealtPersonalities,
+        )
+      restartBotRunnerLocked()
     }
+    persistSession()
   }
 
   fun roll() {
@@ -473,6 +469,12 @@ class YahtzeeViewModel(
       state.game.phase == GamePhase.PLAYING &&
       state.game.isCurrentPlayerBot
 
+  private fun restartBotRunnerLocked() {
+    botRunnerJob?.cancel()
+    botRunnerJob = null
+    syncBotRunnerLocked()
+  }
+
   private fun syncBotRunnerLocked() {
     val shouldRun = shouldRunBotsLocked(_uiState.value)
     if (!shouldRun) {
@@ -490,11 +492,10 @@ class YahtzeeViewModel(
       while (true) {
         val snapshot =
           synchronized(stateLock) {
-            if (!shouldRunBotsLocked(_uiState.value)) return
+            if (botRunnerJob !== currentJob || !shouldRunBotsLocked(_uiState.value)) return
             _uiState.value
           }
         val game = snapshot.game
-        val intelligence = game.currentPlayer?.botIntelligence ?: return
 
         if (game.rollCount == 0) {
           val startDelayMs =
@@ -510,13 +511,14 @@ class YahtzeeViewModel(
 
         waitForRollVisualReadability(game.rollSequence)
 
-        val (stateForDecision, personality) =
+        val (stateForDecision, intelligence, personality) =
           synchronized(stateLock) {
-            if (!shouldRunBotsLocked(_uiState.value)) return
+            if (botRunnerJob !== currentJob || !shouldRunBotsLocked(_uiState.value)) return
             val currentGame = _uiState.value.game
+            val tier = currentGame.currentPlayer?.botIntelligence ?: return
             val assigned =
               botPersonalities[currentGame.currentPlayerIndex] ?: BeginnerPersonality.BALANCED
-            currentGame to assigned
+            Triple(currentGame, tier, assigned)
           }
         if (stateForDecision.rollCount <= 0) continue
 
@@ -527,6 +529,8 @@ class YahtzeeViewModel(
             val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
             if (decision.intent != null) {
               publishBotIntent(decision.intent)
+            } else if (suspenseDelayMs > 0L) {
+              publishBotIntent(null)
             }
             if (suspenseDelayMs > 0L) {
               delay(suspenseDelayMs)
