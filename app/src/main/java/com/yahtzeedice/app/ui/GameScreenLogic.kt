@@ -92,14 +92,16 @@ internal data class RollPreviewState(
 /**
  * Returns the index of the first player whose [PlayerScorecard.upperBonus] transitioned from `0` to
  * `> 0` when the player count matches, or `null` on initial load, player count change, undo, or
- * restart.
+ * restart. When [includeBots] is `false`, bot seats are skipped while human seats still celebrate.
  */
 internal fun detectNewUpperBonusPlayer(
   previousBonuses: List<Int>,
   players: List<PlayerScorecard>,
+  includeBots: Boolean = true,
 ): Int? {
   if (previousBonuses.size != players.size) return null
   for (i in players.indices) {
+    if (!includeBots && players[i].isBot) continue
     if (previousBonuses[i] == 0 && players[i].upperBonus > 0) {
       return i
     }
@@ -112,7 +114,11 @@ internal fun detectNewUpperBonusPlayer(
  *
  * In single-player mode or when all players tie on [GamePhase.GAME_OVER], returns [emptySet].
  */
-internal fun highlightedPlayerIndices(game: YahtzeeGameState): Set<Int> {
+internal fun highlightedPlayerIndices(
+  game: YahtzeeGameState,
+  isBlankInstantStart: Boolean = false,
+): Set<Int> {
+  if (isBlankInstantStart) return emptySet()
   val playerCount = game.players.size
   return when {
     playerCount <= 1 -> emptySet()
@@ -147,7 +153,17 @@ internal data class GameTopBarModel(
   val showBotChrome: Boolean,
 )
 
-internal fun gameTopBarModel(game: YahtzeeGameState): GameTopBarModel {
+internal fun gameTopBarModel(
+  game: YahtzeeGameState,
+  isBlankInstantStart: Boolean = false,
+): GameTopBarModel {
+  if (isBlankInstantStart) {
+    return GameTopBarModel(
+      title = GameTopBarTitle.Yahtzee,
+      botTier = null,
+      showBotChrome = false,
+    )
+  }
   val isMultiplayerGameOver = game.phase == GamePhase.GAME_OVER && game.players.size > 1
   val currentPlayer = game.currentPlayer
   val title =

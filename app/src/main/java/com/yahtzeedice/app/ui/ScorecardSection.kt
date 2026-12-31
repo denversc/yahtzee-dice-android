@@ -142,14 +142,16 @@ internal fun ScorecardSection(
   modifier: Modifier = Modifier,
   activePlayerPalette: PlayerAccentPalette? = null,
   turnTransitionAnimationEnabled: Boolean = true,
+  isBlankInstantStart: Boolean = false,
 ) {
   val isDark = LocalIsDarkTheme.current
   val fontScale = LocalDensity.current.fontScale
   val verticalScroll = rememberScrollState()
   val playerCount = game.players.size.coerceAtLeast(1)
   val isSinglePlayer = playerCount == 1
-  val activePlayerIndex = if (game.phase == GamePhase.PLAYING) game.currentPlayerIndex else -1
-  val highlightedPlayers = highlightedPlayerIndices(game)
+  val activePlayerIndex =
+    if (game.phase == GamePhase.PLAYING && !isBlankInstantStart) game.currentPlayerIndex else -1
+  val highlightedPlayers = highlightedPlayerIndices(game, isBlankInstantStart = isBlankInstantStart)
   val columnAccentColor = activePlayerPalette?.accent ?: MaterialTheme.colorScheme.primary
   val columnOnAccentColor = activePlayerPalette?.onAccent ?: MaterialTheme.colorScheme.onPrimary
   val columnContainerColor =

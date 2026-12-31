@@ -48,6 +48,7 @@ class GameStateStoreTest {
         botThinkingAnimationEnabled = false,
         bots =
           BotSettings(
+            animateTurns = false,
             commentaryEnabled = false,
           ),
         vibration =

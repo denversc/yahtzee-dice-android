@@ -119,6 +119,7 @@ fun SettingsScreen(
               onUpdateVibration = { transform ->
                 onUpdateSettings { it.copy(vibration = transform(it.vibration)) }
               },
+              animateBotTurns = settings.bots.animateTurns,
             )
           SettingsSubpage.SOUND ->
             SoundSettingsPage(

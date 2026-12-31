@@ -48,6 +48,7 @@ internal enum class FeedbackAction(
 internal fun VibrationSettingsPage(
   settings: VibrationSettings,
   onUpdateVibration: ((VibrationSettings) -> VibrationSettings) -> Unit,
+  animateBotTurns: Boolean = true,
 ) {
   val actionRows =
     actionFeedbackToggleItems(
@@ -63,6 +64,8 @@ internal fun VibrationSettingsPage(
       subtitle = stringResource(R.string.settings_vibrate_after_bot_subtitle),
       checked = settings.afterBotTurn,
       onToggle = { onUpdateVibration { it.copy(afterBotTurn = !it.afterBotTurn) } },
+      enabled = animateBotTurns,
+      disabledNote = stringResource(R.string.settings_requires_animate_bot_turns),
     )
   ToggleSwitchGroup(items = actionRows + afterBotTurnRow)
 }

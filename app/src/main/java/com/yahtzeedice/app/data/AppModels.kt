@@ -17,6 +17,7 @@ enum class ThemeMode {
 
 @Serializable
 data class BotSettings(
+  @SerialName("animate_turns") val animateTurns: Boolean = true,
   @SerialName("commentary_enabled") val commentaryEnabled: Boolean = true,
 )
 
