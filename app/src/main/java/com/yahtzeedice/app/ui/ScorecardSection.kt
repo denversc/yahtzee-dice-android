@@ -5,7 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SmartToy
@@ -35,12 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
@@ -72,6 +70,8 @@ import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
  */
 private class ColumnOutlineCoords {
   var sectionRootOffset: Offset = Offset.Zero
+  var headerTopInRoot: Float = Float.NaN
+  var headerBottomInRoot: Float = Float.NaN
   var upperCardTopInRoot: Float = Float.NaN
   var totalCardBottomInRoot: Float = Float.NaN
   val columnLeftInRoot: MutableList<Float> = mutableListOf()
@@ -80,6 +80,13 @@ private class ColumnOutlineCoords {
   fun updateSectionRoot(offset: Offset): Boolean {
     if (sectionRootOffset == offset) return false
     sectionRootOffset = offset
+    return true
+  }
+
+  fun updateHeaderBounds(topInRoot: Float, bottomInRoot: Float): Boolean {
+    if (headerTopInRoot == topInRoot && headerBottomInRoot == bottomInRoot) return false
+    headerTopInRoot = topInRoot
+    headerBottomInRoot = bottomInRoot
     return true
   }
 
@@ -141,12 +148,14 @@ internal fun ScorecardSection(
 
   var fromPlayerIndex by remember { mutableIntStateOf(activePlayerIndex) }
   var fromAccentColor by remember { mutableStateOf(columnAccentColor) }
+  var fromOnAccentColor by remember { mutableStateOf(columnOnAccentColor) }
   var fromContainerColor by remember { mutableStateOf(columnContainerColor) }
   var transitionIsForward by remember { mutableStateOf(true) }
   var transitionIsWrap by remember { mutableStateOf(false) }
   val transitionProgress = remember { Animatable(1f) }
   var trackedActiveIndex by remember { mutableIntStateOf(activePlayerIndex) }
   var trackedAccentColor by remember { mutableStateOf(columnAccentColor) }
+  var trackedOnAccentColor by remember { mutableStateOf(columnOnAccentColor) }
   var trackedContainerColor by remember { mutableStateOf(columnContainerColor) }
 
   val isPendingTransition =
@@ -160,6 +169,7 @@ internal fun ScorecardSection(
   val effectiveProgress = if (isPendingTransition) 0f else transitionProgress.value
   val effectiveFromIndex = if (isPendingTransition) trackedActiveIndex else fromPlayerIndex
   val effectiveFromAccent = if (isPendingTransition) trackedAccentColor else fromAccentColor
+  val effectiveFromOnAccent = if (isPendingTransition) trackedOnAccentColor else fromOnAccentColor
   val effectiveFromContainer =
     if (isPendingTransition) trackedContainerColor else fromContainerColor
   val effectiveIsWrap =
@@ -201,9 +211,11 @@ internal fun ScorecardSection(
   LaunchedEffect(activePlayerIndex, playerCount, turnTransitionAnimationEnabled) {
     val prev = trackedActiveIndex
     val prevColor = trackedAccentColor
+    val prevOnAccent = trackedOnAccentColor
     val prevContainer = trackedContainerColor
     trackedActiveIndex = activePlayerIndex
     trackedAccentColor = columnAccentColor
+    trackedOnAccentColor = columnOnAccentColor
     trackedContainerColor = columnContainerColor
 
     if (
@@ -215,6 +227,7 @@ internal fun ScorecardSection(
     ) {
       fromPlayerIndex = activePlayerIndex
       fromAccentColor = columnAccentColor
+      fromOnAccentColor = columnOnAccentColor
       fromContainerColor = columnContainerColor
       transitionIsWrap = false
       transitionProgress.snapTo(1f)
@@ -225,6 +238,7 @@ internal fun ScorecardSection(
     val isWrapBackward = prev == 0 && activePlayerIndex == playerCount - 1
     fromPlayerIndex = prev
     fromAccentColor = prevColor
+    fromOnAccentColor = prevOnAccent
     fromContainerColor = prevContainer
     transitionIsWrap = isWrapForward || isWrapBackward
     transitionIsForward =
@@ -349,13 +363,17 @@ internal fun ScorecardSection(
             }
           },
       ) {
-        fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHighlightFrames(
+        fun DrawScope.drawHighlightFrames(
           drawFill: Boolean,
           drawOutline: Boolean,
         ) {
           // Read layout tick so Compose redraws when measured column bounds change.
           @Suppress("UNUSED_EXPRESSION") outlineLayoutTick
           val rootOffset = outlineCoords.sectionRootOffset
+          val headerTop = outlineCoords.headerTopInRoot - rootOffset.y
+          val headerBottom = outlineCoords.headerBottomInRoot - rootOffset.y
+          val hasHeaderBounds =
+            !headerTop.isNaN() && !headerBottom.isNaN() && headerBottom > headerTop
           val upperTop = outlineCoords.upperCardTopInRoot - rootOffset.y
           val totalBottom = outlineCoords.totalCardBottomInRoot - rootOffset.y
           if (upperTop.isNaN() || totalBottom.isNaN() || totalBottom <= upperTop) return
@@ -384,6 +402,16 @@ internal fun ScorecardSection(
                 size = frameSize,
                 cornerRadius = corner,
               )
+              if (hasHeaderBounds) {
+                val pillHeight = (headerBottom - headerTop).coerceAtLeast(1f)
+                val pillCorner = CornerRadius(pillHeight * 0.5f, pillHeight * 0.5f)
+                drawRoundRect(
+                  color = outlineColor,
+                  topLeft = Offset(left, headerTop),
+                  size = Size(width = width.coerceAtLeast(1f), height = pillHeight),
+                  cornerRadius = pillCorner,
+                )
+              }
             }
             if (drawOutline) {
               drawRoundRect(
@@ -482,13 +510,31 @@ internal fun ScorecardSection(
           val totalCardModifier =
             if (metrics.useScroll) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f)
 
+          val isHeaderTransitioning =
+            playerCount > 1 &&
+              game.phase == GamePhase.PLAYING &&
+              turnTransitionAnimationEnabled &&
+              effectiveFromIndex in 0 until playerCount &&
+              activePlayerIndex in 0 until playerCount &&
+              effectiveFromIndex != activePlayerIndex &&
+              effectiveProgress < 1f
+
           MultiplayerHeaderStrip(
             players = game.players,
             highlightedPlayerIndices = highlightedPlayers,
-            highlightContainerColor = columnAccentColor,
+            activePlayerIndex = activePlayerIndex,
+            fromPlayerIndex = effectiveFromIndex,
+            isTransitioning = isHeaderTransitioning,
+            transitionProgress = effectiveProgress,
             highlightContentColor = columnOnAccentColor,
+            fromHighlightContentColor = effectiveFromOnAccent,
             iconColWidth = metrics.iconColWidthDp.dp,
             headerFontSize = metrics.headerFontSizeSp.sp,
+            onHeaderBoundsPositioned = { topInRoot, bottomInRoot ->
+              if (outlineCoords.updateHeaderBounds(topInRoot, bottomInRoot)) {
+                outlineLayoutTick++
+              }
+            },
           )
 
           UpperScorecardCard(
@@ -523,16 +569,22 @@ internal fun ScorecardSection(
 private fun MultiplayerHeaderStrip(
   players: List<PlayerScorecard>,
   highlightedPlayerIndices: Set<Int>,
-  highlightContainerColor: Color,
+  activePlayerIndex: Int,
+  fromPlayerIndex: Int,
+  isTransitioning: Boolean,
+  transitionProgress: Float,
   highlightContentColor: Color,
+  fromHighlightContentColor: Color,
   iconColWidth: Dp,
   headerFontSize: TextUnit,
+  onHeaderBoundsPositioned: (Float, Float) -> Unit,
 ) {
   val playerCount = players.size
   val headerLabels = multiplayerHeaderLabels(players)
   val botIconSize =
     with(LocalDensity.current) { (headerFontSize * 1.05f).toDp() }.coerceIn(10.dp, 16.dp)
   val botColumnDescription = stringResource(R.string.cd_bot_column)
+  val inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
   val headerTextStyle =
     MaterialTheme.typography.labelMedium.copy(
       fontSize = headerFontSize,
@@ -542,48 +594,54 @@ private fun MultiplayerHeaderStrip(
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
+    modifier =
+      Modifier.fillMaxWidth().padding(horizontal = 1.dp).onGloballyPositioned { coords ->
+        val top = coords.positionInRoot().y
+        onHeaderBoundsPositioned(top, top + coords.size.height)
+      },
   ) {
     Spacer(modifier = Modifier.width(iconColWidth))
     players.forEachIndexed { index, card ->
       val isHighlighted = index in highlightedPlayerIndices
       val headerLabel = headerLabels[index]
       val contentColor =
-        if (isHighlighted) highlightContentColor else MaterialTheme.colorScheme.onSurfaceVariant
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.Center,
-          modifier =
-            Modifier.clip(RoundedCornerShape(99.dp))
-              .background(if (isHighlighted) highlightContainerColor else Color.Transparent)
-              .padding(
-                horizontal = if (playerCount >= 3) 4.dp else 12.dp,
-                vertical = 3.dp,
-              ),
-        ) {
-          if (card.isBot) {
-            Icon(
-              imageVector = Icons.Rounded.SmartToy,
-              contentDescription = botColumnDescription,
-              tint = contentColor,
-              modifier = Modifier.size(botIconSize),
-            )
-            Spacer(modifier = Modifier.width(if (playerCount >= 3) 2.dp else 4.dp))
-          }
-          Text(
-            text = headerLabel,
-            style = headerTextStyle,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            color = contentColor,
-          )
+        when {
+          isTransitioning && index == fromPlayerIndex ->
+            lerp(fromHighlightContentColor, inactiveContentColor, transitionProgress)
+          isTransitioning && index == activePlayerIndex ->
+            lerp(inactiveContentColor, highlightContentColor, transitionProgress)
+          isTransitioning -> inactiveContentColor
+          isHighlighted -> highlightContentColor
+          else -> inactiveContentColor
         }
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier =
+          Modifier.weight(1f)
+            .padding(
+              horizontal = if (playerCount >= 3) 4.dp else 12.dp,
+              vertical = 4.dp,
+            ),
+      ) {
+        if (card.isBot) {
+          Icon(
+            imageVector = Icons.Rounded.SmartToy,
+            contentDescription = botColumnDescription,
+            tint = contentColor,
+            modifier = Modifier.size(botIconSize),
+          )
+          Spacer(modifier = Modifier.width(if (playerCount >= 3) 3.dp else 4.dp))
+        }
+        Text(
+          text = headerLabel,
+          style = headerTextStyle,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          color = contentColor,
+        )
       }
     }
   }
