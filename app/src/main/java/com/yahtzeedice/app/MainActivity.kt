@@ -131,6 +131,7 @@ private fun YahtzeeApp(
                   onNameChange = viewModel::updateSetupPlayerName,
                   onTypeChange = viewModel::updateSetupPlayerType,
                   onColorChange = viewModel::updateSetupPlayerColor,
+                  onMovePlayer = viewModel::moveSetupPlayer,
                   onAddHuman = viewModel::addSetupHuman,
                   onAddBot = viewModel::addSetupBot,
                   onRemovePlayer = viewModel::removeSetupPlayer,

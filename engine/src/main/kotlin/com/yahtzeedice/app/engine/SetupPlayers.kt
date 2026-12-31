@@ -69,6 +69,16 @@ object SetupPlayers {
     return players.toMutableList().apply { this[index] = this[index].copy(colorIndex = normalized) }
   }
 
+  fun movePlayer(players: List<SetupPlayer>, fromIndex: Int, toIndex: Int): List<SetupPlayer> {
+    if (fromIndex !in players.indices || toIndex !in players.indices || fromIndex == toIndex) {
+      return players
+    }
+    return players.toMutableList().apply {
+      val moved = removeAt(fromIndex)
+      add(toIndex, moved)
+    }
+  }
+
   fun removePlayer(players: List<SetupPlayer>, index: Int): List<SetupPlayer> {
     if (!canRemove(players) || index !in players.indices) return players
     return players.toMutableList().apply { removeAt(index) }

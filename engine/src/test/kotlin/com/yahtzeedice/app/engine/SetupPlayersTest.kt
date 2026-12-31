@@ -136,6 +136,22 @@ class SetupPlayersTest {
   }
 
   @Test
+  fun movePlayerReordersAndIgnoresInvalidOrNoOpIndices() {
+    val players =
+      listOf(
+        SetupPlayer("Alice", PlayerType.Human, colorIndex = 0),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY), colorIndex = 1),
+        SetupPlayer("Bob", PlayerType.Human, colorIndex = 2),
+      )
+
+    SetupPlayers.movePlayer(players, 0, 2).map { it.name } shouldBe listOf("Bot 1", "Bob", "Alice")
+    SetupPlayers.movePlayer(players, 2, 0).map { it.name } shouldBe listOf("Bob", "Alice", "Bot 1")
+    assertSame(players, SetupPlayers.movePlayer(players, 1, 1))
+    assertSame(players, SetupPlayers.movePlayer(players, -1, 1))
+    assertSame(players, SetupPlayers.movePlayer(players, 0, 3))
+  }
+
+  @Test
   fun addHumanAndAddBotAtMaxPlayersReturnSameInstance() {
     val max = List(YahtzeeRules.MAX_PLAYERS) { SetupPlayer("Player ${it + 1}") }
     assertSame(max, SetupPlayers.addHuman(max))

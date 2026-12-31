@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
@@ -71,6 +71,7 @@ internal fun PlayerSetupRow(
   index: Int,
   isLast: Boolean,
   player: SetupPlayer,
+  canReorder: Boolean,
   stackTierChipBelow: Boolean,
   focusRequester: FocusRequester,
   autoFocusAndSelectAll: Boolean,
@@ -81,6 +82,8 @@ internal fun PlayerSetupRow(
   onTypeChange: (PlayerType) -> Unit,
   onColorChange: (Int) -> Unit,
   onRemove: () -> Unit,
+  modifier: Modifier = Modifier,
+  dragHandleModifier: Modifier = Modifier,
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
   var colorMenuExpanded by remember { mutableStateOf(false) }
@@ -89,19 +92,22 @@ internal fun PlayerSetupRow(
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
   ) {
-    Text(
-      text = stringResource(R.string.setup_player_index, index + 1),
-      style = MaterialTheme.typography.titleSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.End,
-      maxLines = 1,
-      softWrap = false,
-      modifier = Modifier.width(20.dp),
-    )
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.size(width = 24.dp, height = 44.dp).then(dragHandleModifier),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.DragIndicator,
+        contentDescription = stringResource(R.string.cd_setup_reorder_player, index + 1),
+        tint =
+          MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canReorder) 1f else 0.35f),
+        modifier = Modifier.size(20.dp),
+      )
+    }
 
-    Spacer(modifier = Modifier.width(8.dp))
+    Spacer(modifier = Modifier.width(4.dp))
 
     if (tier != null) {
       BotSetupCard(

@@ -261,6 +261,10 @@ class YahtzeeViewModel(
     updateSetupPlayers { SetupPlayers.updateColor(it, index, colorIndex) }
   }
 
+  fun moveSetupPlayer(fromIndex: Int, toIndex: Int) {
+    updateSetupPlayers { SetupPlayers.movePlayer(it, fromIndex, toIndex) }
+  }
+
   fun removeSetupPlayer(index: Int) {
     updateSetupPlayers { SetupPlayers.removePlayer(it, index) }
   }

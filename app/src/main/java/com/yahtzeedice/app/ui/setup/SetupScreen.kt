@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.ui.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,17 +30,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.PlayerType
@@ -55,6 +65,7 @@ fun SetupScreen(
   onNameChange: (Int, String) -> Unit,
   onTypeChange: (Int, PlayerType) -> Unit,
   onColorChange: (Int, Int) -> Unit,
+  onMovePlayer: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
   onAddBot: () -> Unit,
   onRemovePlayer: (Int) -> Unit,
@@ -96,6 +107,7 @@ fun SetupScreen(
         onNameChange = onNameChange,
         onTypeChange = onTypeChange,
         onColorChange = onColorChange,
+        onMovePlayer = onMovePlayer,
         onAddHuman = onAddHuman,
         onAddBot = onAddBot,
         onRemovePlayer = onRemovePlayer,
@@ -149,14 +161,23 @@ private fun PlayerSetupCard(
   onNameChange: (Int, String) -> Unit,
   onTypeChange: (Int, PlayerType) -> Unit,
   onColorChange: (Int, Int) -> Unit,
+  onMovePlayer: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
   onAddBot: () -> Unit,
   onRemovePlayer: (Int) -> Unit,
 ) {
   val focusManager = LocalFocusManager.current
-  val fontScale = LocalDensity.current.fontScale
+  val density = LocalDensity.current
+  val fontScale = density.fontScale
+  val haptics = LocalHapticFeedback.current
+  val rowGapPx = with(density) { 10.dp.toPx() }
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
   var pendingAutoFocusIndex by remember { mutableStateOf<Int?>(null) }
+  var draggingIndex by remember { mutableStateOf<Int?>(null) }
+  var dragOffsetY by remember { mutableFloatStateOf(0f) }
+  val rowHeightsPx = remember { mutableStateMapOf<Int, Int>() }
+  val latestPlayers by rememberUpdatedState(players)
+  val latestOnMovePlayer by rememberUpdatedState(onMovePlayer)
 
   ElevatedCard(
     shape = RoundedCornerShape(20.dp),
@@ -202,30 +223,111 @@ private fun PlayerSetupCard(
           )
         } else {
           val lastHumanIndex = players.indexOfLast { !it.isBot }
+          val canReorder = players.size > 1
           players.forEachIndexed { index, player ->
             val nextHumanIndex = (index + 1..players.lastIndex).firstOrNull { !players[it].isBot }
-            PlayerSetupRow(
-              index = index,
-              isLast = index == lastHumanIndex,
-              player = player,
-              stackTierChipBelow = stackCompact,
-              focusRequester = focusRequesters[index],
-              autoFocusAndSelectAll = index == pendingAutoFocusIndex,
-              onAutoFocusHandled = {
-                if (pendingAutoFocusIndex == index) {
-                  pendingAutoFocusIndex = null
+            val isDragging = draggingIndex == index
+            val dragHandleModifier =
+              if (canReorder) {
+                Modifier.pointerInput(index) {
+                  detectVerticalDragGestures(
+                    onDragStart = {
+                      focusManager.clearFocus()
+                      draggingIndex = index
+                      dragOffsetY = 0f
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    onDragEnd = {
+                      draggingIndex = null
+                      dragOffsetY = 0f
+                    },
+                    onDragCancel = {
+                      draggingIndex = null
+                      dragOffsetY = 0f
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                      change.consume()
+                      var currentIdx = draggingIndex ?: return@detectVerticalDragGestures
+                      dragOffsetY += dragAmount
+                      while (currentIdx < latestPlayers.lastIndex) {
+                        val nextHeight =
+                          rowHeightsPx[currentIdx + 1]?.toFloat()
+                            ?: rowHeightsPx[currentIdx]?.toFloat()
+                            ?: break
+                        val stride = nextHeight + rowGapPx
+                        if (dragOffsetY >= stride / 2f) {
+                          latestOnMovePlayer(currentIdx, currentIdx + 1)
+                          currentIdx++
+                          draggingIndex = currentIdx
+                          dragOffsetY -= stride
+                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else {
+                          break
+                        }
+                      }
+                      while (currentIdx > 0) {
+                        val prevHeight =
+                          rowHeightsPx[currentIdx - 1]?.toFloat()
+                            ?: rowHeightsPx[currentIdx]?.toFloat()
+                            ?: break
+                        val stride = prevHeight + rowGapPx
+                        if (dragOffsetY <= -stride / 2f) {
+                          latestOnMovePlayer(currentIdx, currentIdx - 1)
+                          currentIdx--
+                          draggingIndex = currentIdx
+                          dragOffsetY += stride
+                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else {
+                          break
+                        }
+                      }
+                    },
+                  )
                 }
-              },
-              onNextFocus = { nextHumanIndex?.let { focusRequesters[it].requestFocus() } },
-              onDoneFocus = { focusManager.clearFocus() },
-              onNameChange = { onNameChange(index, it) },
-              onTypeChange = { onTypeChange(index, it) },
-              onColorChange = { onColorChange(index, it) },
-              onRemove = {
-                pendingAutoFocusIndex = null
-                onRemovePlayer(index)
-              },
-            )
+              } else {
+                Modifier
+              }
+
+            Box(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .zIndex(if (isDragging) 1f else 0f)
+                  .onSizeChanged { rowHeightsPx[index] = it.height }
+                  .graphicsLayer {
+                    translationY = if (isDragging) dragOffsetY else 0f
+                    val scale = if (isDragging) 1.02f else 1f
+                    scaleX = scale
+                    scaleY = scale
+                    shadowElevation = if (isDragging) 10f else 0f
+                  },
+            ) {
+              PlayerSetupRow(
+                index = index,
+                isLast = index == lastHumanIndex,
+                player = player,
+                canReorder = canReorder,
+                dragHandleModifier = dragHandleModifier,
+                stackTierChipBelow = stackCompact,
+                focusRequester = focusRequesters[index],
+                autoFocusAndSelectAll = index == pendingAutoFocusIndex,
+                onAutoFocusHandled = {
+                  if (pendingAutoFocusIndex == index) {
+                    pendingAutoFocusIndex = null
+                  }
+                },
+                onNextFocus = { nextHumanIndex?.let { focusRequesters[it].requestFocus() } },
+                onDoneFocus = { focusManager.clearFocus() },
+                onNameChange = { onNameChange(index, it) },
+                onTypeChange = { onTypeChange(index, it) },
+                onColorChange = { onColorChange(index, it) },
+                onRemove = {
+                  pendingAutoFocusIndex = null
+                  draggingIndex = null
+                  dragOffsetY = 0f
+                  onRemovePlayer(index)
+                },
+              )
+            }
           }
         }
 
