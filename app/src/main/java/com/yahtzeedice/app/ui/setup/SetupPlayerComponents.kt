@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -160,14 +159,6 @@ private fun HumanSetupField(
       }
     },
     singleLine = true,
-    leadingIcon = {
-      Icon(
-        imageVector = Icons.Rounded.Person,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(20.dp),
-      )
-    },
     label = { Text(stringResource(R.string.setup_player_field_label)) },
     keyboardOptions =
       KeyboardOptions(
