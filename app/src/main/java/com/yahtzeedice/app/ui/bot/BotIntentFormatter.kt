@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.ui
+package com.yahtzeedice.app.ui.bot
 
 import com.yahtzeedice.app.bot.BotIntent
 import kotlin.random.Random

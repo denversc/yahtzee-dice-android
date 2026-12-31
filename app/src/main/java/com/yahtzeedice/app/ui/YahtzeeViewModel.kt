@@ -23,6 +23,8 @@ import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.bot.BotIntentFormatter
+import com.yahtzeedice.app.ui.bot.CuratedBotIntentFormatter
 import kotlin.random.Random
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext

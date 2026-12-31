@@ -97,6 +97,7 @@ import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.bot.BotBorderTraceShaderController
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 

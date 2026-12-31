@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.ui
+package com.yahtzeedice.app.ui.bot
 
 import android.graphics.RuntimeShader
 import androidx.compose.ui.graphics.Color

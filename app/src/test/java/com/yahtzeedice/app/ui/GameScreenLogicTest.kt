@@ -9,6 +9,9 @@ import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.bot.BORDER_TRACE_HEAD_SPAN
+import com.yahtzeedice.app.ui.bot.BORDER_TRACE_TAIL_SPAN
+import com.yahtzeedice.app.ui.bot.borderTraceRibbonEnvelope
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.floats.shouldBeGreaterThanOrEqual

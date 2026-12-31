@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.ui
+package com.yahtzeedice.app.ui.bot
 
 import androidx.compose.ui.graphics.Color
 import com.yahtzeedice.app.engine.YahtzeeGameState
