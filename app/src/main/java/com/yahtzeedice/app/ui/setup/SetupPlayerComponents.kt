@@ -64,8 +64,8 @@ import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.ui.bot.BotTierBadge
-import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.bot.presentation
+import com.yahtzeedice.app.ui.harmonizedPlayerAccentPalette
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
 @Composable
@@ -325,12 +325,12 @@ private fun rememberPlayerPalettes() =
     val isDark = LocalIsDarkTheme.current
     remember(primary, onPrimary, primaryContainer, onPrimaryContainer, isDark) {
       List(SetupPlayers.COLOR_SLOT_COUNT) { slot ->
-        harmonizedBotAccentPalette(
+        harmonizedPlayerAccentPalette(
           primary = primary,
           onPrimary = onPrimary,
           primaryContainer = primaryContainer,
           onPrimaryContainer = onPrimaryContainer,
-          botOrdinal = slot,
+          colorSlot = slot,
           isDark = isDark,
         )
       }

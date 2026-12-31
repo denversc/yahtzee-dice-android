@@ -62,7 +62,6 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
-import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.help.ScoringHelpTarget
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
@@ -141,7 +140,7 @@ internal fun ScorecardSection(
   onScoreCategory: (YahtzeeCategory) -> Unit,
   onRowLongPress: (ScoringHelpTarget) -> Unit,
   modifier: Modifier = Modifier,
-  activeBotPalette: BotAccentPalette? = null,
+  activePlayerPalette: PlayerAccentPalette? = null,
   turnTransitionAnimationEnabled: Boolean = true,
 ) {
   val isDark = LocalIsDarkTheme.current
@@ -151,10 +150,10 @@ internal fun ScorecardSection(
   val isSinglePlayer = playerCount == 1
   val activePlayerIndex = if (game.phase == GamePhase.PLAYING) game.currentPlayerIndex else -1
   val highlightedPlayers = highlightedPlayerIndices(game)
-  val columnAccentColor = activeBotPalette?.accent ?: MaterialTheme.colorScheme.primary
-  val columnOnAccentColor = activeBotPalette?.onAccent ?: MaterialTheme.colorScheme.onPrimary
+  val columnAccentColor = activePlayerPalette?.accent ?: MaterialTheme.colorScheme.primary
+  val columnOnAccentColor = activePlayerPalette?.onAccent ?: MaterialTheme.colorScheme.onPrimary
   val columnContainerColor =
-    activeBotPalette?.container ?: MaterialTheme.colorScheme.primaryContainer
+    activePlayerPalette?.container ?: MaterialTheme.colorScheme.primaryContainer
   val outlineCoords = remember { ColumnOutlineCoords() }
   var outlineLayoutTick by remember { mutableIntStateOf(0) }
 

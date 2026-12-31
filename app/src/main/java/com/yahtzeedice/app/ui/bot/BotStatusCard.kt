@@ -120,7 +120,7 @@ internal fun surfaceSweepColorStops(
 @Composable
 internal fun BotStatusCard(
   label: BotStatusLabel,
-  turnAnimationEnabled: Boolean,
+  thinkingAnimationEnabled: Boolean,
   modifier: Modifier = Modifier,
   turnTransitionAnimationEnabled: Boolean = true,
   accentColor: Color = MaterialTheme.colorScheme.primary,
@@ -139,7 +139,7 @@ internal fun BotStatusCard(
   // Smoothly crossfade BorderTrace and the SmartToy icon across consecutive bot handoffs while
   // SurfaceSweep washes across immediately in the incoming bot's target color.
   val animatedAccentColorState =
-    if (turnAnimationEnabled) {
+    if (thinkingAnimationEnabled) {
       animateColorAsState(
         targetValue = accentColor,
         animationSpec =
@@ -178,7 +178,7 @@ internal fun BotStatusCard(
     }
 
   val traceProgressState =
-    if (turnAnimationEnabled) {
+    if (thinkingAnimationEnabled) {
       val startOffsetMs = remember { borderTraceStartOffsetMs(initialBorderTraceProgress) }
       val infiniteTransition = rememberInfiniteTransition(label = "bot_border_trace")
       infiniteTransition.animateFloat(
@@ -230,7 +230,7 @@ internal fun BotStatusCard(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
-          .botHandoffSweep(
+          .turnStartSheen(
             enabledProvider = { latestSweepEnabled },
             sweepProgress = sweepProgress,
             sweepStops = sweepStops,
@@ -295,7 +295,7 @@ private fun Modifier.botBorderTrace(
   }
 }
 
-private fun Modifier.botHandoffSweep(
+private fun Modifier.turnStartSheen(
   enabledProvider: () -> Boolean,
   sweepProgress: Animatable<Float, AnimationVector1D>,
   sweepStops: Array<Pair<Float, Color>>,

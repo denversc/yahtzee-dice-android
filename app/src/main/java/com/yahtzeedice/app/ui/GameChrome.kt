@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotTierBadge
 import com.yahtzeedice.app.ui.bot.TURN_SHEEN_SWEEP_DURATION_MS
 import com.yahtzeedice.app.ui.bot.TurnSheenEasing
@@ -83,7 +82,7 @@ internal fun GameTopBar(
   onNewGameClick: () -> Unit,
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
-  botAccentPalette: BotAccentPalette? = null,
+  playerAccentPalette: PlayerAccentPalette? = null,
 ) {
   val model = gameTopBarModel(game)
   val titleText = resolveGameTopBarTitle(model.title)
@@ -102,7 +101,7 @@ internal fun GameTopBar(
         Icon(
           imageVector = Icons.Rounded.SmartToy,
           contentDescription = stringResource(R.string.cd_bot_player),
-          tint = botAccentPalette?.accent ?: MaterialTheme.colorScheme.primary,
+          tint = playerAccentPalette?.accent ?: MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(22.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -121,9 +120,9 @@ internal fun GameTopBar(
           BotTierBadge(
             tier = tier,
             containerColor =
-              botAccentPalette?.container ?: MaterialTheme.colorScheme.primaryContainer,
+              playerAccentPalette?.container ?: MaterialTheme.colorScheme.primaryContainer,
             contentColor =
-              botAccentPalette?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+              playerAccentPalette?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
           )
         }
       }

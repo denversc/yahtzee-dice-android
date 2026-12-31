@@ -23,8 +23,8 @@
   <string name="settings_turn_transition_animation_subtitle">Animate the column highlight and action bar sheen on turn changes</string>
   <string name="settings_bot_commentary_label">Bot Commentary</string>
   <string name="settings_bot_commentary_subtitle">Show what bots are aiming for during their turns</string>
-  <string name="settings_bot_turn_animation_label">Bot Thinking Animation</string>
-  <string name="settings_bot_turn_animation_subtitle">Animate the bot status border while a bot is playing</string>
+  <string name="settings_bot_thinking_animation_label">Bot Thinking Animation</string>
+  <string name="settings_bot_thinking_animation_subtitle">Animate the bot status border while a bot is playing</string>
   <string name="settings_feedback_roll_label">Roll Dice</string>
   <string name="settings_feedback_hold_label">Hold / Unhold Die</string>
   <string name="settings_feedback_score_label">Score Category</string>

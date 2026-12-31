@@ -43,9 +43,7 @@ import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
-import com.yahtzeedice.app.ui.bot.BotAccentPalette
 import com.yahtzeedice.app.ui.bot.BotStatusCard
-import com.yahtzeedice.app.ui.bot.harmonizedBotAccentPalette
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
 import com.yahtzeedice.app.ui.help.ScoringHelpTarget
@@ -234,7 +232,7 @@ fun GameScreen(
 
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
-  val activeBotPalette =
+  val activePlayerPalette =
     if (game.phase == GamePhase.PLAYING && game.currentPlayer != null) {
       val colorIndex = game.currentPlayer!!.colorIndex
       remember(
@@ -245,12 +243,12 @@ fun GameScreen(
         colorIndex,
         isDark,
       ) {
-        harmonizedBotAccentPalette(
+        harmonizedPlayerAccentPalette(
           primary = colorScheme.primary,
           onPrimary = colorScheme.onPrimary,
           primaryContainer = colorScheme.primaryContainer,
           onPrimaryContainer = colorScheme.onPrimaryContainer,
-          botOrdinal = colorIndex,
+          colorSlot = colorIndex,
           isDark = isDark,
         )
       }
@@ -270,7 +268,7 @@ fun GameScreen(
     Column(modifier = Modifier.fillMaxSize()) {
       GameTopBar(
         game = game,
-        botAccentPalette = activeBotPalette,
+        playerAccentPalette = activePlayerPalette,
         onUndo = {
           feedback.trigger(
             playSound = soundSettings.undoScore,
@@ -313,7 +311,7 @@ fun GameScreen(
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
           helpSheetTarget = target
         },
-        activeBotPalette = activeBotPalette,
+        activePlayerPalette = activePlayerPalette,
         turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         modifier =
           Modifier.weight(1f)
@@ -325,13 +323,13 @@ fun GameScreen(
       GameBottomSlot(
         game = game,
         rollAnimationEnabled = rollAnimationEnabled,
-        botTurnAnimationEnabled = settings.bots.turnAnimationEnabled,
+        botThinkingAnimationEnabled = settings.bots.turnAnimationEnabled,
         turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
         botStatusText = botStatusText,
         turnStartSequence = turnStartSequence,
         onConsumeBotTurnSheen = onConsumeBotTurnSheen,
         savedBorderTraceProgress = savedBorderTraceProgress,
-        activeBotPalette = activeBotPalette,
+        activePlayerPalette = activePlayerPalette,
         lastScoredCells = lastScoredCells,
         onSaveBorderTraceProgress = { savedBorderTraceProgress = it },
         onRollAnimationSettled = { settledSequence ->
@@ -379,13 +377,13 @@ fun GameScreen(
 private fun GameBottomSlot(
   game: YahtzeeGameState,
   rollAnimationEnabled: Boolean,
-  botTurnAnimationEnabled: Boolean,
+  botThinkingAnimationEnabled: Boolean,
   turnTransitionAnimationEnabled: Boolean,
   botStatusText: String?,
   turnStartSequence: Int,
   onConsumeBotTurnSheen: (Int) -> Boolean,
   savedBorderTraceProgress: Float,
-  activeBotPalette: BotAccentPalette?,
+  activePlayerPalette: PlayerAccentPalette?,
   lastScoredCells: List<LastScoredCell>,
   onSaveBorderTraceProgress: (Float) -> Unit,
   onRollAnimationSettled: (Int) -> Unit,
@@ -407,8 +405,8 @@ private fun GameBottomSlot(
 
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
-  val accentColor = activeBotPalette?.accent ?: colorScheme.primary
-  val onAccentColor = activeBotPalette?.onAccent ?: colorScheme.onPrimary
+  val accentColor = activePlayerPalette?.accent ?: colorScheme.primary
+  val onAccentColor = activePlayerPalette?.onAccent ?: colorScheme.onPrimary
   val dicePalette =
     if (game.showDiceBeforeRoll && game.players.isNotEmpty()) {
       val prevPlayerIndex =
@@ -423,17 +421,17 @@ private fun GameBottomSlot(
         prevColorIndex,
         isDark,
       ) {
-        harmonizedBotAccentPalette(
+        harmonizedPlayerAccentPalette(
           primary = colorScheme.primary,
           onPrimary = colorScheme.onPrimary,
           primaryContainer = colorScheme.primaryContainer,
           onPrimaryContainer = colorScheme.onPrimaryContainer,
-          botOrdinal = prevColorIndex,
+          colorSlot = prevColorIndex,
           isDark = isDark,
         )
       }
     } else {
-      activeBotPalette
+      activePlayerPalette
     }
   val diceAccentColor = dicePalette?.accent ?: accentColor
   val diceOnAccentColor = dicePalette?.onAccent ?: onAccentColor
@@ -459,7 +457,7 @@ private fun GameBottomSlot(
   if (game.isCurrentPlayerBot) {
     BotStatusCard(
       label = botStatusLabel(game = game, botStatusText = botStatusText),
-      turnAnimationEnabled = botTurnAnimationEnabled,
+      thinkingAnimationEnabled = botThinkingAnimationEnabled,
       turnTransitionAnimationEnabled = turnTransitionAnimationEnabled,
       accentColor = accentColor,
       turnStartSequence = turnStartSequence,
