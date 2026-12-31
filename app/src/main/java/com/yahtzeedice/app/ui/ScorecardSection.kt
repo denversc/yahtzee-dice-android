@@ -141,11 +141,13 @@ internal fun ScorecardSection(
 
   var fromPlayerIndex by remember { mutableIntStateOf(activePlayerIndex) }
   var fromAccentColor by remember { mutableStateOf(columnAccentColor) }
+  var fromContainerColor by remember { mutableStateOf(columnContainerColor) }
   var transitionIsForward by remember { mutableStateOf(true) }
   var transitionIsWrap by remember { mutableStateOf(false) }
   val transitionProgress = remember { Animatable(1f) }
   var trackedActiveIndex by remember { mutableIntStateOf(activePlayerIndex) }
   var trackedAccentColor by remember { mutableStateOf(columnAccentColor) }
+  var trackedContainerColor by remember { mutableStateOf(columnContainerColor) }
 
   val isPendingTransition =
     turnTransitionAnimationEnabled &&
@@ -158,6 +160,8 @@ internal fun ScorecardSection(
   val effectiveProgress = if (isPendingTransition) 0f else transitionProgress.value
   val effectiveFromIndex = if (isPendingTransition) trackedActiveIndex else fromPlayerIndex
   val effectiveFromAccent = if (isPendingTransition) trackedAccentColor else fromAccentColor
+  val effectiveFromContainer =
+    if (isPendingTransition) trackedContainerColor else fromContainerColor
   val effectiveIsWrap =
     if (isPendingTransition) {
       (trackedActiveIndex == playerCount - 1 && activePlayerIndex == 0) ||
@@ -176,26 +180,14 @@ internal fun ScorecardSection(
       transitionIsForward
     }
 
-  val baseActiveTint =
-    if (playerCount > 1) {
-      columnContainerColor.copy(alpha = if (isDark) 0.24f else 0.30f)
-    } else {
-      Color.Transparent
-    }
-  val animatedActiveTint =
-    if (playerCount > 1 && game.phase == GamePhase.PLAYING && turnTransitionAnimationEnabled) {
-      baseActiveTint.copy(alpha = baseActiveTint.alpha * effectiveProgress)
-    } else {
-      baseActiveTint
-    }
-
+  val activeFillAlpha = if (isDark) 0.24f else 0.30f
   val colors =
     ScorecardColors(
       cardBg = MaterialTheme.colorScheme.surface,
       cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
       dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
       bonusRowBg = MaterialTheme.colorScheme.surfaceContainerLow,
-      activeColumnTint = animatedActiveTint,
+      activeColumnTint = Color.Transparent,
       lastScoredRowTint =
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.16f),
       columnAccentColor = columnAccentColor,
@@ -204,8 +196,10 @@ internal fun ScorecardSection(
   LaunchedEffect(activePlayerIndex, playerCount, turnTransitionAnimationEnabled) {
     val prev = trackedActiveIndex
     val prevColor = trackedAccentColor
+    val prevContainer = trackedContainerColor
     trackedActiveIndex = activePlayerIndex
     trackedAccentColor = columnAccentColor
+    trackedContainerColor = columnContainerColor
 
     if (
       !turnTransitionAnimationEnabled ||
@@ -216,6 +210,7 @@ internal fun ScorecardSection(
     ) {
       fromPlayerIndex = activePlayerIndex
       fromAccentColor = columnAccentColor
+      fromContainerColor = columnContainerColor
       transitionIsWrap = false
       transitionProgress.snapTo(1f)
       return@LaunchedEffect
@@ -225,6 +220,7 @@ internal fun ScorecardSection(
     val isWrapBackward = prev == 0 && activePlayerIndex == playerCount - 1
     fromPlayerIndex = prev
     fromAccentColor = prevColor
+    fromContainerColor = prevContainer
     transitionIsWrap = isWrapForward || isWrapBackward
     transitionIsForward =
       when {
@@ -399,16 +395,30 @@ internal fun ScorecardSection(
             val halfStroke = strokePx * 0.5f
             val cornerPx = 12.dp.toPx()
 
-            fun drawColumnFrame(left: Float, width: Float, color: Color) {
+            fun drawColumnFrame(
+              left: Float,
+              width: Float,
+              outlineColor: Color,
+              fillColor: Color,
+            ) {
+              val corner = CornerRadius(cornerPx, cornerPx)
+              val topLeft = Offset(left + halfStroke, upperTop + halfStroke)
+              val frameSize =
+                Size(
+                  width = (width - strokePx).coerceAtLeast(1f),
+                  height = (totalBottom - upperTop - strokePx).coerceAtLeast(1f),
+                )
               drawRoundRect(
-                color = color,
-                topLeft = Offset(left + halfStroke, upperTop + halfStroke),
-                size =
-                  Size(
-                    width = (width - strokePx).coerceAtLeast(1f),
-                    height = (totalBottom - upperTop - strokePx).coerceAtLeast(1f),
-                  ),
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                color = fillColor,
+                topLeft = topLeft,
+                size = frameSize,
+                cornerRadius = corner,
+              )
+              drawRoundRect(
+                color = outlineColor,
+                topLeft = topLeft,
+                size = frameSize,
+                cornerRadius = corner,
                 style = Stroke(width = strokePx),
               )
             }
@@ -443,24 +453,26 @@ internal fun ScorecardSection(
               val fromWidth = (fromRight - fromLeft).coerceAtLeast(1f)
               val toWidth = (toRight - toLeft).coerceAtLeast(1f)
               val frameColor = lerp(effectiveFromAccent, columnAccentColor, t)
+              val fillColor =
+                lerp(effectiveFromContainer, columnContainerColor, t).copy(alpha = activeFillAlpha)
 
               clipRect(left = areaLeft, top = 0f, right = areaRight, bottom = size.height) {
                 if (effectiveIsWrap) {
                   if (effectiveIsForward) {
                     val exitLeft = fromLeft + (areaRight - fromLeft) * t
                     val enterLeft = (areaLeft - toWidth) + (toLeft - (areaLeft - toWidth)) * t
-                    drawColumnFrame(exitLeft, fromWidth, frameColor)
-                    drawColumnFrame(enterLeft, toWidth, frameColor)
+                    drawColumnFrame(exitLeft, fromWidth, frameColor, fillColor)
+                    drawColumnFrame(enterLeft, toWidth, frameColor, fillColor)
                   } else {
                     val exitLeft = fromLeft + ((areaLeft - fromWidth) - fromLeft) * t
                     val enterLeft = areaRight + (toLeft - areaRight) * t
-                    drawColumnFrame(exitLeft, fromWidth, frameColor)
-                    drawColumnFrame(enterLeft, toWidth, frameColor)
+                    drawColumnFrame(exitLeft, fromWidth, frameColor, fillColor)
+                    drawColumnFrame(enterLeft, toWidth, frameColor, fillColor)
                   }
                 } else {
                   val curLeft = fromLeft + (toLeft - fromLeft) * t
                   val curWidth = fromWidth + (toWidth - fromWidth) * t
-                  drawColumnFrame(curLeft, curWidth, frameColor)
+                  drawColumnFrame(curLeft, curWidth, frameColor, fillColor)
                 }
               }
             } else {
@@ -472,7 +484,13 @@ internal fun ScorecardSection(
                 val left = leftInRoot - rootOffset.x
                 val right = rightInRoot - rootOffset.x
                 if (right <= left) return@forEach
-                drawColumnFrame(left, right - left, columnAccentColor)
+                val restFill =
+                  if (playerCount > 1) {
+                    columnContainerColor.copy(alpha = activeFillAlpha)
+                  } else {
+                    Color.Transparent
+                  }
+                drawColumnFrame(left, right - left, columnAccentColor, restFill)
               }
             }
           }
