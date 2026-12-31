@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.ui.bot
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import kotlin.math.PI
@@ -21,12 +22,31 @@ private val BOT_ACCENT_HUE_OFFSETS_DEG = floatArrayOf(0f, 120f, 240f, 60f, 180f,
 private const val MONOCHROME_CHROMA_THRESHOLD = 0.055f
 private const val ACHROMATIC_HUE_THRESHOLD = 0.01f
 private const val FALLBACK_BASE_HUE_DEG = 255f
+private const val MIN_WCAG_CONTRAST_RATIO = 4.5f
+private const val TARGET_ADJUSTED_CONTRAST_RATIO = 4.52f
 
 internal data class OklchColor(
   val l: Float,
   val c: Float,
   val hDeg: Float,
 )
+
+/** Harmonized Material 3 token quartet for all bot-tinted chrome surfaces on a bot's turn. */
+@Immutable
+internal data class BotAccentPalette(
+  val accent: Color,
+  val onAccent: Color,
+  val container: Color,
+  val onContainer: Color,
+)
+
+private data class LinearRgb(
+  val r: Double,
+  val g: Double,
+  val b: Double,
+) {
+  fun isInGamut(): Boolean = r in -1e-6..1.000001 && g in -1e-6..1.000001 && b in -1e-6..1.000001
+}
 
 /**
  * Returns the 0-based ordinal of the current bot among all bots in [game] (ignoring human seats),
@@ -62,8 +82,7 @@ internal fun harmonizedBotAccentColor(
   if (slot == 0) return primary
 
   val oklch = srgbToOklch(primary)
-  val baseHue = if (oklch.c < ACHROMATIC_HUE_THRESHOLD) FALLBACK_BASE_HUE_DEG else oklch.hDeg
-  val targetHue = ((baseHue + BOT_ACCENT_HUE_OFFSETS_DEG[slot]) % 360f + 360f) % 360f
+  val targetHue = targetHueForPrimary(oklch, BOT_ACCENT_HUE_OFFSETS_DEG[slot])
 
   val targetL: Float
   val targetC: Float
@@ -81,6 +100,79 @@ internal fun harmonizedBotAccentColor(
     hDeg = targetHue,
     alpha = primary.alpha,
   )
+}
+
+/**
+ * Derives a contrast-safe Material 3 token quartet for the bot at [botOrdinal] (`0..5`).
+ *
+ * - Bot `0` returns [primary], [onPrimary], [primaryContainer], and [onPrimaryContainer] unchanged
+ *   so single-bot games match Material 3 tokens 100%.
+ * - Bots `1..5` harmonize all four tokens by the same perceptual OKLCH hue offset, handle
+ *   monochrome/near-grey schemes gracefully, and adjust foreground lightness only when needed so
+ *   WCAG relative-luminance contrast is at least `4.5:1` for `onAccent` on `accent` and
+ *   `onContainer` on `container`.
+ */
+internal fun harmonizedBotAccentPalette(
+  primary: Color,
+  onPrimary: Color,
+  primaryContainer: Color,
+  onPrimaryContainer: Color,
+  botOrdinal: Int,
+  isDark: Boolean,
+): BotAccentPalette {
+  val slot = Math.floorMod(botOrdinal, BOT_ACCENT_HUE_OFFSETS_DEG.size)
+  if (slot == 0) {
+    return BotAccentPalette(
+      accent = primary,
+      onAccent = onPrimary,
+      container = primaryContainer,
+      onContainer = onPrimaryContainer,
+    )
+  }
+
+  val hueOffsetDeg = BOT_ACCENT_HUE_OFFSETS_DEG[slot]
+  val primaryOklch = srgbToOklch(primary)
+  val isPrimaryMonochrome = primaryOklch.c < MONOCHROME_CHROMA_THRESHOLD
+  val targetHue = targetHueForPrimary(primaryOklch, hueOffsetDeg)
+
+  val accent = harmonizedBotAccentColor(primary, botOrdinal = slot, isDark = isDark)
+  val onAccent =
+    harmonizedForegroundColor(
+      foreground = onPrimary,
+      hueOffsetDeg = hueOffsetDeg,
+      fallbackTargetHueDeg = targetHue,
+      background = accent,
+    )
+  val container =
+    harmonizedContainerColor(
+      primaryContainer = primaryContainer,
+      hueOffsetDeg = hueOffsetDeg,
+      fallbackTargetHueDeg = targetHue,
+      isPrimaryMonochrome = isPrimaryMonochrome,
+    )
+  val onContainer =
+    harmonizedForegroundColor(
+      foreground = onPrimaryContainer,
+      hueOffsetDeg = hueOffsetDeg,
+      fallbackTargetHueDeg = targetHue,
+      background = container,
+    )
+
+  return BotAccentPalette(
+    accent = accent,
+    onAccent = onAccent,
+    container = container,
+    onContainer = onContainer,
+  )
+}
+
+/** Computes the WCAG 2.1 relative-luminance contrast ratio (`1f..21f`) between [a] and [b]. */
+internal fun wcagContrastRatio(a: Color, b: Color): Float {
+  val lumA = relativeLuminance(a)
+  val lumB = relativeLuminance(b)
+  val lighter = maxOf(lumA, lumB)
+  val darker = minOf(lumA, lumB)
+  return ((lighter + 0.05) / (darker + 0.05)).toFloat()
 }
 
 internal fun srgbToOklch(color: Color): OklchColor {
@@ -121,49 +213,177 @@ internal fun oklchToSrgbInGamut(
   val cosH = cos(hRad)
   val sinH = sin(hRad)
 
-  var chosenC = targetC
-  if (!isLinearSrgbInGamut(clampedL, chosenC, cosH, sinH)) {
+  var linear = oklchToLinearSrgb(clampedL, targetC, cosH, sinH)
+  if (!linear.isInGamut()) {
     var lo = 0.0
     var hi = targetC
     repeat(14) {
       val mid = 0.5 * (lo + hi)
-      if (isLinearSrgbInGamut(clampedL, mid, cosH, sinH)) {
+      if (oklchToLinearSrgb(clampedL, mid, cosH, sinH).isInGamut()) {
         lo = mid
       } else {
         hi = mid
       }
     }
-    chosenC = lo
+    linear = oklchToLinearSrgb(clampedL, lo, cosH, sinH)
   }
 
-  val labA = chosenC * cosH
-  val labB = chosenC * sinH
-  val lPrime = clampedL + 0.3963377774 * labA + 0.2158037573 * labB
-  val mPrime = clampedL - 0.1055613458 * labA - 0.0638541728 * labB
-  val sPrime = clampedL - 0.0894841775 * labA - 1.2914855480 * labB
-
-  val lLin = lPrime * lPrime * lPrime
-  val mLin = mPrime * mPrime * mPrime
-  val sLin = sPrime * sPrime * sPrime
-
-  val rLin = +4.0767416621 * lLin - 3.3077115913 * mLin + 0.2309699292 * sLin
-  val gLin = -1.2684380046 * lLin + 2.6097574011 * mLin - 0.3413193965 * sLin
-  val bLin = -0.0041960863 * lLin - 0.7034186147 * mLin + 1.7076147010 * sLin
-
   return Color(
-    red = linearToSrgbChannel(rLin).toFloat().coerceIn(0f, 1f),
-    green = linearToSrgbChannel(gLin).toFloat().coerceIn(0f, 1f),
-    blue = linearToSrgbChannel(bLin).toFloat().coerceIn(0f, 1f),
+    red = linearToSrgbChannel(linear.r).toFloat().coerceIn(0f, 1f),
+    green = linearToSrgbChannel(linear.g).toFloat().coerceIn(0f, 1f),
+    blue = linearToSrgbChannel(linear.b).toFloat().coerceIn(0f, 1f),
     alpha = alpha.coerceIn(0f, 1f),
   )
 }
 
-private fun isLinearSrgbInGamut(
+private fun targetHueForPrimary(primaryOklch: OklchColor, hueOffsetDeg: Float): Float {
+  val baseHue =
+    if (primaryOklch.c < ACHROMATIC_HUE_THRESHOLD) FALLBACK_BASE_HUE_DEG else primaryOklch.hDeg
+  return normalizeHueDeg(baseHue + hueOffsetDeg)
+}
+
+private fun normalizeHueDeg(hueDeg: Float): Float = ((hueDeg % 360f) + 360f) % 360f
+
+private fun harmonizedContainerColor(
+  primaryContainer: Color,
+  hueOffsetDeg: Float,
+  fallbackTargetHueDeg: Float,
+  isPrimaryMonochrome: Boolean,
+): Color {
+  val oklch = srgbToOklch(primaryContainer)
+  val targetHue =
+    if (oklch.c < ACHROMATIC_HUE_THRESHOLD) {
+      fallbackTargetHueDeg
+    } else {
+      normalizeHueDeg(oklch.hDeg + hueOffsetDeg)
+    }
+
+  val targetL: Float
+  val targetC: Float
+  if (isPrimaryMonochrome && oklch.c < MONOCHROME_CHROMA_THRESHOLD) {
+    targetL = oklch.l.coerceIn(0.28f, 0.93f)
+    targetC = if (targetL >= 0.65f) 0.045f else 0.09f
+  } else {
+    targetL = oklch.l
+    targetC = oklch.c
+  }
+
+  return oklchToSrgbInGamut(
+    l = targetL,
+    c = targetC,
+    hDeg = targetHue,
+    alpha = primaryContainer.alpha,
+  )
+}
+
+private fun harmonizedForegroundColor(
+  foreground: Color,
+  hueOffsetDeg: Float,
+  fallbackTargetHueDeg: Float,
+  background: Color,
+): Color {
+  val oklch = srgbToOklch(foreground)
+  val targetHue =
+    if (oklch.c < ACHROMATIC_HUE_THRESHOLD) {
+      fallbackTargetHueDeg
+    } else {
+      normalizeHueDeg(oklch.hDeg + hueOffsetDeg)
+    }
+  val harmonized =
+    if (oklch.c < ACHROMATIC_HUE_THRESHOLD) {
+      foreground
+    } else {
+      oklchToSrgbInGamut(
+        l = oklch.l,
+        c = oklch.c,
+        hDeg = targetHue,
+        alpha = foreground.alpha,
+      )
+    }
+  return ensureReadableForeground(
+    foreground = harmonized,
+    foregroundOklch = oklch,
+    foregroundHueDeg = targetHue,
+    background = background,
+  )
+}
+
+/**
+ * Verifies [foreground] meets WCAG AA (`>= 4.5:1`) contrast against [background], adjusting only
+ * OKLCH lightness when needed. Prefers the original light/dark polarity and switches polarity only
+ * when pure white/black in the original polarity cannot satisfy `4.5:1`.
+ */
+private fun ensureReadableForeground(
+  foreground: Color,
+  foregroundOklch: OklchColor,
+  foregroundHueDeg: Float,
+  background: Color,
+): Color {
+  if (wcagContrastRatio(foreground, background) >= MIN_WCAG_CONTRAST_RATIO) {
+    return foreground
+  }
+
+  val bgLum = relativeLuminance(background)
+  val fgLum = relativeLuminance(foreground)
+  val whiteCandidate = Color(1f, 1f, 1f, foreground.alpha)
+  val blackCandidate = Color(0f, 0f, 0f, foreground.alpha)
+
+  val preferLighter =
+    if (fgLum >= bgLum) {
+      wcagContrastRatio(whiteCandidate, background) >= TARGET_ADJUSTED_CONTRAST_RATIO
+    } else {
+      wcagContrastRatio(blackCandidate, background) < TARGET_ADJUSTED_CONTRAST_RATIO
+    }
+
+  val bgL = srgbToOklch(background).l.coerceIn(0f, 1f)
+  val fgL = foregroundOklch.l.coerceIn(0f, 1f)
+
+  return if (preferLighter) {
+    var lo = if (fgLum >= bgLum) fgL else bgL
+    var hi = 1f
+    var best = whiteCandidate
+    repeat(16) {
+      val mid = 0.5f * (lo + hi)
+      val candidate = oklchToSrgbInGamut(mid, foregroundOklch.c, foregroundHueDeg, foreground.alpha)
+      if (wcagContrastRatio(candidate, background) >= TARGET_ADJUSTED_CONTRAST_RATIO) {
+        best = candidate
+        hi = mid
+      } else {
+        lo = mid
+      }
+    }
+    best
+  } else {
+    var lo = 0f
+    var hi = if (fgLum < bgLum) fgL else bgL
+    var best = blackCandidate
+    repeat(16) {
+      val mid = 0.5f * (lo + hi)
+      val candidate = oklchToSrgbInGamut(mid, foregroundOklch.c, foregroundHueDeg, foreground.alpha)
+      if (wcagContrastRatio(candidate, background) >= TARGET_ADJUSTED_CONTRAST_RATIO) {
+        best = candidate
+        lo = mid
+      } else {
+        hi = mid
+      }
+    }
+    best
+  }
+}
+
+private fun relativeLuminance(color: Color): Double {
+  val r = srgbChannelToLinear(color.red.toDouble())
+  val g = srgbChannelToLinear(color.green.toDouble())
+  val b = srgbChannelToLinear(color.blue.toDouble())
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+private fun oklchToLinearSrgb(
   l: Double,
   c: Double,
   cosH: Double,
   sinH: Double,
-): Boolean {
+): LinearRgb {
   val labA = c * cosH
   val labB = c * sinH
   val lPrime = l + 0.3963377774 * labA + 0.2158037573 * labB
@@ -174,11 +394,11 @@ private fun isLinearSrgbInGamut(
   val mLin = mPrime * mPrime * mPrime
   val sLin = sPrime * sPrime * sPrime
 
-  val rLin = +4.0767416621 * lLin - 3.3077115913 * mLin + 0.2309699292 * sLin
-  val gLin = -1.2684380046 * lLin + 2.6097574011 * mLin - 0.3413193965 * sLin
-  val bLin = -0.0041960863 * lLin - 0.7034186147 * mLin + 1.7076147010 * sLin
-
-  return rLin in -1e-6..1.000001 && gLin in -1e-6..1.000001 && bLin in -1e-6..1.000001
+  return LinearRgb(
+    r = +4.0767416621 * lLin - 3.3077115913 * mLin + 0.2309699292 * sLin,
+    g = -1.2684380046 * lLin + 2.6097574011 * mLin - 0.3413193965 * sLin,
+    b = -0.0041960863 * lLin - 0.7034186147 * mLin + 1.7076147010 * sLin,
+  )
 }
 
 private fun srgbChannelToLinear(c: Double): Double =

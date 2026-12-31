@@ -5,12 +5,23 @@ import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.PlayerScorecard
 import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.YahtzeeGameState
+import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.floats.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import kotlin.math.abs
 import org.junit.Test
 
 class BotAccentColorsTest {
+  private data class SchemeFixture(
+    val name: String,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val isDark: Boolean,
+  )
+
   @Test
   fun activeBotOrdinalCountsOnlyBotsBeforeCurrentPlayer() {
     val mixed =
@@ -96,6 +107,223 @@ class BotAccentColorsTest {
         for (j in i + 1 until bots1To5.size) {
           val delta = circularHueDistanceDeg(bots1To5[i].hDeg, bots1To5[j].hDeg)
           (delta >= 55f).shouldBeTrue()
+        }
+      }
+    }
+  }
+
+  @Test
+  fun harmonizedPalettePreservesMaterial3TokensOnOrdinal0AndSeparatesHuesAcross6Bots() {
+    val coloredSchemes =
+      listOf(
+        SchemeFixture(
+          name = "Material 3 Light Blue",
+          primary = Color(0xFF2B5EA7),
+          onPrimary = Color(0xFFFFFFFF),
+          primaryContainer = Color(0xFFD6E3FF),
+          onPrimaryContainer = Color(0xFF001B3E),
+          isDark = false,
+        ),
+        SchemeFixture(
+          name = "Material 3 Dark Blue",
+          primary = Color(0xFFA8C7FA),
+          onPrimary = Color(0xFF062E6F),
+          primaryContainer = Color(0xFF0842A0),
+          onPrimaryContainer = Color(0xFFD3E3FD),
+          isDark = true,
+        ),
+        SchemeFixture(
+          name = "Material 3 Light Purple",
+          primary = Color(0xFF6750A4),
+          onPrimary = Color(0xFFFFFFFF),
+          primaryContainer = Color(0xFFEADDFF),
+          onPrimaryContainer = Color(0xFF21005D),
+          isDark = false,
+        ),
+        SchemeFixture(
+          name = "Material 3 Dark Green",
+          primary = Color(0xFFA5D395),
+          onPrimary = Color(0xFF11380B),
+          primaryContainer = Color(0xFF285020),
+          onPrimaryContainer = Color(0xFFC0EFB0),
+          isDark = true,
+        ),
+      )
+
+    for (scheme in coloredSchemes) {
+      val ordinal0 =
+        harmonizedBotAccentPalette(
+          primary = scheme.primary,
+          onPrimary = scheme.onPrimary,
+          primaryContainer = scheme.primaryContainer,
+          onPrimaryContainer = scheme.onPrimaryContainer,
+          botOrdinal = 0,
+          isDark = scheme.isDark,
+        )
+      ordinal0 shouldBe
+        BotAccentPalette(
+          accent = scheme.primary,
+          onAccent = scheme.onPrimary,
+          container = scheme.primaryContainer,
+          onContainer = scheme.onPrimaryContainer,
+        )
+
+      // Wraps cleanly at 6.
+      harmonizedBotAccentPalette(
+        primary = scheme.primary,
+        onPrimary = scheme.onPrimary,
+        primaryContainer = scheme.primaryContainer,
+        onPrimaryContainer = scheme.onPrimaryContainer,
+        botOrdinal = 6,
+        isDark = scheme.isDark,
+      ) shouldBe ordinal0
+
+      val palettes =
+        (0 until 6).map { ordinal ->
+          harmonizedBotAccentPalette(
+            primary = scheme.primary,
+            onPrimary = scheme.onPrimary,
+            primaryContainer = scheme.primaryContainer,
+            onPrimaryContainer = scheme.onPrimaryContainer,
+            botOrdinal = ordinal,
+            isDark = scheme.isDark,
+          )
+        }
+
+      // Accent matches harmonizedBotAccentColor exactly across all ordinals.
+      for (ordinal in 0 until 6) {
+        palettes[ordinal].accent shouldBe
+          harmonizedBotAccentColor(scheme.primary, ordinal, scheme.isDark)
+      }
+
+      // Distinct hues across all 6 ordinals for both accent and container.
+      val accentOklch = palettes.map { srgbToOklch(it.accent) }
+      val containerOklch = palettes.map { srgbToOklch(it.container) }
+      for (i in 0 until 6) {
+        for (j in i + 1 until 6) {
+          (circularHueDistanceDeg(accentOklch[i].hDeg, accentOklch[j].hDeg) >= 55f).shouldBeTrue()
+          (circularHueDistanceDeg(containerOklch[i].hDeg, containerOklch[j].hDeg) >= 55f)
+            .shouldBeTrue()
+        }
+      }
+
+      // Contrast >= 4.5:1 for onAccent/accent and onContainer/container on every bot.
+      for ((ordinal, palette) in palettes.withIndex()) {
+        withClue("${scheme.name} ordinal=$ordinal") {
+          wcagContrastRatio(palette.onAccent, palette.accent) shouldBeGreaterThanOrEqual 4.5f
+          wcagContrastRatio(palette.onContainer, palette.container) shouldBeGreaterThanOrEqual 4.5f
+        }
+      }
+    }
+  }
+
+  @Test
+  fun harmonizedPaletteGuaranteesContrastAcrossLightDarkMonochromeAndChallengingSchemes() {
+    wcagContrastRatio(Color.White, Color.Black) shouldBe 21f
+    wcagContrastRatio(Color(0xFF2B5EA7), Color(0xFF2B5EA7)) shouldBe 1f
+
+    val schemes =
+      listOf(
+        SchemeFixture(
+          name = "Neutral Grey Light",
+          primary = Color(0xFF5C5F62),
+          onPrimary = Color(0xFFFFFFFF),
+          primaryContainer = Color(0xFFE2E2E5),
+          onPrimaryContainer = Color(0xFF1A1C1E),
+          isDark = false,
+        ),
+        SchemeFixture(
+          name = "Neutral Grey Dark",
+          primary = Color(0xFFC4C7C5),
+          onPrimary = Color(0xFF2E3132),
+          primaryContainer = Color(0xFF444749),
+          onPrimaryContainer = Color(0xFFE2E2E5),
+          isDark = true,
+        ),
+        SchemeFixture(
+          name = "Material 3 Monochrome Light",
+          primary = Color(0xFF000000),
+          onPrimary = Color(0xFFFFFFFF),
+          primaryContainer = Color(0xFF3B3B3B),
+          onPrimaryContainer = Color(0xFFFFFFFF),
+          isDark = false,
+        ),
+        SchemeFixture(
+          name = "Material 3 Monochrome Dark",
+          primary = Color(0xFFFFFFFF),
+          onPrimary = Color(0xFF1B1B1B),
+          primaryContainer = Color(0xFFD4D4D4),
+          onPrimaryContainer = Color(0xFF000000),
+          isDark = true,
+        ),
+        // Adversarial bright-yellow light scheme where white onAccent cannot reach 4.5:1 and
+        // lightness/polarity correction must kick in for bots 1..5.
+        SchemeFixture(
+          name = "Bright Yellow Light",
+          primary = Color(0xFFFACC15),
+          onPrimary = Color(0xFFFFFFFF),
+          primaryContainer = Color(0xFFFEF08A),
+          onPrimaryContainer = Color(0xFFA16207),
+          isDark = false,
+        ),
+        // Adversarial mid-luminance monochrome light primary (clamped to L=0.62 where white < 4.5).
+        SchemeFixture(
+          name = "Light Monochrome Grey",
+          primary = Color(0xFF94989E),
+          onPrimary = Color(0xFFFFFFFF),
+          primaryContainer = Color(0xFFE5E7EB),
+          onPrimaryContainer = Color(0xFF6B7280),
+          isDark = false,
+        ),
+      )
+
+    for (scheme in schemes) {
+      val ordinal0 =
+        harmonizedBotAccentPalette(
+          primary = scheme.primary,
+          onPrimary = scheme.onPrimary,
+          primaryContainer = scheme.primaryContainer,
+          onPrimaryContainer = scheme.onPrimaryContainer,
+          botOrdinal = 0,
+          isDark = scheme.isDark,
+        )
+      ordinal0 shouldBe
+        BotAccentPalette(
+          accent = scheme.primary,
+          onAccent = scheme.onPrimary,
+          container = scheme.primaryContainer,
+          onContainer = scheme.onPrimaryContainer,
+        )
+
+      val bots1To5 =
+        (1 until 6).map { ordinal ->
+          harmonizedBotAccentPalette(
+            primary = scheme.primary,
+            onPrimary = scheme.onPrimary,
+            primaryContainer = scheme.primaryContainer,
+            onPrimaryContainer = scheme.onPrimaryContainer,
+            botOrdinal = ordinal,
+            isDark = scheme.isDark,
+          )
+        }
+
+      for ((idx, palette) in bots1To5.withIndex()) {
+        withClue("${scheme.name} ordinal=${idx + 1}") {
+          wcagContrastRatio(palette.onAccent, palette.accent) shouldBeGreaterThanOrEqual 4.5f
+          wcagContrastRatio(palette.onContainer, palette.container) shouldBeGreaterThanOrEqual 4.5f
+        }
+      }
+
+      // Bots 1..5 remain distinct in hue for both accent and container even on monochrome schemes.
+      val accentOklch = bots1To5.map { srgbToOklch(it.accent) }
+      val containerOklch = bots1To5.map { srgbToOklch(it.container) }
+      for (i in bots1To5.indices) {
+        (accentOklch[i].c >= 0.06f).shouldBeTrue()
+        (containerOklch[i].c >= 0.02f).shouldBeTrue()
+        for (j in i + 1 until bots1To5.size) {
+          (circularHueDistanceDeg(accentOklch[i].hDeg, accentOklch[j].hDeg) >= 55f).shouldBeTrue()
+          (circularHueDistanceDeg(containerOklch[i].hDeg, containerOklch[j].hDeg) >= 55f)
+            .shouldBeTrue()
         }
       }
     }
