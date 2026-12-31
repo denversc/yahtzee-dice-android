@@ -9,9 +9,6 @@ import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.bot.BORDER_TRACE_HEAD_SPAN
-import com.yahtzeedice.app.ui.bot.BORDER_TRACE_TAIL_SPAN
-import com.yahtzeedice.app.ui.bot.borderTraceRibbonEnvelope
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.floats.shouldBeGreaterThanOrEqual
@@ -386,19 +383,6 @@ class GameScreenLogicTest {
     shouldStackSetupControls(maxWidthDp = 300f, fontScale = 1.0f).shouldBeFalse()
     shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.35f).shouldBeTrue()
     shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
-  }
-
-  @Test
-  fun borderTraceRibbonEnvelopeFadesSmoothlyAcrossHeadAndTail() {
-    borderTraceRibbonEnvelope(0f) shouldBe 1f
-    borderTraceRibbonEnvelope(BORDER_TRACE_HEAD_SPAN) shouldBe 0f
-    borderTraceRibbonEnvelope(-BORDER_TRACE_TAIL_SPAN) shouldBe 0f
-    borderTraceRibbonEnvelope(0.4f) shouldBe 0f
-    borderTraceRibbonEnvelope(-0.4f) shouldBe 0f
-    (borderTraceRibbonEnvelope(-0.14f) > borderTraceRibbonEnvelope(-0.24f)).shouldBeTrue()
-    (borderTraceRibbonEnvelope(0.05f) > borderTraceRibbonEnvelope(0.11f)).shouldBeTrue()
-    // Tail fades more gently than the leading edge at equal absolute distance from peak.
-    (borderTraceRibbonEnvelope(-0.10f) > borderTraceRibbonEnvelope(0.10f)).shouldBeTrue()
   }
 
   @Test

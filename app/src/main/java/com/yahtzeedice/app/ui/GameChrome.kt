@@ -72,7 +72,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.input.pointer.PointerInputEventHandler
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
@@ -97,7 +96,8 @@ import com.yahtzeedice.app.R
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
-import com.yahtzeedice.app.ui.bot.BotBorderTraceShaderController
+import com.yahtzeedice.app.ui.bot.BORDER_TRACE_BLEED_DP
+import com.yahtzeedice.app.ui.bot.rememberBotBorderTraceShader
 import com.yahtzeedice.app.ui.dice.DiceTrayLayoutDefaults
 import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 
@@ -666,13 +666,12 @@ internal fun BotStatusCard(
 
   val borderTraceModifier =
     if (traceProgressState != null) {
-      val shaderController = remember { BotBorderTraceShaderController() }
-      val shaderBrush = remember(shaderController) { ShaderBrush(shaderController.shader) }
+      val shaderHandle = rememberBotBorderTraceShader()
       Modifier.drawWithContent {
         drawContent()
         if (size.width > 0f && size.height > 0f) {
-          val bleedPx = 5.dp.toPx()
-          shaderController.update(
+          val bleedPx = BORDER_TRACE_BLEED_DP.toPx()
+          shaderHandle.controller.update(
             widthPx = size.width,
             heightPx = size.height,
             cornerRadiusPx = DiceTrayLayoutDefaults.RollButtonCornerRadius.toPx(),
@@ -683,7 +682,7 @@ internal fun BotStatusCard(
             color = animatedAccentColorState?.value ?: accentColor,
           )
           drawRect(
-            brush = shaderBrush,
+            brush = shaderHandle.brush,
             topLeft = Offset(-bleedPx, -bleedPx),
             size = Size(size.width + bleedPx * 2f, size.height + bleedPx * 2f),
           )
