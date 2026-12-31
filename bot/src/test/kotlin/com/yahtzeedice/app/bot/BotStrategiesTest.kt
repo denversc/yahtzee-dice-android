@@ -66,23 +66,6 @@ class BotStrategiesTest {
   }
 
   @Test
-  fun forIntelligenceBridgeMatchesResolveAcrossTiersAndPersonalities() {
-    assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.MONKEY))
-    assertSame(
-      BotStrategies.resolve(BotIntelligence.BEGINNER),
-      BotStrategies.forIntelligence(BotIntelligence.BEGINNER),
-    )
-    for (personality in BeginnerPersonality.entries) {
-      assertSame(
-        BotStrategies.resolve(BotIntelligence.BEGINNER, BotProfile.Beginner(personality)),
-        BotStrategies.forIntelligence(BotIntelligence.BEGINNER, personality),
-      )
-    }
-    assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.INTERMEDIATE))
-    assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.EXPERT))
-  }
-
-  @Test
   fun assignProfilesDealsUniqueBeginnerProfilesAndPreservesValidExistingEntries() {
     val sixBeginnerBots =
       List(YahtzeeRules.MAX_PLAYERS) { idx ->

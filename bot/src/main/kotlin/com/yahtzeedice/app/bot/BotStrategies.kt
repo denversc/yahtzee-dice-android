@@ -78,19 +78,4 @@ object BotStrategies : BotStrategyResolver {
       BotIntelligence.INTERMEDIATE,
       BotIntelligence.EXPERT -> null
     }
-
-  /** Compatibility bridge for callers not yet migrated to [resolve] with [BotProfile]. */
-  fun forIntelligence(
-    intelligence: BotIntelligence,
-    beginnerPersonality: BeginnerPersonality = BeginnerPersonality.BALANCED,
-  ): BotStrategy =
-    resolve(
-      intelligence = intelligence,
-      profile =
-        if (intelligence == BotIntelligence.BEGINNER) {
-          BotProfile.Beginner(beginnerPersonality)
-        } else {
-          null
-        },
-    )
 }
