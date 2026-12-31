@@ -281,25 +281,25 @@ private fun BotSetupCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier =
-          Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
       ) {
         BotCardLabel()
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+          BotTierSelector(
+            tier = tier,
+            expanded = expanded,
+            onExpandChange = onExpandChange,
+            onSelect = onSelect,
+          )
           PlayerColorSwatchButton(
             selectedColorIndex = colorIndex,
             contentDescription = colorContentDescription,
             expanded = colorMenuExpanded,
             onExpandChange = onColorMenuExpandChange,
             onSelectColor = onColorSelect,
-          )
-          BotTierSelector(
-            tier = tier,
-            expanded = expanded,
-            onExpandChange = onExpandChange,
-            onSelect = onSelect,
           )
         }
       }
@@ -350,11 +350,7 @@ private fun PlayerColorSwatchButton(
       contentAlignment = Alignment.Center,
     ) {
       Box(
-        modifier =
-          Modifier.size(20.dp)
-            .clip(CircleShape)
-            .background(activePalette.accent)
-            .border(1.dp, colorScheme.outlineVariant, CircleShape),
+        modifier = Modifier.size(22.dp).clip(CircleShape).background(activePalette.accent),
       )
     }
 
@@ -362,40 +358,51 @@ private fun PlayerColorSwatchButton(
       expanded = expanded,
       onDismissRequest = { onExpandChange(false) },
     ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       ) {
-        palettes.forEachIndexed { slot, palette ->
-          val isSelected = slot == normalizedSelected
-          val optionDescription = stringResource(R.string.cd_setup_color_option, slot + 1)
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-              Modifier.size(34.dp)
-                .clip(CircleShape)
-                .background(palette.accent)
-                .border(
-                  width = if (isSelected) 2.dp else 1.dp,
-                  color = if (isSelected) colorScheme.onSurface else colorScheme.outlineVariant,
-                  shape = CircleShape,
-                )
-                .semantics { this.contentDescription = optionDescription }
-                .clickable(
-                  role = Role.Button,
-                  onClick = {
-                    onExpandChange(false)
-                    onSelectColor(slot)
-                  },
-                ),
-          ) {
-            if (isSelected) {
-              Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.cd_selected),
-                tint = palette.onAccent,
-                modifier = Modifier.size(18.dp),
-              )
+        palettes.chunked(3).forEachIndexed { rowIndex, rowPalettes ->
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            rowPalettes.forEachIndexed { colIndex, palette ->
+              val slot = rowIndex * 3 + colIndex
+              val isSelected = slot == normalizedSelected
+              val optionDescription = stringResource(R.string.cd_setup_color_option, slot + 1)
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier.size(36.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+                    .then(
+                      if (isSelected) {
+                        Modifier.border(
+                          width = 2.dp,
+                          color = colorScheme.onSurface,
+                          shape = CircleShape,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .semantics { this.contentDescription = optionDescription }
+                    .clickable(
+                      role = Role.Button,
+                      onClick = {
+                        onExpandChange(false)
+                        onSelectColor(slot)
+                      },
+                    ),
+              ) {
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = stringResource(R.string.cd_selected),
+                    tint = palette.onAccent,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
             }
           }
         }
