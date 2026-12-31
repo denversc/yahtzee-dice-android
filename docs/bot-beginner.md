@@ -18,6 +18,11 @@ subproject).
 - **Scorecard awareness (`Aware`)**: Before holding dice toward any pattern, Beginner checks whether
   at least one category that rewards that pattern is still open on its scorecard, so it never wastes
   rolls chasing already-filled categories.
+- **Measured strength (`~198–206` avg)**: In 2,000-game solo Monte Carlo benchmarks
+  (`BotBenchmarkTest`, `Random(2026)`), `Beginner (BALANCED)` averages **`204.3`** (`5.9%` Upper
+  Bonus rate, `18.3` avg `Chance`; `198.2–205.6` across all six personalities)—decisively ahead of
+  **Monkey** (`97.2`) while sitting cleanly below **Intermediate** (`225.3–229.4`; see
+  [Calibrated Monte Carlo Benchmarks](bot-intermediate.md#calibrated-monte-carlo-benchmarks)).
 - **Reproducibility**: Given the same `(state, personality, random)` seed,
   `BeginnerBotStrategy.decide` is reproducible—using `random` only for subtle near-tie randomization
   (see [Personality](#personality-tiebreaks--quirks-hidden-pergamepersisted-nearties) below) so
@@ -228,10 +233,11 @@ per-bot quirks with near-tie randomization:
   wobble on close hold forks (low single pair vs. open-ended `2-3-4`/`3-4-5` straight draw; Two Pair
   vs. an open `5`s/`6`s upper pair) without disturbing Sticky holds on Roll 2.
 - **Hidden & `PerGamePersisted`**: Personalities stay completely under the hood (zero Setup or Game
-  UI clutter). On each new game and `Play Again`, `YahtzeeViewModel` deals unique personalities
-  without replacement across Beginner seats (up to 6 distinct quirks) and persists them inside
-  `:app`'s `GameSession` JSON (`bot_personalities`, keeping `:engine` untouched) so every bot
-  retains its exact quirk across app restarts.
+  UI clutter). On each new game and `Play Again`, `BotStrategies.assignProfiles` deals unique
+  personalities without replacement across Beginner seats (up to 6 distinct quirks), stored in
+  `:app`'s `GameSession.botProfiles` (`BotProfile.Beginner`) and serialized via `GameStateCodec`
+  under the `"bot_personalities"` JSON key (`@SerialName("bot_personalities") val botProfiles`,
+  keeping `:engine` untouched) so every bot retains its exact quirk across app restarts.
 
 ## Tier Routing
 
