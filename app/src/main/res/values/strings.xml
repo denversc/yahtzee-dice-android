@@ -63,4 +63,19 @@
   <string name="cd_die_unrolled">Die %1$d, not rolled yet</string>
   <string name="cd_die_showing">Die %1$d, showing %2$d</string>
   <string name="cd_die_showing_held">Die %1$d, showing %2$d, held</string>
+  <string name="game_title_default">Yahtzee</string>
+  <string name="game_title_final_scores">Final Scores</string>
+  <string name="cd_bot_player">Bot player</string>
+  <string name="cd_menu">Menu</string>
+  <string name="menu_undo_last_score">Undo Last Score</string>
+  <string name="menu_new_game">New Game</string>
+  <string name="menu_how_to_score">How to Score</string>
+  <string name="action_roll_dice">Roll Dice</string>
+  <string name="action_roll_again">Roll Again</string>
+  <string name="action_choose_category">Pick a box to score</string>
+  <string name="game_over_title">Game Complete!</string>
+  <string name="action_play_again">Play Again</string>
+  <string name="bot_status_playing">%1$s is playing…</string>
+  <string name="bot_status_playing_default">Bot is playing…</string>
+  <string name="bot_tier_change_description">Bot intelligence: %1$s. Tap to change</string>
 </resources>

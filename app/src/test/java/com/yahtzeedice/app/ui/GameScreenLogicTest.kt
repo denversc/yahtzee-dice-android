@@ -285,16 +285,41 @@ class GameScreenLogicTest {
     val solo = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     val multi = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
 
-    gameTopBarTitle(solo) shouldBe "Alice"
-    gameTopBarTitle(solo.copy(phase = GamePhase.GAME_OVER)) shouldBe "Alice"
-    gameTopBarTitle(multi) shouldBe "Alice"
-    gameTopBarTitle(multi.copy(phase = GamePhase.GAME_OVER)) shouldBe "Final Scores"
-    gameTopBarTitle(YahtzeeGameState()) shouldBe "Yahtzee"
+    gameTopBarModel(solo) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Alice"),
+        botTier = null,
+        showBotChrome = false,
+      )
+    gameTopBarModel(solo.copy(phase = GamePhase.GAME_OVER)) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Alice"),
+        botTier = null,
+        showBotChrome = false,
+      )
+    gameTopBarModel(multi) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Alice"),
+        botTier = null,
+        showBotChrome = false,
+      )
+    gameTopBarModel(multi.copy(phase = GamePhase.GAME_OVER)) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.FinalScores,
+        botTier = null,
+        showBotChrome = false,
+      )
+    gameTopBarModel(YahtzeeGameState()) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Yahtzee,
+        botTier = null,
+        showBotChrome = false,
+      )
 
-    rollButtonLabel(solo.copy(rollCount = 0)) shouldBe "Roll Dice"
-    rollButtonLabel(solo.copy(rollCount = 1)) shouldBe "Roll Again"
-    rollButtonLabel(solo.copy(rollCount = 2)) shouldBe "Roll Again"
-    rollButtonLabel(solo.copy(rollCount = 3)) shouldBe "Pick a box to score"
+    rollButtonLabel(solo.copy(rollCount = 0)) shouldBe RollButtonLabel.RollDice
+    rollButtonLabel(solo.copy(rollCount = 1)) shouldBe RollButtonLabel.RollAgain
+    rollButtonLabel(solo.copy(rollCount = 2)) shouldBe RollButtonLabel.RollAgain
+    rollButtonLabel(solo.copy(rollCount = 3)) shouldBe RollButtonLabel.ChooseCategory
 
     shouldStackGameOverBanner(maxWidthDp = 339f, fontScale = 1.0f).shouldBeTrue()
     shouldStackGameOverBanner(maxWidthDp = 340f, fontScale = 1.0f).shouldBeFalse()
@@ -335,18 +360,39 @@ class GameScreenLogicTest {
       )
 
     // Solo bot copy.
-    rollButtonLabel(soloBot.copy(rollCount = 0)) shouldBe "Bot 1 is playing..."
-    rollButtonLabel(soloBot.copy(rollCount = 3)) shouldBe "Bot 1 is playing..."
-    gameTopBarTitle(soloBot) shouldBe "Bot 1"
-    gameTopBarTitle(soloBot.copy(phase = GamePhase.GAME_OVER)) shouldBe "Bot 1"
+    botStatusLabel(soloBot.copy(rollCount = 0)) shouldBe BotStatusLabel.Playing("Bot 1")
+    botStatusLabel(soloBot.copy(rollCount = 3)) shouldBe BotStatusLabel.Playing("Bot 1")
+    gameTopBarModel(soloBot) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Bot 1"),
+        botTier = BotIntelligence.MONKEY,
+        showBotChrome = true,
+      )
+    gameTopBarModel(soloBot.copy(phase = GamePhase.GAME_OVER)) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Bot 1"),
+        botTier = BotIntelligence.MONKEY,
+        showBotChrome = true,
+      )
 
     // Multiplayer bot turn copy.
     val onBotTurn = mixedMulti.copy(currentPlayerIndex = 1, rollCount = 0)
-    rollButtonLabel(onBotTurn) shouldBe "Bot 1 is playing..."
-    rollButtonLabel(onBotTurn, botStatusText = "Chasing Full House") shouldBe "Chasing Full House"
-    rollButtonLabel(onBotTurn, botStatusText = "   ") shouldBe "Bot 1 is playing..."
-    gameTopBarTitle(onBotTurn) shouldBe "Bot 1"
-    gameTopBarTitle(onBotTurn.copy(phase = GamePhase.GAME_OVER)) shouldBe "Final Scores"
+    botStatusLabel(onBotTurn) shouldBe BotStatusLabel.Playing("Bot 1")
+    botStatusLabel(onBotTurn, botStatusText = "Chasing Full House") shouldBe
+      BotStatusLabel.Custom("Chasing Full House")
+    botStatusLabel(onBotTurn, botStatusText = "   ") shouldBe BotStatusLabel.Playing("Bot 1")
+    gameTopBarModel(onBotTurn) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Bot 1"),
+        botTier = BotIntelligence.MONKEY,
+        showBotChrome = true,
+      )
+    gameTopBarModel(onBotTurn.copy(phase = GamePhase.GAME_OVER)) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.FinalScores,
+        botTier = null,
+        showBotChrome = false,
+      )
 
     // 2-player headers keep full names; 3-6 player headers use per-type P1/P2 & B1/B2.
     multiplayerHeaderLabels(
@@ -369,61 +415,6 @@ class GameScreenLogicTest {
     shouldStackSetupControls(maxWidthDp = 300f, fontScale = 1.0f).shouldBeFalse()
     shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.35f).shouldBeTrue()
     shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
-  }
-
-  @Test
-  fun borderTraceStartOffsetMsResumesAndWrapsCleanly() {
-    borderTraceStartOffsetMs(0f, durationMs = 5_000) shouldBe 0
-    borderTraceStartOffsetMs(0.5f, durationMs = 5_000) shouldBe 2_500
-    borderTraceStartOffsetMs(1f, durationMs = 5_000) shouldBe 0
-    borderTraceStartOffsetMs(1.25f, durationMs = 5_000) shouldBe 1_250
-    borderTraceStartOffsetMs(-0.25f, durationMs = 5_000) shouldBe 3_750
-    borderTraceStartOffsetMs(0.9999f, durationMs = 5_000) shouldBe 4_999
-  }
-
-  @Test
-  fun surfaceSweepStartsAndEndsCompletelyOffCardWithSymmetricBellStops() {
-    val width = 380f
-    val height = 56f
-    val corners = listOf(0f to 0f, width to 0f, 0f to height, width to height)
-
-    fun gradientProjection(
-      start: androidx.compose.ui.geometry.Offset,
-      end: androidx.compose.ui.geometry.Offset,
-      x: Float,
-      y: Float,
-    ): Float {
-      val vx = end.x - start.x
-      val vy = end.y - start.y
-      return ((x - start.x) * vx + (y - start.y) * vy) / (vx * vx + vy * vy)
-    }
-
-    val (start0, end0) = surfaceSweepGradientEndpoints(width, height, progress = 0f)
-    for ((x, y) in corners) {
-      (gradientProjection(start0, end0, x, y) >= 0.9999f).shouldBeTrue()
-    }
-
-    val (startMid, endMid) = surfaceSweepGradientEndpoints(width, height, progress = 0.5f)
-    val midProj = gradientProjection(startMid, endMid, width * 0.5f, height * 0.5f)
-    (kotlin.math.abs(midProj - 0.5f) < 0.0001f).shouldBeTrue()
-
-    val (start1, end1) = surfaceSweepGradientEndpoints(width, height, progress = 1f)
-    for ((x, y) in corners) {
-      (gradientProjection(start1, end1, x, y) <= 0.0001f).shouldBeTrue()
-    }
-
-    val stops = surfaceSweepColorStops(androidx.compose.ui.graphics.Color.White, peakAlpha = 0.2f)
-    stops.first().first shouldBe 0f
-    stops.first().second.alpha shouldBe 0f
-    stops.last().first shouldBe 1f
-    stops.last().second.alpha shouldBe 0f
-    stops[4].first shouldBe 0.5f
-    (kotlin.math.abs(stops[4].second.alpha - 0.2f) < 0.0001f).shouldBeTrue()
-    // Symmetric bell curve around center.
-    (kotlin.math.abs(stops[2].second.alpha - stops[6].second.alpha) < 0.0001f).shouldBeTrue()
-    (stops[4].second.alpha > stops[3].second.alpha).shouldBeTrue()
-    (stops[3].second.alpha > stops[2].second.alpha).shouldBeTrue()
-    (stops[2].second.alpha > stops[1].second.alpha).shouldBeTrue()
   }
 
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {

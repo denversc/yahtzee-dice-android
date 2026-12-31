@@ -43,6 +43,7 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.ScoringHelpTarget
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
+import com.yahtzeedice.app.ui.bot.BotStatusCard
 import com.yahtzeedice.app.ui.bot.activeBotOrdinal
 import com.yahtzeedice.app.ui.bot.harmonizedBotAccentColor
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
@@ -308,12 +309,8 @@ fun GameScreen(
               )
             }
           BotStatusCard(
-            label =
-              rollButtonLabel(
-                game = game,
-                botStatusText = if (settings.bots.commentaryEnabled) botStatusText else null,
-              ),
-            borderTraceEnabled = settings.bots.turnAnimationEnabled,
+            label = botStatusLabel(game = game, botStatusText = botStatusText),
+            turnAnimationEnabled = settings.bots.turnAnimationEnabled,
             accentColor = botAccentColor,
             scoreEventSequence = scoreEventSequence,
             initialBorderTraceProgress = savedBorderTraceProgress,

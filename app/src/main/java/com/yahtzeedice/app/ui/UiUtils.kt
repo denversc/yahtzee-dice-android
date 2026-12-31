@@ -10,6 +10,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
 
 fun Window.applyHideStatusBar(enabled: Boolean) {
   val controller = insetsController ?: return
@@ -36,4 +44,25 @@ fun horizontalParallaxTransition(
       if (entering) -fullWidth / 3 else fullWidth
     } + fadeOut(animationSpec = tween(durationMs))
   return enter togetherWith exit
+}
+
+/**
+ * Runs [block] only when [sequence] strictly advances past the last observed value, skipping
+ * initial composition, overlay returns, configuration changes, and sequence resets (`<= lastSeen`).
+ */
+@Composable
+internal fun LaunchedSequenceEffect(
+  sequence: Int,
+  block: suspend CoroutineScope.() -> Unit,
+) {
+  var lastSeenSequence by remember { mutableIntStateOf(sequence) }
+  val latestBlock by rememberUpdatedState(block)
+  LaunchedEffect(sequence) {
+    if (sequence <= lastSeenSequence) {
+      lastSeenSequence = sequence
+      return@LaunchedEffect
+    }
+    lastSeenSequence = sequence
+    latestBlock()
+  }
 }
