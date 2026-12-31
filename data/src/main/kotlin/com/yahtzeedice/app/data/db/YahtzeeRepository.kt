@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.data.stats
+package com.yahtzeedice.app.data.db
 
 import androidx.room.deferredTransaction
 import androidx.room.immediateTransaction
@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-interface StatsRepository {
+interface YahtzeeRepository {
   // --- Profiles ---
   fun observeActiveProfiles(): Flow<List<PlayerProfileRecord>>
 
@@ -69,10 +69,10 @@ interface StatsRepository {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class RoomStatsRepository(
-  private val database: YahtzeeStatsDatabase,
+class RoomYahtzeeRepository(
+  private val database: YahtzeeDatabase,
   private val nowProvider: () -> String = Rfc3339Timestamps::now,
-) : StatsRepository {
+) : YahtzeeRepository {
   private val profileDao = database.playerProfileDao()
   private val matchupDao = database.matchupDao()
   private val gameDao = database.completedGameDao()

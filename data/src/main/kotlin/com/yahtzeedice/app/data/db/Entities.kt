@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.data.stats
+package com.yahtzeedice.app.data.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity

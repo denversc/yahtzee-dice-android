@@ -58,7 +58,7 @@ dependencies {
   implementation(project(":engine"))
   implementation(project(":bot"))
   implementation(project(":dice-physics"))
-  implementation(project(":stats-data"))
+  implementation(project(":data"))
 
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.lifecycle.runtime.compose)

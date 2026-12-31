@@ -35,4 +35,4 @@ include(":bot")
 
 include(":dice-physics")
 
-include(":stats-data")
+include(":data")

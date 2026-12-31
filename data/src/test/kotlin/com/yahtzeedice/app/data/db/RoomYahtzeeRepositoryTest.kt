@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.data.stats
+package com.yahtzeedice.app.data.db
 
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -16,9 +16,9 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
-class RoomStatsRepositoryTest {
-  private lateinit var database: YahtzeeStatsDatabase
-  private lateinit var repository: RoomStatsRepository
+class RoomYahtzeeRepositoryTest {
+  private lateinit var database: YahtzeeDatabase
+  private lateinit var repository: RoomYahtzeeRepository
   private var clockTick = 0
 
   @Before
@@ -26,11 +26,11 @@ class RoomStatsRepositoryTest {
     clockTick = 0
     val nowProvider = { timestampForSecond(++clockTick) }
     database =
-      Room.inMemoryDatabaseBuilder<YahtzeeStatsDatabase>()
+      Room.inMemoryDatabaseBuilder<YahtzeeDatabase>()
         .setDriver(BundledSQLiteDriver())
-        .addCallback(YahtzeeStatsDatabase.seedBotsCallback(nowProvider))
+        .addCallback(YahtzeeDatabase.seedBotsCallback(nowProvider))
         .build()
-    repository = RoomStatsRepository(database, nowProvider)
+    repository = RoomYahtzeeRepository(database, nowProvider)
   }
 
   @After
@@ -397,7 +397,7 @@ class RoomStatsRepositoryTest {
       )
 
     val summary =
-      RoomStatsRepository.computePlayerStats(profileId = 1, displayName = "Test", rows = rows)
+      RoomYahtzeeRepository.computePlayerStats(profileId = 1, displayName = "Test", rows = rows)
     summary.gamesPlayed shouldBe 3
     summary.wins shouldBe 1
     summary.losses shouldBe 1

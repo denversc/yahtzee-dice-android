@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.data.stats
+package com.yahtzeedice.app.data.db
 
 import androidx.room.Database
 import androidx.room.Room
@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
   version = 1,
   exportSchema = true,
 )
-abstract class YahtzeeStatsDatabase : RoomDatabase() {
+abstract class YahtzeeDatabase : RoomDatabase() {
   abstract fun playerProfileDao(): PlayerProfileDao
 
   abstract fun matchupDao(): MatchupDao
@@ -31,13 +31,13 @@ abstract class YahtzeeStatsDatabase : RoomDatabase() {
   abstract fun completedGameDao(): CompletedGameDao
 
   companion object {
-    const val DEFAULT_DB_NAME = "yahtzee_stats.db"
+    const val DEFAULT_DB_NAME = "yahtzee.db"
 
     fun build(
       dbPath: String,
       nowProvider: () -> String = Rfc3339Timestamps::now,
-    ): YahtzeeStatsDatabase =
-      Room.databaseBuilder<YahtzeeStatsDatabase>(name = dbPath)
+    ): YahtzeeDatabase =
+      Room.databaseBuilder<YahtzeeDatabase>(name = dbPath)
         .setDriver(foreignKeysDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
         .addCallback(seedBotsCallback(nowProvider))
@@ -45,8 +45,8 @@ abstract class YahtzeeStatsDatabase : RoomDatabase() {
 
     fun buildInMemory(
       nowProvider: () -> String = Rfc3339Timestamps::now,
-    ): YahtzeeStatsDatabase =
-      Room.inMemoryDatabaseBuilder<YahtzeeStatsDatabase>()
+    ): YahtzeeDatabase =
+      Room.inMemoryDatabaseBuilder<YahtzeeDatabase>()
         .setDriver(foreignKeysDriver())
         .addCallback(seedBotsCallback(nowProvider))
         .build()

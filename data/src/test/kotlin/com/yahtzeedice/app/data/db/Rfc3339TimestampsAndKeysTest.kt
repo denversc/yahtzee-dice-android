@@ -1,4 +1,4 @@
-package com.yahtzeedice.app.data.stats
+package com.yahtzeedice.app.data.db
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeSorted
