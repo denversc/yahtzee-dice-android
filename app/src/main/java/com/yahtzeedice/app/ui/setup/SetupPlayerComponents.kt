@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -72,6 +73,7 @@ internal fun PlayerSetupRow(
   isLast: Boolean,
   player: SetupPlayer,
   canReorder: Boolean,
+  isDragging: Boolean,
   stackTierChipBelow: Boolean,
   focusRequester: FocusRequester,
   autoFocusAndSelectAll: Boolean,
@@ -145,7 +147,8 @@ internal fun PlayerSetupRow(
 
     IconButton(
       onClick = onRemove,
-      modifier = Modifier.size(36.dp),
+      enabled = !isDragging,
+      modifier = Modifier.size(36.dp).alpha(if (isDragging) 0f else 1f),
     ) {
       Icon(
         imageVector = Icons.Filled.Close,

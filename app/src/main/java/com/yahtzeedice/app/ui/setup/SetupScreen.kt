@@ -63,6 +63,7 @@ import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.app.ui.dice.StaticDicePreviewRow
+import com.yahtzeedice.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 
 @Composable
@@ -177,7 +178,7 @@ private fun PlayerSetupCard(
   val density = LocalDensity.current
   val fontScale = density.fontScale
   val haptics = LocalHapticFeedback.current
-  val rowGapPx = with(density) { 10.dp.toPx() }
+  val rowGapPx = with(density) { 2.dp.toPx() }
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
   var pendingAutoFocusIndex by remember { mutableStateOf<Int?>(null) }
   var draggingIndex by remember { mutableStateOf<Int?>(null) }
@@ -185,7 +186,13 @@ private fun PlayerSetupCard(
   val rowHeightsPx = remember { mutableStateMapOf<Int, Int>() }
   val neighborOffsets = remember { mutableStateMapOf<Int, Animatable<Float, *>>() }
   val scope = rememberCoroutineScope()
-  val dragCardColor = MaterialTheme.colorScheme.surfaceContainerLow
+  val isDark = LocalIsDarkTheme.current
+  val dragCardColor =
+    if (isDark) {
+      MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerLowest
+    }
   val dragCardShape = RoundedCornerShape(12.dp)
   val latestPlayers by rememberUpdatedState(players)
   val latestOnMovePlayer by rememberUpdatedState(onMovePlayer)
@@ -201,7 +208,7 @@ private fun PlayerSetupCard(
         shouldStackSetupControls(maxWidthDp = maxWidth.value, fontScale = fontScale)
 
       Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Row(
@@ -304,6 +311,11 @@ private fun PlayerSetupCard(
                           break
                         }
                       }
+                      if (currentIdx == 0 && dragOffsetY < 0f) {
+                        dragOffsetY = 0f
+                      } else if (currentIdx == latestPlayers.lastIndex && dragOffsetY > 0f) {
+                        dragOffsetY = 0f
+                      }
                     },
                   )
                 }
@@ -329,13 +341,15 @@ private fun PlayerSetupCard(
                   .background(
                     color = if (isDragging) dragCardColor else Color.Transparent,
                     shape = dragCardShape,
-                  ),
+                  )
+                  .padding(vertical = 4.dp),
             ) {
               PlayerSetupRow(
                 index = index,
                 isLast = index == lastHumanIndex,
                 player = player,
                 canReorder = canReorder,
+                isDragging = isDragging,
                 dragHandleModifier = dragHandleModifier,
                 stackTierChipBelow = stackCompact,
                 focusRequester = focusRequesters[index],
