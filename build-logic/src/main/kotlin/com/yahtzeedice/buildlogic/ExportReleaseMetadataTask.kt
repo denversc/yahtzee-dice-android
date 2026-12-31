@@ -1,0 +1,95 @@
+package com.yahtzeedice.buildlogic
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.options.Option
+
+abstract class ExportReleaseMetadataTask : DefaultTask() {
+  @get:Input abstract val appVersionName: Property<String>
+
+  @get:Input abstract val appVersionCode: Property<Int>
+
+  @get:Input
+  @get:Option(
+    option = "release-metadata-forbid-dev",
+    description = "Require versionName to match strict X.Y.Z semver with no pre-release suffix.",
+  )
+  abstract val forbidDev: Property<Boolean>
+
+  @get:Internal
+  @get:Option(
+    option = "release-metadata-output-file",
+    description = "Append key=value metadata to this file instead of printing to stdout.",
+  )
+  abstract val outputFile: Property<String>
+
+  init {
+    forbidDev.convention(false)
+  }
+
+  @TaskAction
+  fun exportMetadata() {
+    val versionName = appVersionName.get()
+    val versionCode = appVersionCode.get()
+
+    if (versionName.isBlank() || versionName.contains('\r') || versionName.contains('\n')) {
+      throw GradleException("versionName must be non-blank and single-line; got: $versionName")
+    }
+    val semverMatch =
+      SEMVER_REGEX.matchEntire(versionName)
+        ?: throw GradleException(
+          "versionName must match X.Y.Z or X.Y.Z-<suffix>; got: $versionName",
+        )
+    if (forbidDev.get() && semverMatch.groupValues[4].isNotEmpty()) {
+      throw GradleException(
+        "versionName must match X.Y.Z (no -dev or pre-release suffix); got: $versionName",
+      )
+    }
+    if (versionCode <= 0) {
+      throw GradleException("versionCode must be a positive integer; got: $versionCode")
+    }
+    val major = semverMatch.groupValues[1].toLong()
+    val minor = semverMatch.groupValues[2].toLong()
+    val patch = semverMatch.groupValues[3].toLong()
+    if (minor >= 1_000L || patch >= 1_000L) {
+      throw GradleException(
+        "versionName minor and patch components must be < 1000 for versionCode formula; got: $versionName",
+      )
+    }
+    val expectedVersionCode = major * 1_000_000L + minor * 1_000L + patch
+    if (versionCode.toLong() != expectedVersionCode) {
+      throw GradleException(
+        "versionCode ($versionCode) does not match versionName ($versionName); " +
+          "expected $expectedVersionCode (major * 1_000_000 + minor * 1_000 + patch)",
+      )
+    }
+
+    val payload = "version=$versionName\nversion-code=$versionCode\n"
+    val rawPath = outputFile.orNull
+    if (!rawPath.isNullOrBlank()) {
+      val path = Path.of(rawPath)
+      path.parent?.let { Files.createDirectories(it) }
+      Files.writeString(
+        path,
+        payload,
+        StandardCharsets.UTF_8,
+        StandardOpenOption.CREATE,
+        StandardOpenOption.APPEND,
+      )
+    } else {
+      print(payload)
+    }
+  }
+
+  private companion object {
+    val SEMVER_REGEX = Regex("""^(\d+)\.(\d+)\.(\d+)(-.+)?$""")
+  }
+}

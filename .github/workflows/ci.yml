@@ -17,6 +17,7 @@ on:
       - ".github/workflows/ci.yml"
       - "app/**"
       - "bot/**"
+      - "build-logic/**"
       - "build.gradle.kts"
       - "dice-physics/**"
       - "engine/**"
