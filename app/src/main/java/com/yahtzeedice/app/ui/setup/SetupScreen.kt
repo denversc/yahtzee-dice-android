@@ -152,7 +152,7 @@ private fun PlayerSetupCard(
         shouldStackSetupControls(maxWidthDp = maxWidth.value, fontScale = fontScale)
 
       Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Row(
