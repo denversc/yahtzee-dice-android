@@ -48,8 +48,6 @@ class GameStateStoreTest {
           BotSettings(
             commentaryEnabled = false,
             turnAnimationEnabled = false,
-            defaultIntelligence = DefaultBotIntelligenceSetting.EXPERT,
-            lastUsedIntelligence = BotIntelligence.INTERMEDIATE,
           ),
         vibration =
           VibrationSettings(

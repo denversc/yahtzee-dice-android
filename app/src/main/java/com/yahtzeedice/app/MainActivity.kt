@@ -127,6 +127,7 @@ private fun YahtzeeApp(
               GamePhase.SETUP ->
                 SetupScreen(
                   players = uiState.setupPlayers,
+                  defaultBotIntelligence = uiState.defaultBotIntelligence,
                   canCancel = uiState.canCancelSetup,
                   onNameChange = viewModel::updateSetupPlayerName,
                   onTypeChange = viewModel::updateSetupPlayerType,

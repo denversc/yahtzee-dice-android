@@ -19,10 +19,6 @@
   <string name="settings_full_screen_subtitle">Keep the navigation bar visible</string>
   <string name="settings_roll_animation_label">Dice Animation</string>
   <string name="settings_roll_animation_subtitle">Animate tumbling dice when rolling</string>
-  <string name="settings_default_bot_difficulty_label">Default Bot Difficulty</string>
-  <string name="settings_default_bot_difficulty_subtitle">Intelligence used when adding a new bot</string>
-  <string name="settings_default_bot_last_used_label">Last Used</string>
-  <string name="settings_default_bot_last_used_subtitle">Most recently used (currently %1$s)</string>
   <string name="settings_bot_commentary_label">Bot Commentary</string>
   <string name="settings_bot_commentary_subtitle">Show what bots are aiming for during their turns</string>
   <string name="settings_bot_turn_animation_label">Bot Turn Animation</string>
@@ -94,6 +90,8 @@
   <string name="setup_bot_field_label">Bot</string>
   <string name="setup_add_human">Add Human</string>
   <string name="setup_add_bot">Add Bot</string>
+  <string name="setup_choose_bot_difficulty_title">Choose Bot Difficulty</string>
+  <string name="setup_cancel">Cancel</string>
   <string name="cd_setup_remove_bot">Remove bot %1$d</string>
   <string name="cd_setup_remove_player">Remove player %1$d</string>
   <string name="cd_setup_player_color" tools:ignore="PluralsCandidate">Player %1$d color. Tap to change</string>

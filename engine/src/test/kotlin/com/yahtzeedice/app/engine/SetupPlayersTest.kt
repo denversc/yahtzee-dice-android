@@ -152,6 +152,31 @@ class SetupPlayersTest {
   }
 
   @Test
+  fun unanimousBotIntelligenceReturnsSharedTierOrNull() {
+    SetupPlayers.unanimousBotIntelligence(emptyList()) shouldBe null
+    SetupPlayers.unanimousBotIntelligence(listOf(SetupPlayer("Alice"))) shouldBe null
+    SetupPlayers.unanimousBotIntelligence(
+      listOf(
+        SetupPlayer("Alice"),
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+      ),
+    ) shouldBe BotIntelligence.EXPERT
+    SetupPlayers.unanimousBotIntelligence(
+      listOf(
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("Alice"),
+        SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.BEGINNER)),
+      ),
+    ) shouldBe BotIntelligence.BEGINNER
+    SetupPlayers.unanimousBotIntelligence(
+      listOf(
+        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER)),
+        SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+      ),
+    ) shouldBe null
+  }
+
+  @Test
   fun addHumanAndAddBotAtMaxPlayersReturnSameInstance() {
     val max = List(YahtzeeRules.MAX_PLAYERS) { SetupPlayer("Player ${it + 1}") }
     assertSame(max, SetupPlayers.addHuman(max))

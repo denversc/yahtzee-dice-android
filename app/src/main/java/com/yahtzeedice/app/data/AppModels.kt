@@ -17,31 +17,10 @@ enum class ThemeMode {
 }
 
 @Serializable
-enum class DefaultBotIntelligenceSetting {
-  @SerialName("LAST_USED") LAST_USED,
-  @SerialName("MONKEY") MONKEY,
-  @SerialName("BEGINNER") BEGINNER,
-  @SerialName("INTERMEDIATE") INTERMEDIATE,
-  @SerialName("EXPERT") EXPERT,
-}
-
-@Serializable
 data class BotSettings(
   @SerialName("commentary_enabled") val commentaryEnabled: Boolean = true,
   @SerialName("turn_animation_enabled") val turnAnimationEnabled: Boolean = true,
-  @SerialName("default_intelligence")
-  val defaultIntelligence: DefaultBotIntelligenceSetting = DefaultBotIntelligenceSetting.LAST_USED,
-  @SerialName("last_used_intelligence") val lastUsedIntelligence: BotIntelligence? = null,
-) {
-  fun resolvedDefaultIntelligence(): BotIntelligence =
-    when (defaultIntelligence) {
-      DefaultBotIntelligenceSetting.LAST_USED -> lastUsedIntelligence ?: BotIntelligence.BEGINNER
-      DefaultBotIntelligenceSetting.MONKEY -> BotIntelligence.MONKEY
-      DefaultBotIntelligenceSetting.BEGINNER -> BotIntelligence.BEGINNER
-      DefaultBotIntelligenceSetting.INTERMEDIATE -> BotIntelligence.INTERMEDIATE
-      DefaultBotIntelligenceSetting.EXPERT -> BotIntelligence.EXPERT
-    }
-}
+)
 
 @Serializable
 data class ActionFeedbackSettings(
@@ -79,6 +58,9 @@ data class GameSession(
   val botProfiles: Map<Int, BotProfile> = emptyMap(),
   val isSetupOpen: Boolean = false,
   val draftSetupPlayers: List<SetupPlayer>? = null,
+  val draftDefaultBotIntelligence: BotIntelligence? = null,
+  val draftLastAddedBotIndex: Int? = null,
+  val draftHasAddedBot: Boolean = false,
 )
 
 data class PersistedData(

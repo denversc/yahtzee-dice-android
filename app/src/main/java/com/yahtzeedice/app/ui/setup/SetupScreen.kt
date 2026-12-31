@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.yahtzeedice.app.BuildConfig
 import com.yahtzeedice.app.R
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
@@ -71,13 +72,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun SetupScreen(
   players: List<SetupPlayer>,
+  defaultBotIntelligence: BotIntelligence?,
   canCancel: Boolean,
   onNameChange: (Int, String) -> Unit,
   onTypeChange: (Int, PlayerType) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
-  onAddBot: () -> Unit,
+  onAddBot: (BotIntelligence) -> Unit,
   onRemovePlayer: (Int) -> Unit,
   onStartGame: () -> Unit,
   onCancel: () -> Unit,
@@ -114,6 +116,7 @@ fun SetupScreen(
 
       PlayerSetupCard(
         players = players,
+        defaultBotIntelligence = defaultBotIntelligence,
         onNameChange = onNameChange,
         onTypeChange = onTypeChange,
         onColorChange = onColorChange,
@@ -170,12 +173,13 @@ private const val DRAG_SWAP_THRESHOLD_FRACTION = 0.65f
 @Composable
 private fun PlayerSetupCard(
   players: List<SetupPlayer>,
+  defaultBotIntelligence: BotIntelligence?,
   onNameChange: (Int, String) -> Unit,
   onTypeChange: (Int, PlayerType) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
   onAddHuman: () -> Unit,
-  onAddBot: () -> Unit,
+  onAddBot: (BotIntelligence) -> Unit,
   onRemovePlayer: (Int) -> Unit,
 ) {
   val focusManager = LocalFocusManager.current
@@ -185,6 +189,7 @@ private fun PlayerSetupCard(
   val rowGapPx = with(density) { 2.dp.toPx() }
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
   var pendingAutoFocusIndex by remember { mutableStateOf<Int?>(null) }
+  var showAddBotDialog by remember { mutableStateOf(false) }
   var draggingIndex by remember { mutableStateOf<Int?>(null) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
   val rowHeightsPx = remember { mutableStateMapOf<Int, Int>() }
@@ -387,6 +392,14 @@ private fun PlayerSetupCard(
             pendingAutoFocusIndex = players.size
             onAddHuman()
           }
+          val handleAddBot = {
+            if (defaultBotIntelligence != null) {
+              onAddBot(defaultBotIntelligence)
+            } else {
+              focusManager.clearFocus()
+              showAddBotDialog = true
+            }
+          }
           if (stackCompact) {
             Column(
               verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -401,7 +414,7 @@ private fun PlayerSetupCard(
               AddPlayerButton(
                 label = addBotLabel,
                 icon = Icons.Rounded.SmartToy,
-                onClick = onAddBot,
+                onClick = handleAddBot,
                 modifier = Modifier.fillMaxWidth(),
               )
             }
@@ -419,7 +432,7 @@ private fun PlayerSetupCard(
               AddPlayerButton(
                 label = addBotLabel,
                 icon = Icons.Rounded.SmartToy,
-                onClick = onAddBot,
+                onClick = handleAddBot,
                 modifier = Modifier.weight(1f),
               )
             }
@@ -427,5 +440,15 @@ private fun PlayerSetupCard(
         }
       }
     }
+  }
+
+  if (showAddBotDialog) {
+    AddBotDifficultyDialog(
+      onSelect = { tier ->
+        showAddBotDialog = false
+        onAddBot(tier)
+      },
+      onDismiss = { showAddBotDialog = false },
+    )
   }
 }

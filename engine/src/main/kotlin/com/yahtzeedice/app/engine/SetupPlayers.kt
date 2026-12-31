@@ -24,6 +24,19 @@ object SetupPlayers {
 
   fun canRemove(players: List<SetupPlayer>): Boolean = players.isNotEmpty()
 
+  fun unanimousBotIntelligence(players: List<SetupPlayer>): BotIntelligence? {
+    var common: BotIntelligence? = null
+    for (player in players) {
+      val tier = player.botIntelligence ?: continue
+      if (common == null) {
+        common = tier
+      } else if (common != tier) {
+        return null
+      }
+    }
+    return common
+  }
+
   fun updateName(players: List<SetupPlayer>, index: Int, name: String): List<SetupPlayer> {
     if (index !in players.indices) return players
     if (players[index].isBot) return players
