@@ -9,9 +9,11 @@ class BotStrategiesTest {
   @Test
   fun forIntelligenceRoutesMonkeyBeginnerAndPlaceholderTiers() {
     assertSame(MonkeyBotStrategy, BotStrategies.forIntelligence(BotIntelligence.MONKEY))
-    assertSame(BeginnerBotStrategy, BotStrategies.forIntelligence(BotIntelligence.BEGINNER))
+    val defaultBeginner = BotStrategies.forIntelligence(BotIntelligence.BEGINNER)
+    assert(defaultBeginner is BeginnerBotStrategy)
+    assert((defaultBeginner as BeginnerBotStrategy).personality == BeginnerPersonality.BALANCED)
     assertSame(
-      BeginnerBotStrategy,
+      defaultBeginner,
       BotStrategies.forIntelligence(BotIntelligence.BEGINNER, BeginnerPersonality.BALANCED),
     )
     for (personality in BeginnerPersonality.entries) {
