@@ -281,9 +281,18 @@ fun GameScreen(
         onSettingsClick = onSettingsClick,
       )
 
+      // Synchronously clear stale preview pills on turn transitions/game-over/bot turns so they
+      // never flash on the next player's column before LaunchedEffect updates rollPreview.
+      val displayedEligibleScores =
+        if (game.isCurrentPlayerBot || game.phase != GamePhase.PLAYING || game.rollCount == 0) {
+          emptyMap()
+        } else {
+          rollPreview.displayedEligibleScores
+        }
+
       ScorecardSection(
         game = game,
-        eligibleScores = rollPreview.displayedEligibleScores,
+        eligibleScores = displayedEligibleScores,
         scoringEnabled = !rollPreview.isRolling && !game.isCurrentPlayerBot,
         lastScoredCells = lastScoredCells,
         scorePopScaleProvider = { scorePopScale.value },
