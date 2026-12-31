@@ -41,8 +41,8 @@ class GameScreenLogicTest {
               fontScale = fontScale,
             )
 
-          // Bug Fix #8: clamping in dp before dividing by fontScale guarantees bonus progress
-          // never exceeds regular score text even at 2.0x fontScale.
+          // Clamping in dp before dividing by fontScale guarantees bonus progress never exceeds
+          // regular score text even at 2.0x fontScale.
           metrics.bonusProgressFontSizeSp shouldBeLessThanOrEqual metrics.cellFontSizeSp
           metrics.iconSizeDp shouldBeGreaterThanOrEqual 21f
           metrics.iconColWidthDp shouldBeGreaterThanOrEqual MIN_ICON_COLUMN_WIDTH_DP
@@ -63,11 +63,14 @@ class GameScreenLogicTest {
         playerCount = 1,
         fontScale = 2.0f,
       )
+
     compactSolo2x.useScroll.shouldBeTrue()
-    // Rendered dp sizes = sp * fontScale; regular score is ~20.16dp and bonus progress is 13dp.
     compactSolo2x.bonusProgressFontSizeSp shouldBeLessThanOrEqual compactSolo2x.cellFontSizeSp
     (compactSolo2x.bonusProgressFontSizeSp * 2.0f) shouldBe 13f
+  }
 
+  @Test
+  fun computeScorecardMetricsTreatsSubUnityFontScaleSameAsNormalScale() {
     val tallSolo1x =
       computeScorecardMetrics(
         maxWidthDp = 412f,
@@ -82,12 +85,13 @@ class GameScreenLogicTest {
         playerCount = 1,
         fontScale = 0.85f,
       )
+
     tallSolo1x.useScroll.shouldBeFalse()
     tallSoloSmallFont shouldBe tallSolo1x
   }
 
   @Test
-  fun rollPreviewStateHandlesRoll1AfterSettleAndRolls2To3KeepUntilSettled() {
+  fun rollPreviewStateHidesRoll1UntilSettledAndKeepsPriorScoresOnRolls2And3() {
     val initialGame = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     var preview = RollPreviewState.initial(initialGame)
     preview.isRolling.shouldBeFalse()
@@ -133,53 +137,14 @@ class GameScreenLogicTest {
   }
 
   @Test
-  fun rollPreviewStateHandlesAllFiveHeldAnimationDisabledRapidRerollAndUndo() {
+  fun rollPreviewStateRevealsImmediatelyWhenRollAnimationDisabledOrToggledOffMidRoll() {
     val start = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     val roll1 = rollWithFaces(start, listOf(5, 5, 5, 2, 3))
 
-    // Animation disabled reveals immediately on Roll 1 without entering rolling state.
     val noAnim = RollPreviewState.initial(start).onGameChanged(roll1, rollAnimationEnabled = false)
     noAnim.isRolling.shouldBeFalse()
     noAnim.displayedEligibleScores shouldBe roll1.eligibleScores
 
-    // All 5 held on Roll 2 skips rolling state and reveals immediately.
-    val allHeldRoll1 =
-      (0 until YahtzeeRules.DICE_COUNT).fold(roll1) { state, idx ->
-        YahtzeeRules.toggleHold(state, idx)
-      }
-    val allHeldRoll2 = YahtzeeRules.roll(allHeldRoll1)
-    val allHeldPreview =
-      RollPreviewState.initial(allHeldRoll1)
-        .onGameChanged(allHeldRoll2, rollAnimationEnabled = true)
-    allHeldPreview.isRolling.shouldBeFalse()
-    allHeldPreview.displayedEligibleScores shouldBe allHeldRoll2.eligibleScores
-
-    // Rapid re-roll (Roll 1 -> Roll 2 before Roll 1 settles) stays rolling with empty scores.
-    var rapid = RollPreviewState.initial(start).onGameChanged(roll1, rollAnimationEnabled = true)
-    rapid.isRolling.shouldBeTrue()
-    rapid.displayedEligibleScores shouldBe emptyMap()
-    val rapidRoll2 = rollWithFaces(roll1, listOf(4, 4, 4, 4, 4))
-    rapid = rapid.onGameChanged(rapidRoll2, rollAnimationEnabled = true)
-    rapid.isRolling.shouldBeTrue()
-    rapid.displayedEligibleScores shouldBe emptyMap()
-    rapid = rapid.onRollSettled(rapidRoll2)
-    rapid.isRolling.shouldBeFalse()
-    rapid.displayedEligibleScores shouldBe rapidRoll2.eligibleScores
-
-    // Scoring ends turn (rollCount = 0), and Undo keeps rollSequence unchanged -> no roll
-    // animation.
-    val scored = YahtzeeRules.scoreCategory(rapidRoll2, YahtzeeCategory.CHANCE)
-    var afterScore = rapid.onGameChanged(scored, rollAnimationEnabled = true)
-    afterScore.isRolling.shouldBeFalse()
-    afterScore.displayedEligibleScores shouldBe emptyMap()
-
-    val undone = YahtzeeRules.undoLastScore(scored)
-    undone.rollSequence shouldBe rapidRoll2.rollSequence
-    afterScore = afterScore.onGameChanged(undone, rollAnimationEnabled = true)
-    afterScore.isRolling.shouldBeFalse()
-    afterScore.displayedEligibleScores shouldBe undone.eligibleScores
-
-    // Disabling animation mid-roll settles immediately.
     val midRoll = RollPreviewState.initial(start).onGameChanged(roll1, rollAnimationEnabled = true)
     val settledByToggle = midRoll.onGameChanged(roll1, rollAnimationEnabled = false)
     settledByToggle.isRolling.shouldBeFalse()
@@ -187,57 +152,158 @@ class GameScreenLogicTest {
   }
 
   @Test
-  fun detectNewUpperBonusPlayerFiresOnlyOnLiveZeroToPositiveTransition() {
-    val noBonus = PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.SIXES to 30))
-    val withBonus =
-      PlayerScorecard(
-        name = "Alice",
-        scores =
-          mapOf(
-            YahtzeeCategory.FOURS to 16,
-            YahtzeeCategory.FIVES to 20,
-            YahtzeeCategory.SIXES to 30,
-          ),
-      )
-    val bobNoBonus = PlayerScorecard(name = "Bob")
-    val bobWithBonus = withBonus.copy(name = "Bob")
+  fun rollPreviewStateRevealsImmediatelyWhenAllFiveDiceHeld() {
+    val start = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+    val roll1 = rollWithFaces(start, listOf(5, 5, 5, 2, 3))
+    val allHeldRoll1 =
+      (0 until YahtzeeRules.DICE_COUNT).fold(roll1) { state, idx ->
+        YahtzeeRules.toggleHold(state, idx)
+      }
+    val allHeldRoll2 = YahtzeeRules.roll(allHeldRoll1)
 
-    // Live 0 -> 35 transition fires for transitioning player.
+    val allHeldPreview =
+      RollPreviewState.initial(allHeldRoll1)
+        .onGameChanged(allHeldRoll2, rollAnimationEnabled = true)
+
+    allHeldPreview.isRolling.shouldBeFalse()
+    allHeldPreview.displayedEligibleScores shouldBe allHeldRoll2.eligibleScores
+  }
+
+  @Test
+  fun rollPreviewStateStaysRollingWithEmptyScoresOnRapidRerollBeforeRoll1Settles() {
+    val start = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+    val roll1 = rollWithFaces(start, listOf(5, 5, 5, 2, 3))
+    var rapid = RollPreviewState.initial(start).onGameChanged(roll1, rollAnimationEnabled = true)
+    rapid.isRolling.shouldBeTrue()
+    rapid.displayedEligibleScores shouldBe emptyMap()
+
+    val rapidRoll2 = rollWithFaces(roll1, listOf(4, 4, 4, 4, 4))
+    rapid = rapid.onGameChanged(rapidRoll2, rollAnimationEnabled = true)
+    rapid.isRolling.shouldBeTrue()
+    rapid.displayedEligibleScores shouldBe emptyMap()
+
+    rapid = rapid.onRollSettled(rapidRoll2)
+    rapid.isRolling.shouldBeFalse()
+    rapid.displayedEligibleScores shouldBe rapidRoll2.eligibleScores
+  }
+
+  @Test
+  fun rollPreviewStateClearsOnScoreAndSkipsAnimationOnUndo() {
+    val start = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+    val roll1 = rollWithFaces(start, listOf(4, 4, 4, 4, 4))
+    val settled = RollPreviewState.initial(start).onGameChanged(roll1, false)
+
+    val scored = YahtzeeRules.scoreCategory(roll1, YahtzeeCategory.CHANCE)
+    val afterScore = settled.onGameChanged(scored, rollAnimationEnabled = true)
+    afterScore.isRolling.shouldBeFalse()
+    afterScore.displayedEligibleScores shouldBe emptyMap()
+
+    val undone = YahtzeeRules.undoLastScore(scored)
+    undone.rollSequence shouldBe roll1.rollSequence
+    val afterUndo = afterScore.onGameChanged(undone, rollAnimationEnabled = true)
+    afterUndo.isRolling.shouldBeFalse()
+    afterUndo.displayedEligibleScores shouldBe undone.eligibleScores
+  }
+
+  @Test
+  fun rollPreviewStateShortCircuitsBotTurnsWithoutExposingEligibleScores() {
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+          SetupPlayer("Alice", PlayerType.Human),
+        ),
+      )
+    val botRoll1 = rollWithFaces(botGame, listOf(6, 6, 6, 5, 5))
+
+    // Initial state on an already-rolled bot turn never computes or exposes eligible scores.
+    val initialOnBotRoll = RollPreviewState.initial(botRoll1)
+    initialOnBotRoll.isRolling.shouldBeFalse()
+    initialOnBotRoll.displayedEligibleScores shouldBe emptyMap()
+
+    // Live bot roll and settle stay non-rolling with empty scores while tracking rollSequence.
+    var preview = RollPreviewState.initial(botGame)
+    preview = preview.onGameChanged(botRoll1, rollAnimationEnabled = true)
+    preview.isRolling.shouldBeFalse()
+    preview.displayedEligibleScores shouldBe emptyMap()
+    preview.lastSeenRollSeq shouldBe botRoll1.rollSequence
+
+    preview = preview.onRollSettled(botRoll1)
+    preview.isRolling.shouldBeFalse()
+    preview.displayedEligibleScores shouldBe emptyMap()
+
+    // Handing off from bot to human resumes normal animated preview behavior on human Roll 1.
+    val afterBotScores = YahtzeeRules.scoreCategory(botRoll1, YahtzeeCategory.FULL_HOUSE)
+    preview = preview.onGameChanged(afterBotScores, rollAnimationEnabled = true)
+    preview.isRolling.shouldBeFalse()
+    preview.displayedEligibleScores shouldBe emptyMap()
+
+    val humanRoll1 = rollWithFaces(afterBotScores, listOf(1, 2, 3, 4, 5))
+    preview = preview.onGameChanged(humanRoll1, rollAnimationEnabled = true)
+    preview.isRolling.shouldBeTrue()
+    preview.displayedEligibleScores shouldBe emptyMap()
+
+    preview = preview.onRollSettled(humanRoll1)
+    preview.isRolling.shouldBeFalse()
+    preview.displayedEligibleScores shouldBe humanRoll1.eligibleScores
+  }
+
+  @Test
+  fun detectNewUpperBonusPlayerFiresOnlyOnLiveZeroToPositiveTransition() {
+    val withBonus = scorecardWithUpperBonus("Alice")
+    val bobWithBonus = scorecardWithUpperBonus("Bob")
+
     detectNewUpperBonusPlayer(listOf(0), listOf(withBonus)) shouldBe 0
     detectNewUpperBonusPlayer(listOf(35, 0), listOf(withBonus, bobWithBonus)) shouldBe 1
+  }
 
-    // Initial load (already had bonus) does not fire.
+  @Test
+  fun detectNewUpperBonusPlayerIgnoresInitialLoadUndoPlayerCountChangeAndRestart() {
+    val noBonus = PlayerScorecard(name = "Alice", scores = mapOf(YahtzeeCategory.SIXES to 30))
+    val withBonus = scorecardWithUpperBonus("Alice")
+    val bobNoBonus = PlayerScorecard(name = "Bob")
+
+    // Initial load (already had bonus).
     detectNewUpperBonusPlayer(listOf(35), listOf(withBonus)).shouldBeNull()
-
-    // Undo (35 -> 0) does not fire.
+    // Undo (35 -> 0).
     detectNewUpperBonusPlayer(listOf(35), listOf(noBonus)).shouldBeNull()
-
-    // Player count change does not fire.
+    // Player count change.
     detectNewUpperBonusPlayer(listOf(0), listOf(withBonus, bobNoBonus)).shouldBeNull()
     detectNewUpperBonusPlayer(listOf(0, 0), listOf(withBonus)).shouldBeNull()
-
-    // Restart / Play Again (all reset to 0) does not fire.
+    // Restart / Play Again (all reset to 0).
     detectNewUpperBonusPlayer(listOf(35, 35), listOf(PlayerScorecard("Alice"), bobNoBonus))
       .shouldBeNull()
   }
 
   @Test
-  fun highlightedPlayerIndicesCoversPlayingSingleWinnerPartialTieAndAllTie() {
-    // Single player never highlights columns.
+  fun highlightedPlayerIndicesIsEmptyInSoloAndSetupPhases() {
     val soloPlaying = YahtzeeRules.startNewGame(listOf(SetupPlayer("Solo")))
+    val multiSetup =
+      YahtzeeGameState(
+        phase = GamePhase.SETUP,
+        players = listOf(PlayerScorecard("A"), PlayerScorecard("B")),
+        currentPlayerIndex = 0,
+      )
+
     highlightedPlayerIndices(soloPlaying) shouldBe emptySet()
     highlightedPlayerIndices(soloPlaying.copy(phase = GamePhase.GAME_OVER)) shouldBe emptySet()
+    highlightedPlayerIndices(multiSetup) shouldBe emptySet()
+  }
 
-    // PLAYING multiplayer highlights only current player.
+  @Test
+  fun highlightedPlayerIndicesHighlightsActivePlayerInMultiplayerPlaying() {
     val multiPlaying =
       YahtzeeGameState(
         phase = GamePhase.PLAYING,
         players = listOf(PlayerScorecard("A"), PlayerScorecard("B"), PlayerScorecard("C")),
         currentPlayerIndex = 1,
       )
-    highlightedPlayerIndices(multiPlaying) shouldBe setOf(1)
 
-    // GAME_OVER single winner.
+    highlightedPlayerIndices(multiPlaying) shouldBe setOf(1)
+  }
+
+  @Test
+  fun highlightedPlayerIndicesHighlightsWinnersAndClearsAllWayTieOnGameOver() {
     val singleWinner =
       YahtzeeGameState(
         phase = GamePhase.GAME_OVER,
@@ -248,9 +314,6 @@ class GameScreenLogicTest {
             PlayerScorecard("C", mapOf(YahtzeeCategory.CHANCE to 20)),
           ),
       )
-    highlightedPlayerIndices(singleWinner) shouldBe setOf(1)
-
-    // GAME_OVER 2-of-3 tie highlights the two tied winners.
     val twoOfThreeTie =
       YahtzeeGameState(
         phase = GamePhase.GAME_OVER,
@@ -261,9 +324,6 @@ class GameScreenLogicTest {
             PlayerScorecard("C", mapOf(YahtzeeCategory.CHANCE to 25)),
           ),
       )
-    highlightedPlayerIndices(twoOfThreeTie) shouldBe setOf(0, 2)
-
-    // GAME_OVER all-tied returns emptySet().
     val allTied =
       YahtzeeGameState(
         phase = GamePhase.GAME_OVER,
@@ -274,14 +334,24 @@ class GameScreenLogicTest {
             PlayerScorecard("C", mapOf(YahtzeeCategory.CHANCE to 22)),
           ),
       )
-    highlightedPlayerIndices(allTied) shouldBe emptySet()
 
-    // SETUP never highlights.
-    highlightedPlayerIndices(multiPlaying.copy(phase = GamePhase.SETUP)) shouldBe emptySet()
+    highlightedPlayerIndices(singleWinner) shouldBe setOf(1)
+    highlightedPlayerIndices(twoOfThreeTie) shouldBe setOf(0, 2)
+    highlightedPlayerIndices(allTied) shouldBe emptySet()
   }
 
   @Test
-  fun presentationHelpersAndScoringHelpTargetCodecBehaveAsExpected() {
+  fun gameTopBarModelShowsFallbackTitleWhenNoPlayersExist() {
+    gameTopBarModel(YahtzeeGameState()) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Yahtzee,
+        botTier = null,
+        showBotChrome = false,
+      )
+  }
+
+  @Test
+  fun gameTopBarModelShowsHumanPlayerNameWithoutBotChrome() {
     val solo = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     val multi = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
 
@@ -303,34 +373,136 @@ class GameScreenLogicTest {
         botTier = null,
         showBotChrome = false,
       )
-    gameTopBarModel(multi.copy(phase = GamePhase.GAME_OVER)) shouldBe
+  }
+
+  @Test
+  fun gameTopBarModelShowsBotChromeWithTierDuringSoloAndMultiplayerBotTurns() {
+    val soloBot =
+      YahtzeeRules.startNewGame(
+        listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY))),
+      )
+    val multiBotTurn =
+      YahtzeeRules.startNewGame(
+          listOf(
+            SetupPlayer("Alice", PlayerType.Human),
+            SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+          ),
+        )
+        .copy(currentPlayerIndex = 1)
+
+    gameTopBarModel(soloBot) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Bot 1"),
+        botTier = BotIntelligence.MONKEY,
+        showBotChrome = true,
+      )
+    gameTopBarModel(soloBot.copy(phase = GamePhase.GAME_OVER)) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Bot 1"),
+        botTier = BotIntelligence.MONKEY,
+        showBotChrome = true,
+      )
+    gameTopBarModel(multiBotTurn) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Player("Bot 2"),
+        botTier = BotIntelligence.EXPERT,
+        showBotChrome = true,
+      )
+  }
+
+  @Test
+  fun gameTopBarModelShowsFinalScoresWithoutBotChromeOnMultiplayerGameOver() {
+    val multiHumanGameOver =
+      YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
+        .copy(phase = GamePhase.GAME_OVER)
+    val multiBotGameOver =
+      YahtzeeRules.startNewGame(
+          listOf(
+            SetupPlayer("Alice", PlayerType.Human),
+            SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.INTERMEDIATE)),
+          ),
+        )
+        .copy(currentPlayerIndex = 1, phase = GamePhase.GAME_OVER)
+
+    val expected =
       GameTopBarModel(
         title = GameTopBarTitle.FinalScores,
         botTier = null,
         showBotChrome = false,
       )
-    gameTopBarModel(YahtzeeGameState()) shouldBe
-      GameTopBarModel(
-        title = GameTopBarTitle.Yahtzee,
-        botTier = null,
-        showBotChrome = false,
-      )
+    gameTopBarModel(multiHumanGameOver) shouldBe expected
+    gameTopBarModel(multiBotGameOver) shouldBe expected
+  }
+
+  @Test
+  fun rollButtonLabelMapsRollCountsToTypedLabels() {
+    val solo = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
 
     rollButtonLabel(solo.copy(rollCount = 0)) shouldBe RollButtonLabel.RollDice
     rollButtonLabel(solo.copy(rollCount = 1)) shouldBe RollButtonLabel.RollAgain
     rollButtonLabel(solo.copy(rollCount = 2)) shouldBe RollButtonLabel.RollAgain
     rollButtonLabel(solo.copy(rollCount = 3)) shouldBe RollButtonLabel.ChooseCategory
+  }
 
+  @Test
+  fun botStatusLabelUsesCustomTextWhenPresentAndFallsBackToPlaying() {
+    val botGame =
+      YahtzeeRules.startNewGame(
+        listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.BEGINNER))),
+      )
+
+    botStatusLabel(botGame) shouldBe BotStatusLabel.Playing("Bot 1")
+    botStatusLabel(botGame, botStatusText = "   ") shouldBe BotStatusLabel.Playing("Bot 1")
+    botStatusLabel(botGame, botStatusText = "Chasing Full House") shouldBe
+      BotStatusLabel.Custom("Chasing Full House")
+    botStatusLabel(YahtzeeGameState()) shouldBe BotStatusLabel.Playing("")
+  }
+
+  @Test
+  fun multiplayerHeaderLabelsUsesFullNamesForTwoPlayersAndCompactLabelsForThreeOrMore() {
+    multiplayerHeaderLabels(
+      listOf(
+        PlayerScorecard("Alice", type = PlayerType.Human),
+        PlayerScorecard("Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+      ),
+    ) shouldBe listOf("Alice", "Bot 1")
+
+    multiplayerHeaderLabels(
+      listOf(
+        PlayerScorecard("Alice", type = PlayerType.Human),
+        PlayerScorecard("Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard("Bob", type = PlayerType.Human),
+        PlayerScorecard("Bot 2", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+      ),
+    ) shouldBe listOf("P1", "B1", "P2", "B2")
+
+    multiplayerHeaderLabels(
+      listOf(
+        PlayerScorecard("Alpha", type = PlayerType.Bot(BotIntelligence.MONKEY)),
+        PlayerScorecard("Beta", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
+        PlayerScorecard("Gamma", type = PlayerType.Bot(BotIntelligence.EXPERT)),
+      ),
+    ) shouldBe listOf("B1", "B2", "B3")
+  }
+
+  @Test
+  fun shouldStackGameOverBannerTriggersOnNarrowWidthOrLargeFontScale() {
     shouldStackGameOverBanner(maxWidthDp = 339f, fontScale = 1.0f).shouldBeTrue()
     shouldStackGameOverBanner(maxWidthDp = 340f, fontScale = 1.0f).shouldBeFalse()
     shouldStackGameOverBanner(maxWidthDp = 420f, fontScale = 1.35f).shouldBeTrue()
     shouldStackGameOverBanner(maxWidthDp = 420f, fontScale = 1.34f).shouldBeFalse()
+  }
 
-    encodeScoringHelpTarget(null).shouldBeNull()
-    decodeScoringHelpTarget(null).shouldBeNull()
-    decodeScoringHelpTarget("UNKNOWN").shouldBeNull()
-    decodeScoringHelpTarget("CAT:NO_SUCH_CATEGORY").shouldBeNull()
+  @Test
+  fun shouldStackSetupControlsTriggersOnNarrowWidthOrLargeFontScale() {
+    shouldStackSetupControls(maxWidthDp = 299f, fontScale = 1.0f).shouldBeTrue()
+    shouldStackSetupControls(maxWidthDp = 300f, fontScale = 1.0f).shouldBeFalse()
+    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.35f).shouldBeTrue()
+    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
+  }
 
+  @Test
+  fun scoringHelpTargetCodecRoundTripsUpperBonusAndAllCategories() {
     val encodedBonus = encodeScoringHelpTarget(ScoringHelpTarget.UpperBonus)
     encodedBonus shouldBe "UPPER_BONUS"
     decodeScoringHelpTarget(encodedBonus) shouldBe ScoringHelpTarget.UpperBonus
@@ -344,78 +516,23 @@ class GameScreenLogicTest {
   }
 
   @Test
-  fun botPresentationHelpersHeaderLabelsAndSetupStackingBehaveAsExpected() {
-    val soloBot =
-      YahtzeeRules.startNewGame(
-        listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY))),
-      )
-    val mixedMulti =
-      YahtzeeRules.startNewGame(
-        listOf(
-          SetupPlayer("Alice", PlayerType.Human),
-          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
-          SetupPlayer("Bob", PlayerType.Human),
-          SetupPlayer("Bot 2", PlayerType.Bot(BotIntelligence.EXPERT)),
-        ),
-      )
-
-    // Solo bot copy.
-    botStatusLabel(soloBot.copy(rollCount = 0)) shouldBe BotStatusLabel.Playing("Bot 1")
-    botStatusLabel(soloBot.copy(rollCount = 3)) shouldBe BotStatusLabel.Playing("Bot 1")
-    gameTopBarModel(soloBot) shouldBe
-      GameTopBarModel(
-        title = GameTopBarTitle.Player("Bot 1"),
-        botTier = BotIntelligence.MONKEY,
-        showBotChrome = true,
-      )
-    gameTopBarModel(soloBot.copy(phase = GamePhase.GAME_OVER)) shouldBe
-      GameTopBarModel(
-        title = GameTopBarTitle.Player("Bot 1"),
-        botTier = BotIntelligence.MONKEY,
-        showBotChrome = true,
-      )
-
-    // Multiplayer bot turn copy.
-    val onBotTurn = mixedMulti.copy(currentPlayerIndex = 1, rollCount = 0)
-    botStatusLabel(onBotTurn) shouldBe BotStatusLabel.Playing("Bot 1")
-    botStatusLabel(onBotTurn, botStatusText = "Chasing Full House") shouldBe
-      BotStatusLabel.Custom("Chasing Full House")
-    botStatusLabel(onBotTurn, botStatusText = "   ") shouldBe BotStatusLabel.Playing("Bot 1")
-    gameTopBarModel(onBotTurn) shouldBe
-      GameTopBarModel(
-        title = GameTopBarTitle.Player("Bot 1"),
-        botTier = BotIntelligence.MONKEY,
-        showBotChrome = true,
-      )
-    gameTopBarModel(onBotTurn.copy(phase = GamePhase.GAME_OVER)) shouldBe
-      GameTopBarModel(
-        title = GameTopBarTitle.FinalScores,
-        botTier = null,
-        showBotChrome = false,
-      )
-
-    // 2-player headers keep full names; 3-6 player headers use per-type P1/P2 & B1/B2.
-    multiplayerHeaderLabels(
-      listOf(
-        PlayerScorecard("Alice", type = PlayerType.Human),
-        PlayerScorecard("Bot 1", type = PlayerType.Bot(BotIntelligence.MONKEY)),
-      ),
-    ) shouldBe listOf("Alice", "Bot 1")
-    multiplayerHeaderLabels(mixedMulti.players) shouldBe listOf("P1", "B1", "P2", "B2")
-    multiplayerHeaderLabels(
-      listOf(
-        PlayerScorecard("Alpha", type = PlayerType.Bot(BotIntelligence.MONKEY)),
-        PlayerScorecard("Beta", type = PlayerType.Bot(BotIntelligence.BEGINNER)),
-        PlayerScorecard("Gamma", type = PlayerType.Bot(BotIntelligence.EXPERT)),
-      ),
-    ) shouldBe listOf("B1", "B2", "B3")
-
-    // Setup adaptive stacking threshold.
-    shouldStackSetupControls(maxWidthDp = 299f, fontScale = 1.0f).shouldBeTrue()
-    shouldStackSetupControls(maxWidthDp = 300f, fontScale = 1.0f).shouldBeFalse()
-    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.35f).shouldBeTrue()
-    shouldStackSetupControls(maxWidthDp = 360f, fontScale = 1.34f).shouldBeFalse()
+  fun scoringHelpTargetCodecReturnsNullForInvalidInputs() {
+    encodeScoringHelpTarget(null).shouldBeNull()
+    decodeScoringHelpTarget(null).shouldBeNull()
+    decodeScoringHelpTarget("UNKNOWN").shouldBeNull()
+    decodeScoringHelpTarget("CAT:NO_SUCH_CATEGORY").shouldBeNull()
   }
+
+  private fun scorecardWithUpperBonus(name: String): PlayerScorecard =
+    PlayerScorecard(
+      name = name,
+      scores =
+        mapOf(
+          YahtzeeCategory.FOURS to 16,
+          YahtzeeCategory.FIVES to 20,
+          YahtzeeCategory.SIXES to 30,
+        ),
+    )
 
   private fun rollWithFaces(state: YahtzeeGameState, faces: List<Int>): YahtzeeGameState {
     var idx = 0
