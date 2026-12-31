@@ -1,6 +1,7 @@
 import com.yahtzeedice.buildlogic.ExportReleaseMetadataTask
 import com.yahtzeedice.buildlogic.configureYahtzeeJvmToolchain
 import com.yahtzeedice.buildlogic.resolveBuildTimeUtc
+import com.yahtzeedice.buildlogic.yahtzeeDiceReleaseApkSigningEnabled
 
 plugins {
   alias(libs.plugins.android.application)
@@ -29,6 +30,9 @@ android {
 
   buildTypes {
     release {
+      if (providers.yahtzeeDiceReleaseApkSigningEnabled.get()) {
+        signingConfig = signingConfigs.getByName("debug")
+      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(
