@@ -7,6 +7,15 @@ import org.junit.Test
 class SetupPlayersTest {
 
   @Test
+  fun defaultNameFormatsHumanAndBotNames() {
+    SetupPlayers.defaultName(PlayerType.Human, 1) shouldBe "Player 1"
+    SetupPlayers.defaultName(PlayerType.Human, 4) shouldBe "Player 4"
+    SetupPlayers.defaultName(PlayerType.Bot(BotIntelligence.MONKEY), 1) shouldBe "Bot 1"
+    SetupPlayers.defaultName(PlayerType.Bot(BotIntelligence.EXPERT), 3) shouldBe "Bot 3"
+    SetupPlayers.DEFAULT_PLAYERS shouldBe listOf(SetupPlayer("Player 1", PlayerType.Human))
+  }
+
+  @Test
   fun canAddAndCanRemoveRespectMinAndMaxPlayerBounds() {
     val single = SetupPlayers.DEFAULT_PLAYERS
     SetupPlayers.canAdd(single) shouldBe true

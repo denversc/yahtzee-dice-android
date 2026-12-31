@@ -5,154 +5,33 @@ import io.kotest.matchers.shouldBe
 import org.junit.Assert.assertSame
 import org.junit.Test
 
-class YahtzeeRulesTest {
+class YahtzeeGameFlowTest {
 
-  @Test
-  fun upperSectionScoresMatchingFacesOnly() {
-    val dice = listOf(1, 2, 2, 5, 6)
-    YahtzeeRules.standardScore(dice, YahtzeeCategory.ONES) shouldBe 1
-    YahtzeeRules.standardScore(dice, YahtzeeCategory.TWOS) shouldBe 4
-    YahtzeeRules.standardScore(dice, YahtzeeCategory.THREES) shouldBe 0
-    YahtzeeRules.standardScore(dice, YahtzeeCategory.FOURS) shouldBe 0
-    YahtzeeRules.standardScore(dice, YahtzeeCategory.FIVES) shouldBe 5
-    YahtzeeRules.standardScore(dice, YahtzeeCategory.SIXES) shouldBe 6
+  private fun rollFaces(state: YahtzeeGameState, vararg faces: Int): YahtzeeGameState {
+    val iterator = faces.iterator()
+    return YahtzeeRules.roll(state) { iterator.nextInt() }
   }
 
   @Test
-  fun threeAndFourOfAKindScoreSumWhenMatched() {
-    YahtzeeRules.standardScore(listOf(3, 3, 3, 2, 5), YahtzeeCategory.THREE_OF_A_KIND) shouldBe 16
-    YahtzeeRules.standardScore(listOf(3, 3, 3, 2, 5), YahtzeeCategory.FOUR_OF_A_KIND) shouldBe 0
-    YahtzeeRules.standardScore(listOf(4, 4, 4, 4, 2), YahtzeeCategory.THREE_OF_A_KIND) shouldBe 18
-    YahtzeeRules.standardScore(listOf(4, 4, 4, 4, 2), YahtzeeCategory.FOUR_OF_A_KIND) shouldBe 18
-    YahtzeeRules.standardScore(listOf(6, 6, 6, 6, 6), YahtzeeCategory.FOUR_OF_A_KIND) shouldBe 30
-  }
-
-  @Test
-  fun fullHouseRequiresExactThreeAndTwo() {
-    YahtzeeRules.standardScore(listOf(2, 2, 5, 5, 5), YahtzeeCategory.FULL_HOUSE) shouldBe 25
-    YahtzeeRules.standardScore(listOf(5, 5, 5, 5, 5), YahtzeeCategory.FULL_HOUSE) shouldBe 0
-    YahtzeeRules.standardScore(listOf(2, 2, 2, 2, 5), YahtzeeCategory.FULL_HOUSE) shouldBe 0
-  }
-
-  @Test
-  fun straightsHandleDuplicatesAndOutOfOrderDice() {
-    YahtzeeRules.standardScore(listOf(4, 2, 3, 1, 2), YahtzeeCategory.SMALL_STRAIGHT) shouldBe 30
-    YahtzeeRules.standardScore(listOf(4, 2, 3, 1, 2), YahtzeeCategory.LARGE_STRAIGHT) shouldBe 0
-    YahtzeeRules.standardScore(listOf(6, 3, 5, 4, 3), YahtzeeCategory.SMALL_STRAIGHT) shouldBe 30
-    YahtzeeRules.standardScore(listOf(6, 2, 5, 4, 3), YahtzeeCategory.SMALL_STRAIGHT) shouldBe 30
-    YahtzeeRules.standardScore(listOf(6, 2, 5, 4, 3), YahtzeeCategory.LARGE_STRAIGHT) shouldBe 40
-    YahtzeeRules.standardScore(listOf(1, 2, 4, 5, 6), YahtzeeCategory.SMALL_STRAIGHT) shouldBe 0
-  }
-
-  @Test
-  fun yahtzeeAndChanceScoreCorrectly() {
-    YahtzeeRules.standardScore(listOf(1, 1, 1, 1, 1), YahtzeeCategory.YAHTZEE) shouldBe
-      YahtzeeRules.YAHTZEE_POINTS
-    YahtzeeRules.standardScore(listOf(6, 6, 6, 6, 6), YahtzeeCategory.YAHTZEE) shouldBe
-      YahtzeeRules.YAHTZEE_POINTS
-    YahtzeeRules.standardScore(listOf(6, 6, 6, 6, 5), YahtzeeCategory.YAHTZEE) shouldBe 0
-
-    YahtzeeRules.standardScore(listOf(1, 2, 3, 4, 5), YahtzeeCategory.CHANCE) shouldBe 15
-    YahtzeeRules.standardScore(listOf(6, 6, 6, 6, 6), YahtzeeCategory.CHANCE) shouldBe 30
-    YahtzeeRules.standardScore(listOf(1, 1, 1, 1, 1), YahtzeeCategory.CHANCE) shouldBe 5
-  }
-
-  @Test
-  fun validateDiceRejectsInvalidCountsAndFaces() {
-    shouldThrow<IllegalArgumentException> {
-      YahtzeeRules.standardScore(emptyList(), YahtzeeCategory.CHANCE)
-    }
-    shouldThrow<IllegalArgumentException> {
-      YahtzeeRules.standardScore(listOf(1, 2, 3, 4), YahtzeeCategory.CHANCE)
-    }
-    shouldThrow<IllegalArgumentException> {
-      YahtzeeRules.standardScore(listOf(1, 2, 3, 4, 5, 6), YahtzeeCategory.CHANCE)
-    }
-    shouldThrow<IllegalArgumentException> {
-      YahtzeeRules.standardScore(listOf(0, 2, 3, 4, 5), YahtzeeCategory.CHANCE)
-    }
-    shouldThrow<IllegalArgumentException> {
-      YahtzeeRules.standardScore(listOf(1, 2, 3, 4, 7), YahtzeeCategory.CHANCE)
-    }
-    shouldThrow<IllegalArgumentException> {
-      YahtzeeRules.eligibleScores(listOf(1, 2, 3), PlayerScorecard(name = "A"))
-    }
-    val playing = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
-    shouldThrow<IllegalArgumentException> { YahtzeeRules.roll(playing) { 0 } }
-    shouldThrow<IllegalArgumentException> { YahtzeeRules.roll(playing) { 7 } }
-  }
-
-  @Test
-  fun upperBonusAwards35AtExactly63() {
-    val at62 =
-      PlayerScorecard(
-        name = "A",
-        scores =
-          mapOf(
-            YahtzeeCategory.ONES to 2,
-            YahtzeeCategory.TWOS to 6,
-            YahtzeeCategory.THREES to 9,
-            YahtzeeCategory.FOURS to 12,
-            YahtzeeCategory.FIVES to 15,
-            YahtzeeCategory.SIXES to 18,
-          ),
-      )
-    at62.upperSubtotal shouldBe 62
-    at62.upperBonus shouldBe 0
-    at62.upperComplete shouldBe true
-
-    val at63 = at62.copy(scores = at62.scores + (YahtzeeCategory.ONES to 3))
-    at63.upperSubtotal shouldBe 63
-    at63.upperBonus shouldBe 35
-    at63.upperTotal shouldBe 98
-    at63.lowerSubtotal shouldBe 0
-    at63.grandTotal shouldBe 98
-  }
-
-  @Test
-  fun subsequentYahtzeeAfter50UsesStandardScoringWithoutBonusOrJoker() {
-    val alice =
-      PlayerScorecard(
-        name = "Alice",
-        scores = mapOf(YahtzeeCategory.YAHTZEE to 50),
-      )
-    val dice = listOf(4, 4, 4, 4, 4)
-
-    val eligible = YahtzeeRules.eligibleScores(dice, alice)
-    eligible.size shouldBe 12
-    eligible[YahtzeeCategory.FOURS] shouldBe 20
-    eligible[YahtzeeCategory.THREE_OF_A_KIND] shouldBe 20
-    eligible[YahtzeeCategory.FOUR_OF_A_KIND] shouldBe 20
-    eligible[YahtzeeCategory.CHANCE] shouldBe 20
-    eligible[YahtzeeCategory.FULL_HOUSE] shouldBe 0
-    eligible[YahtzeeCategory.SMALL_STRAIGHT] shouldBe 0
-    eligible[YahtzeeCategory.LARGE_STRAIGHT] shouldBe 0
-
-    var state =
-      YahtzeeGameState(
-        phase = GamePhase.PLAYING,
-        players = listOf(alice),
-        currentPlayerIndex = 0,
-        dice = dice,
-        rollCount = 1,
-      )
-    state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.FOURS)
-    state.players[0].scores[YahtzeeCategory.FOURS] shouldBe 20
-    state.players[0].grandTotal shouldBe 70
-  }
-
-  @Test
-  fun startNewGameTrimsNamesFallsBackWhenBlankClampsMaxPlayersAndRejectsEmpty() {
+  fun startNewGameTrimsAndClampsNamesFallsBackWhenBlankClampsMaxPlayersAndRejectsEmpty() {
     shouldThrow<IllegalArgumentException> { YahtzeeRules.startNewGame(emptyList()) }
 
+    val oversized = "  ${"a".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH + 20)}  "
     val state =
       YahtzeeRules.startNewGame(
-        listOf("  Alice  ", "   ", "\tBob\n", "", "Eve", "Frank", "Grace", "Heidi")
+        listOf(oversized, "   ", "\tBob\n", "", "Eve", "Frank", "Grace", "Heidi")
           .map(::SetupPlayer),
       )
     state.phase shouldBe GamePhase.PLAYING
     state.players.map { it.name } shouldBe
-      listOf("Alice", "Player 2", "Bob", "Player 4", "Eve", "Frank")
+      listOf(
+        "a".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+        "Player 2",
+        "Bob",
+        "Player 4",
+        "Eve",
+        "Frank",
+      )
     state.currentPlayerIndex shouldBe 0
     state.dice shouldBe YahtzeeRules.INITIAL_DICE
     state.held shouldBe YahtzeeRules.INITIAL_HELD
@@ -164,8 +43,7 @@ class YahtzeeRulesTest {
   @Test
   fun playAgainResetsGameWhilePreservingPlayerNames() {
     var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
-    val firstRoll = listOf(6, 6, 6, 6, 6).iterator()
-    state = YahtzeeRules.roll(state) { firstRoll.next() }
+    state = rollFaces(state, 6, 6, 6, 6, 6)
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.YAHTZEE)
 
     val restarted = YahtzeeRules.playAgain(state)
@@ -186,23 +64,25 @@ class YahtzeeRulesTest {
     state.canRoll shouldBe true
     state.canHold shouldBe false
     state.canScore shouldBe false
+    state.rollsRemaining shouldBe YahtzeeRules.MAX_ROLLS_PER_TURN
 
-    val firstRoll = listOf(2, 5, 3, 5, 1).iterator()
-    state = YahtzeeRules.roll(state) { firstRoll.next() }
+    state = rollFaces(state, 2, 5, 3, 5, 1)
     state.rollCount shouldBe 1
+    state.rollsRemaining shouldBe 2
     state.dice shouldBe listOf(2, 5, 3, 5, 1)
     state.canHold shouldBe true
 
     state = YahtzeeRules.toggleHold(state, 1)
     state = YahtzeeRules.toggleHold(state, 3)
-    val secondRoll = listOf(5, 5, 5).iterator()
-    state = YahtzeeRules.roll(state) { secondRoll.next() }
+    state = rollFaces(state, 5, 5, 5)
     state.dice shouldBe listOf(5, 5, 5, 5, 5)
     state.rollCount shouldBe 2
+    state.rollsRemaining shouldBe 1
 
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.YAHTZEE)
     state.currentPlayerIndex shouldBe 1
     state.rollCount shouldBe 0
+    state.rollsRemaining shouldBe YahtzeeRules.MAX_ROLLS_PER_TURN
     state.players[0].scores[YahtzeeCategory.YAHTZEE] shouldBe 50
     state.canUndo shouldBe true
 
@@ -211,9 +91,53 @@ class YahtzeeRulesTest {
     state = YahtzeeRules.undoLastScore(state)
     state.currentPlayerIndex shouldBe 0
     state.rollCount shouldBe 2
+    state.rollsRemaining shouldBe 1
     state.dice shouldBe listOf(5, 5, 5, 5, 5)
     state.players[0].scores.isEmpty() shouldBe true
     state.canUndo shouldBe false
+  }
+
+  @Test
+  fun rollRejectsInvalidDieFacesFromGenerator() {
+    val playing = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+    shouldThrow<IllegalArgumentException> { YahtzeeRules.roll(playing) { 0 } }
+    shouldThrow<IllegalArgumentException> { YahtzeeRules.roll(playing) { 7 } }
+  }
+
+  @Test
+  fun setHeldAppliesBatchFlagsCopiesDefensivelyValidatesSizeAndNoOpsWhenAppropriate() {
+    val setupState = YahtzeeGameState()
+    assertSame(setupState, YahtzeeRules.setHeld(setupState, listOf(true, false, true, false, true)))
+
+    val freshPlaying = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+    assertSame(
+      freshPlaying,
+      YahtzeeRules.setHeld(freshPlaying, listOf(true, false, false, false, false)),
+    )
+
+    val afterRoll1 = rollFaces(freshPlaying, 1, 2, 3, 4, 5)
+    assertSame(afterRoll1, YahtzeeRules.setHeld(afterRoll1, YahtzeeRules.INITIAL_HELD))
+
+    val callerMutable = mutableListOf(true, false, true, false, true)
+    val heldState = YahtzeeRules.setHeld(afterRoll1, callerMutable)
+    callerMutable[0] = false
+    heldState.held shouldBe listOf(true, false, true, false, true)
+    assertSame(heldState, YahtzeeRules.setHeld(heldState, listOf(true, false, true, false, true)))
+
+    shouldThrow<IllegalArgumentException> { YahtzeeRules.setHeld(afterRoll1, emptyList()) }
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeRules.setHeld(afterRoll1, listOf(true, false, true, false))
+    }
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeRules.setHeld(afterRoll1, listOf(true, false, true, false, true, false))
+    }
+
+    val afterRoll2 = YahtzeeRules.roll(heldState) { 6 }
+    val allHeld = List(YahtzeeRules.DICE_COUNT) { true }
+    YahtzeeRules.setHeld(afterRoll2, allHeld).held shouldBe allHeld
+
+    val afterRoll3 = YahtzeeRules.roll(afterRoll2) { 4 }
+    assertSame(afterRoll3, YahtzeeRules.setHeld(afterRoll3, allHeld))
   }
 
   @Test
@@ -248,11 +172,19 @@ class YahtzeeRulesTest {
     val setupState = YahtzeeGameState()
     assertSame(setupState, YahtzeeRules.roll(setupState) { 1 })
     assertSame(setupState, YahtzeeRules.toggleHold(setupState, 0))
+    assertSame(
+      setupState,
+      YahtzeeRules.setHeld(setupState, listOf(true, false, false, false, false)),
+    )
     assertSame(setupState, YahtzeeRules.scoreCategory(setupState, YahtzeeCategory.ONES))
     assertSame(setupState, YahtzeeRules.undoLastScore(setupState))
 
     val freshPlaying = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
     assertSame(freshPlaying, YahtzeeRules.toggleHold(freshPlaying, 0))
+    assertSame(
+      freshPlaying,
+      YahtzeeRules.setHeld(freshPlaying, listOf(true, false, false, false, false)),
+    )
     assertSame(freshPlaying, YahtzeeRules.scoreCategory(freshPlaying, YahtzeeCategory.ONES))
     assertSame(freshPlaying, YahtzeeRules.undoLastScore(freshPlaying))
 
@@ -265,12 +197,22 @@ class YahtzeeRulesTest {
     val afterRoll3 = YahtzeeRules.roll(afterRoll2) { 5 }
     assertSame(afterRoll3, YahtzeeRules.roll(afterRoll3) { 6 })
     assertSame(afterRoll3, YahtzeeRules.toggleHold(afterRoll3, 0))
+    assertSame(
+      afterRoll3,
+      YahtzeeRules.setHeld(afterRoll3, listOf(true, false, false, false, false)),
+    )
 
     val afterScoringOnes = YahtzeeRules.scoreCategory(afterRoll3, YahtzeeCategory.ONES)
     afterRoll1 = YahtzeeRules.roll(afterScoringOnes) { 1 }
     assertSame(afterRoll1, YahtzeeRules.scoreCategory(afterRoll1, YahtzeeCategory.ONES))
 
     val invalidPlayerIndex = afterRoll1.copy(currentPlayerIndex = 5)
+    assertSame(invalidPlayerIndex, YahtzeeRules.roll(invalidPlayerIndex) { 2 })
+    assertSame(invalidPlayerIndex, YahtzeeRules.toggleHold(invalidPlayerIndex, 0))
+    assertSame(
+      invalidPlayerIndex,
+      YahtzeeRules.setHeld(invalidPlayerIndex, listOf(true, false, false, false, false)),
+    )
     assertSame(
       invalidPlayerIndex,
       YahtzeeRules.scoreCategory(invalidPlayerIndex, YahtzeeCategory.TWOS),
@@ -279,7 +221,101 @@ class YahtzeeRulesTest {
     val gameOver = afterRoll1.copy(phase = GamePhase.GAME_OVER)
     assertSame(gameOver, YahtzeeRules.roll(gameOver) { 2 })
     assertSame(gameOver, YahtzeeRules.toggleHold(gameOver, 0))
+    assertSame(gameOver, YahtzeeRules.setHeld(gameOver, listOf(true, false, false, false, false)))
     assertSame(gameOver, YahtzeeRules.scoreCategory(gameOver, YahtzeeCategory.TWOS))
+  }
+
+  @Test
+  fun guardPropertiesAndRollsRemainingEnforcePhasePlayerAndRollCountInvariants() {
+    val setup = YahtzeeGameState()
+    setup.canRoll shouldBe false
+    setup.canHold shouldBe false
+    setup.canScore shouldBe false
+    setup.rollsRemaining shouldBe 0
+    setup.eligibleScores shouldBe emptyMap()
+
+    val base = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice")))
+
+    // rollCount = 0
+    base.canRoll shouldBe true
+    base.canHold shouldBe false
+    base.canScore shouldBe false
+    base.rollsRemaining shouldBe 3
+    base.eligibleScores shouldBe emptyMap()
+
+    // rollCount = 1
+    val roll1 = base.copy(rollCount = 1, dice = listOf(1, 2, 3, 4, 5))
+    roll1.canRoll shouldBe true
+    roll1.canHold shouldBe true
+    roll1.canScore shouldBe true
+    roll1.rollsRemaining shouldBe 2
+    roll1.eligibleScores.size shouldBe YahtzeeCategory.entries.size
+
+    // rollCount = 2
+    val roll2 = roll1.copy(rollCount = 2)
+    roll2.canRoll shouldBe true
+    roll2.canHold shouldBe true
+    roll2.canScore shouldBe true
+    roll2.rollsRemaining shouldBe 1
+    roll2.eligibleScores.size shouldBe YahtzeeCategory.entries.size
+
+    // rollCount = 3 (max rolls reached)
+    val roll3 = roll1.copy(rollCount = 3)
+    roll3.canRoll shouldBe false
+    roll3.canHold shouldBe false
+    roll3.canScore shouldBe true
+    roll3.rollsRemaining shouldBe 0
+    roll3.eligibleScores.size shouldBe YahtzeeCategory.entries.size
+
+    // Out-of-range rollCounts (-1 and 4) are rejected by all guards.
+    for (invalidRollCount in listOf(-1, YahtzeeRules.MAX_ROLLS_PER_TURN + 1)) {
+      val invalid = roll1.copy(rollCount = invalidRollCount)
+      invalid.canRoll shouldBe false
+      invalid.canHold shouldBe false
+      invalid.canScore shouldBe false
+      invalid.rollsRemaining shouldBe 0
+      invalid.eligibleScores shouldBe emptyMap()
+    }
+
+    // Missing currentPlayer disables all turn actions even during PLAYING.
+    for (missingPlayer in
+      listOf(
+        roll1.copy(players = emptyList()),
+        roll1.copy(currentPlayerIndex = -1),
+        roll1.copy(currentPlayerIndex = 2),
+      )) {
+      missingPlayer.canRoll shouldBe false
+      missingPlayer.canHold shouldBe false
+      missingPlayer.canScore shouldBe false
+      missingPlayer.rollsRemaining shouldBe 0
+      missingPlayer.eligibleScores shouldBe emptyMap()
+    }
+
+    // GAME_OVER disables roll, hold, score, rollsRemaining, and eligibleScores.
+    val gameOver = roll1.copy(phase = GamePhase.GAME_OVER)
+    gameOver.canRoll shouldBe false
+    gameOver.canHold shouldBe false
+    gameOver.canScore shouldBe false
+    gameOver.rollsRemaining shouldBe 0
+    gameOver.eligibleScores shouldBe emptyMap()
+  }
+
+  @Test
+  fun scoreCategoryValidatesDiceEvenWhenCategoryAlreadyScored() {
+    val alreadyScoredOnes =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players = listOf(PlayerScorecard("Alice", scores = mapOf(YahtzeeCategory.ONES to 3))),
+        currentPlayerIndex = 0,
+        dice = listOf(0, 2, 3, 4, 5),
+        rollCount = 1,
+      )
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeRules.scoreCategory(alreadyScoredOnes, YahtzeeCategory.ONES)
+    }
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeRules.scoreCategory(alreadyScoredOnes, YahtzeeCategory.TWOS)
+    }
   }
 
   @Test
@@ -334,13 +370,11 @@ class YahtzeeRulesTest {
     var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
     state.canUndo shouldBe false
 
-    val aliceRoll = listOf(1, 1, 1, 2, 3).iterator()
-    state = YahtzeeRules.roll(state) { aliceRoll.next() }
+    state = rollFaces(state, 1, 1, 1, 2, 3)
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.ONES)
     state.canUndo shouldBe true
 
-    val bobRoll = listOf(2, 3, 4, 5, 6).iterator()
-    state = YahtzeeRules.roll(state) { bobRoll.next() }
+    state = rollFaces(state, 2, 3, 4, 5, 6)
     state.canUndo shouldBe false
     state.lastScoreSnapshot shouldBe null
     assertSame(state, YahtzeeRules.undoLastScore(state))
@@ -373,53 +407,13 @@ class YahtzeeRulesTest {
   @Test
   fun undoIsDisabledDuringSetupEvenWhenLastScoreSnapshotIsRetained() {
     var state = YahtzeeRules.startNewGame(listOf(SetupPlayer("Alice"), SetupPlayer("Bob")))
-    val firstRoll = listOf(1, 1, 1, 2, 3).iterator()
-    state = YahtzeeRules.roll(state) { firstRoll.next() }
+    state = rollFaces(state, 1, 1, 1, 2, 3)
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.ONES)
     state.canUndo shouldBe true
 
     val setupWithSnapshot = state.copy(phase = GamePhase.SETUP)
     setupWithSnapshot.canUndo shouldBe false
     assertSame(setupWithSnapshot, YahtzeeRules.undoLastScore(setupWithSnapshot))
-  }
-
-  @Test
-  fun categoriesExposeFullDisplayNamesAndOfficialSectionPartitions() {
-    YahtzeeCategory.upperCategories shouldBe
-      listOf(
-        YahtzeeCategory.ONES,
-        YahtzeeCategory.TWOS,
-        YahtzeeCategory.THREES,
-        YahtzeeCategory.FOURS,
-        YahtzeeCategory.FIVES,
-        YahtzeeCategory.SIXES,
-      )
-    YahtzeeCategory.lowerCategories shouldBe
-      listOf(
-        YahtzeeCategory.THREE_OF_A_KIND,
-        YahtzeeCategory.FOUR_OF_A_KIND,
-        YahtzeeCategory.FULL_HOUSE,
-        YahtzeeCategory.SMALL_STRAIGHT,
-        YahtzeeCategory.LARGE_STRAIGHT,
-        YahtzeeCategory.YAHTZEE,
-        YahtzeeCategory.CHANCE,
-      )
-    YahtzeeCategory.entries.map { it.displayName } shouldBe
-      listOf(
-        "Ones",
-        "Twos",
-        "Threes",
-        "Fours",
-        "Fives",
-        "Sixes",
-        "Three of a Kind",
-        "Four of a Kind",
-        "Full House",
-        "Small Straight",
-        "Large Straight",
-        "Yahtzee",
-        "Chance",
-      )
   }
 
   @Test
@@ -525,11 +519,9 @@ class YahtzeeRulesTest {
     state.showDiceBeforeRoll shouldBe false
     state.hasVisibleDice shouldBe false
 
-    val faces = listOf(5, 2, 5, 4, 6).iterator()
-    state = YahtzeeRules.roll(state) { faces.next() }
-    state = YahtzeeRules.toggleHold(state, 0)
-    state = YahtzeeRules.toggleHold(state, 2)
+    state = rollFaces(state, 5, 2, 5, 4, 6)
     val finalHeld = listOf(true, false, true, false, false)
+    state = YahtzeeRules.setHeld(state, finalHeld)
 
     // Bot 1 scores -> preserves exact dice & held while advancing to Alice at rollCount = 0.
     state = YahtzeeRules.scoreCategory(state, YahtzeeCategory.FIVES)
@@ -545,8 +537,7 @@ class YahtzeeRulesTest {
     state.eligibleScores shouldBe emptyMap()
 
     // Alice rolls -> clears showDiceBeforeRoll, resets held, and rolls all 5 dice fresh.
-    val aliceFaces = listOf(1, 2, 3, 4, 5).iterator()
-    state = YahtzeeRules.roll(state) { aliceFaces.next() }
+    state = rollFaces(state, 1, 2, 3, 4, 5)
     state.rollCount shouldBe 1
     state.dice shouldBe listOf(1, 2, 3, 4, 5)
     state.held shouldBe YahtzeeRules.INITIAL_HELD
