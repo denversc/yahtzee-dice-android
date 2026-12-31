@@ -83,8 +83,9 @@ internal fun GameTopBar(
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
   playerAccentPalette: PlayerAccentPalette? = null,
+  isBlankInstantStart: Boolean = false,
 ) {
-  val model = gameTopBarModel(game)
+  val model = gameTopBarModel(game, isBlankInstantStart = isBlankInstantStart)
   val titleText = resolveGameTopBarTitle(model.title)
   var menuExpanded by remember { mutableStateOf(false) }
 
@@ -390,6 +391,7 @@ private fun resolveRollButtonLabel(label: RollButtonLabel): String =
 internal fun GameOverBanner(
   onPlayAgain: () -> Unit,
   modifier: Modifier = Modifier,
+  playAgainEnabled: Boolean = true,
 ) {
   val fontScale = LocalDensity.current.fontScale
   ElevatedCard(
@@ -414,7 +416,11 @@ internal fun GameOverBanner(
             Spacer(modifier = Modifier.width(10.dp))
             GameOverTitleText()
           }
-          PlayAgainButton(onPlayAgain = onPlayAgain, modifier = Modifier.fillMaxWidth())
+          PlayAgainButton(
+            onPlayAgain = onPlayAgain,
+            enabled = playAgainEnabled,
+            modifier = Modifier.fillMaxWidth(),
+          )
         }
       } else {
         Row(
@@ -425,7 +431,7 @@ internal fun GameOverBanner(
           Spacer(modifier = Modifier.width(12.dp))
           GameOverTitleText(modifier = Modifier.weight(1f))
           Spacer(modifier = Modifier.width(12.dp))
-          PlayAgainButton(onPlayAgain = onPlayAgain)
+          PlayAgainButton(onPlayAgain = onPlayAgain, enabled = playAgainEnabled)
         }
       }
     }
@@ -459,9 +465,11 @@ private fun GameOverTitleText(modifier: Modifier = Modifier) {
 private fun PlayAgainButton(
   onPlayAgain: () -> Unit,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
 ) {
   Button(
     onClick = onPlayAgain,
+    enabled = enabled,
     shape = RoundedCornerShape(10.dp),
     modifier = modifier,
   ) {

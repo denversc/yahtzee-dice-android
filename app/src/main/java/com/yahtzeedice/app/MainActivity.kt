@@ -151,6 +151,7 @@ private fun YahtzeeApp(
                   onConsumeBotTurnSheen = viewModel::consumeBotTurnSheen,
                   botHandoffFeedbackSequence = uiState.botHandoffFeedbackSequence,
                   botStatusText = uiState.botStatusText,
+                  instantBotVisualState = uiState.instantBotVisualState,
                   onRoll = viewModel::roll,
                   onToggleHold = viewModel::toggleHold,
                   onScoreCategory = viewModel::scoreCategory,

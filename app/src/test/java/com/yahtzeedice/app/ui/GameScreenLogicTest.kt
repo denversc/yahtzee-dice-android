@@ -318,6 +318,7 @@ class GameScreenLogicTest {
       )
 
     highlightedPlayerIndices(multiPlaying) shouldBe setOf(1)
+    highlightedPlayerIndices(multiPlaying, isBlankInstantStart = true) shouldBe emptySet()
   }
 
   @Test
@@ -440,6 +441,12 @@ class GameScreenLogicTest {
         title = GameTopBarTitle.Player("Advanced 1"),
         botTier = BotIntelligence.ADVANCED,
         showBotChrome = true,
+      )
+    gameTopBarModel(multiAdvancedTurn, isBlankInstantStart = true) shouldBe
+      GameTopBarModel(
+        title = GameTopBarTitle.Yahtzee,
+        botTier = null,
+        showBotChrome = false,
       )
   }
 

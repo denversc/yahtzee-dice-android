@@ -62,6 +62,18 @@ data class BotTurnTiming(
     }
 }
 
+/**
+ * Visual presentation hint while instant bot turns (`animateTurns == false`) are computing
+ * off-Main.
+ */
+enum class InstantBotVisualState {
+  NONE,
+  /** Hold the prior GameScreen steady while blocking interactive actions until commit. */
+  HOLD_PREVIOUS,
+  /** Show a neutral blank GameScreen (no bot chrome, no highlight, height-matched bottom space). */
+  BLANK_BOARD,
+}
+
 data class YahtzeeUiState(
   val isLoaded: Boolean = false,
   val game: YahtzeeGameState = YahtzeeGameState(),
@@ -74,6 +86,18 @@ data class YahtzeeUiState(
   val turnStartSequence: Int = 0,
   val botHandoffFeedbackSequence: Int = 0,
   val botStatusText: String? = null,
+  val instantBotVisualState: InstantBotVisualState = InstantBotVisualState.NONE,
+) {
+  val isSimulatingInstantBots: Boolean
+    get() = instantBotVisualState != InstantBotVisualState.NONE
+}
+
+private data class PendingInstantBatch(
+  val startGame: YahtzeeGameState,
+  val startLastScoredCells: List<LastScoredCell>,
+  val botProfiles: Map<Int, BotProfile>,
+  val flushStartGameOnPause: Boolean,
+  val isNewSession: Boolean,
 )
 
 class YahtzeeViewModel(
@@ -94,6 +118,7 @@ class YahtzeeViewModel(
   private var lastPersistedSession: GameSession? = null
   private var isBotExecutionActive: Boolean = false
   private var botProfiles: Map<Int, BotProfile> = emptyMap()
+  private var pendingInstantBatch: PendingInstantBatch? = null
   private var lastAddedBotIndex: Int? = null
   private var hasAddedBotInSetup: Boolean = false
   private var consumedBotTurnSheenSequence: Int = 0
@@ -129,6 +154,14 @@ class YahtzeeViewModel(
           }
 
           override fun captureInstantBatchSnapshotLocked(): InstantBotBatchSnapshot? {
+            val pending = pendingInstantBatch
+            if (pending != null) {
+              return InstantBotBatchSnapshot(
+                game = pending.startGame,
+                lastScoredCells = pending.startLastScoredCells,
+                botProfiles = pending.botProfiles,
+              )
+            }
             val current = _uiState.value
             if (current.game.phase != GamePhase.PLAYING || !current.game.isCurrentPlayerBot) {
               return null
@@ -236,10 +269,21 @@ class YahtzeeViewModel(
   }
 
   fun setBotExecutionActive(active: Boolean) {
-    synchronized(stateLock) {
-      if (isBotExecutionActive == active) return
-      isBotExecutionActive = active
-      botTurnRunner.sync()
+    val shouldPersist =
+      synchronized(stateLock) {
+        if (isBotExecutionActive == active) return
+        isBotExecutionActive = active
+        val persisted =
+          if (!active) {
+            abortPendingInstantBatchLocked(clearBlankBoard = false)
+          } else {
+            false
+          }
+        botTurnRunner.sync()
+        persisted
+      }
+    if (shouldPersist) {
+      persistSession()
     }
   }
 
@@ -267,6 +311,7 @@ class YahtzeeViewModel(
     }
 
   fun updateSettings(transform: (AppSettings) -> AppSettings) {
+    var shouldPersistSession = false
     val changed =
       synchronized(stateLock) {
         val current = _uiState.value
@@ -279,10 +324,14 @@ class YahtzeeViewModel(
           if (clearCommentary) {
             botCommentary.clear()
           }
+          if (nextSettings.bots.animateTurns && !current.settings.bots.animateTurns) {
+            shouldPersistSession = abortPendingInstantBatchLocked(clearBlankBoard = true)
+          }
+          val latestUi = _uiState.value
           _uiState.value =
-            current.copy(
+            latestUi.copy(
               settings = nextSettings,
-              botStatusText = if (clearCommentary) null else current.botStatusText,
+              botStatusText = if (clearCommentary) null else latestUi.botStatusText,
             )
           latestSettings = nextSettings
           if (nextSettings.bots.animateTurns != current.settings.bots.animateTurns) {
@@ -293,6 +342,9 @@ class YahtzeeViewModel(
       }
     if (changed) {
       persistSettings()
+    }
+    if (shouldPersistSession) {
+      persistSession()
     }
   }
 
@@ -452,33 +504,41 @@ class YahtzeeViewModel(
   }
 
   fun startGameFromSetup() {
-    startSession { current ->
+    startSession(instantStartVisualState = InstantBotVisualState.BLANK_BOARD) { current ->
       if (current.setupPlayers.isEmpty()) null else YahtzeeRules.startNewGame(current.setupPlayers)
     }
   }
 
   fun openNewGameSetup() {
     synchronized(stateLock) {
+      val pending = pendingInstantBatch
+      pendingInstantBatch = null
       val current = _uiState.value
+      val baseGame = pending?.takeIf { it.flushStartGameOnPause }?.startGame ?: current.game
+      val baseCells =
+        pending?.takeIf { it.flushStartGameOnPause }?.startLastScoredCells
+          ?: current.lastScoredCells
       val roster =
-        current.game.players.map(PlayerScorecard::toSetupPlayer).ifEmpty {
+        baseGame.players.map(PlayerScorecard::toSetupPlayer).ifEmpty {
           current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
         }
       val initialDefault = SetupPlayers.unanimousBotIntelligence(roster)
       lastAddedBotIndex = null
       hasAddedBotInSetup = false
       botCommentary.clear()
-      val canCancel = current.game.phase == GamePhase.PLAYING && current.game.players.isNotEmpty()
+      val canCancel = baseGame.phase == GamePhase.PLAYING && baseGame.players.isNotEmpty()
       val baseSession =
         latestSession
           ?: GameSession(
-            state = current.game,
-            lastScoredCells = current.lastScoredCells,
+            state = baseGame,
+            lastScoredCells = baseCells,
             lastPlayers = roster,
             botProfiles = botProfiles,
           )
       latestSession =
         baseSession.copy(
+          state = baseGame,
+          lastScoredCells = baseCells,
           isSetupOpen = true,
           draftSetupPlayers = roster,
         )
@@ -486,9 +546,11 @@ class YahtzeeViewModel(
         current.copy(
           setupPlayers = roster,
           defaultBotIntelligence = initialDefault,
-          game = current.game.copy(phase = GamePhase.SETUP),
+          game = baseGame.copy(phase = GamePhase.SETUP),
           canCancelSetup = canCancel,
+          lastScoredCells = baseCells,
           botStatusText = null,
+          instantBotVisualState = InstantBotVisualState.NONE,
         )
       botTurnRunner.sync()
     }
@@ -525,18 +587,45 @@ class YahtzeeViewModel(
   }
 
   fun playAgain() {
-    startSession { current ->
+    startSession(instantStartVisualState = InstantBotVisualState.HOLD_PREVIOUS) { current ->
       if (current.game.players.isEmpty()) null else YahtzeeRules.playAgain(current.game)
     }
   }
 
-  private fun startSession(createGame: (YahtzeeUiState) -> YahtzeeGameState?) {
-    val started =
+  private fun startSession(
+    instantStartVisualState: InstantBotVisualState,
+    createGame: (YahtzeeUiState) -> YahtzeeGameState?,
+  ) {
+    val shouldPersist =
       synchronized(stateLock) {
         val current = _uiState.value
+        if (pendingInstantBatch != null || current.isSimulatingInstantBots) {
+          return@synchronized false
+        }
         val newGame = createGame(current) ?: return@synchronized false
         val sanitizedPlayers = newGame.players.map(PlayerScorecard::toSetupPlayer)
         val dealtProfiles = BotStrategies.assignProfiles(newGame.players, random = botRandom)
+        val isInstantBotStart =
+          !current.settings.bots.animateTurns &&
+            isBotExecutionActive &&
+            newGame.phase == GamePhase.PLAYING &&
+            newGame.isCurrentPlayerBot
+
+        if (isInstantBotStart && instantStartVisualState == InstantBotVisualState.HOLD_PREVIOUS) {
+          pendingInstantBatch =
+            PendingInstantBatch(
+              startGame = newGame,
+              startLastScoredCells = emptyList(),
+              botProfiles = dealtProfiles,
+              flushStartGameOnPause = false,
+              isNewSession = true,
+            )
+          _uiState.value = current.copy(instantBotVisualState = InstantBotVisualState.HOLD_PREVIOUS)
+          botTurnRunner.restart()
+          return@synchronized false
+        }
+
+        pendingInstantBatch = null
         botProfiles = dealtProfiles
         lastAddedBotIndex = null
         hasAddedBotInSetup = false
@@ -548,6 +637,12 @@ class YahtzeeViewModel(
           } else {
             current.turnStartSequence
           }
+        val nextVisualState =
+          if (isInstantBotStart) {
+            instantStartVisualState
+          } else {
+            InstantBotVisualState.NONE
+          }
         _uiState.value =
           current.copy(
             game = newGame,
@@ -557,6 +652,7 @@ class YahtzeeViewModel(
             lastScoredCells = emptyList(),
             turnStartSequence = nextTurnStartSeq,
             botStatusText = null,
+            instantBotVisualState = nextVisualState,
           )
         latestSession =
           GameSession(
@@ -568,7 +664,7 @@ class YahtzeeViewModel(
         botTurnRunner.restart()
         true
       }
-    if (started) {
+    if (shouldPersist) {
       persistSession()
     }
   }
@@ -609,8 +705,14 @@ class YahtzeeViewModel(
   private fun performScoreCategory(
     category: YahtzeeCategory,
     allowBot: Boolean,
-  ): YahtzeeGameState? =
-    updateGame(
+  ): YahtzeeGameState? {
+    if (!allowBot) {
+      val atomicStarted = startAtomicHumanScoreToBots(category)
+      if (atomicStarted != null) {
+        return atomicStarted
+      }
+    }
+    return updateGame(
       allowBot = allowBot,
       incrementScoreEvent = true,
       nextLastScoredCells = { prev, next, currentCells ->
@@ -619,6 +721,55 @@ class YahtzeeViewModel(
     ) {
       YahtzeeRules.scoreCategory(it, category)
     }
+  }
+
+  private fun startAtomicHumanScoreToBots(category: YahtzeeCategory): YahtzeeGameState? {
+    val humanScored =
+      synchronized(stateLock) {
+        val current = _uiState.value
+        if (
+          current.game.isCurrentPlayerBot ||
+            current.isSimulatingInstantBots ||
+            pendingInstantBatch != null ||
+            current.settings.bots.animateTurns ||
+            !isBotExecutionActive
+        ) {
+          return@synchronized null
+        }
+        val scored = YahtzeeRules.scoreCategory(current.game, category)
+        if (
+          scored == current.game || scored.phase != GamePhase.PLAYING || !scored.isCurrentPlayerBot
+        ) {
+          return@synchronized null
+        }
+        val nextCells =
+          nextLastScoredCellsAfterScore(current.game, scored, current.lastScoredCells, category)
+        val players =
+          scored.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
+        pendingInstantBatch =
+          PendingInstantBatch(
+            startGame = scored,
+            startLastScoredCells = nextCells,
+            botProfiles = botProfiles.toMap(),
+            flushStartGameOnPause = true,
+            isNewSession = false,
+          )
+        _uiState.value = current.copy(instantBotVisualState = InstantBotVisualState.HOLD_PREVIOUS)
+        latestSession =
+          GameSession(
+            state = scored,
+            lastScoredCells = nextCells,
+            lastPlayers = players,
+            botProfiles = botProfiles,
+          )
+        botTurnRunner.restart()
+        scored
+      }
+    if (humanScored != null) {
+      persistSession()
+    }
+    return humanScored
+  }
 
   private fun updateGame(
     allowBot: Boolean = false,
@@ -632,7 +783,12 @@ class YahtzeeViewModel(
     val updatedState =
       synchronized(stateLock) {
         val current = _uiState.value
-        if (!allowBot && current.game.isCurrentPlayerBot) {
+        if (
+          !allowBot &&
+            (current.game.isCurrentPlayerBot ||
+              current.isSimulatingInstantBots ||
+              pendingInstantBatch != null)
+        ) {
           return@synchronized null
         }
         val next = transform(current.game)
@@ -705,47 +861,91 @@ class YahtzeeViewModel(
     val committed =
       synchronized(stateLock) {
         val current = _uiState.value
+        val pending = pendingInstantBatch
+        val matchesExpected =
+          if (pending != null) {
+            pending.startGame == expectedStartGame
+          } else {
+            current.game == expectedStartGame
+          }
         if (
           !isCurrentJobLocked() ||
             !shouldRunBotsLocked(current) ||
             current.settings.bots.animateTurns ||
-            current.game != expectedStartGame ||
-            result.game == current.game
+            !matchesExpected
         ) {
           return@synchronized false
         }
         val next = result.game
+        if (pending == null && next == current.game) {
+          if (current.instantBotVisualState != InstantBotVisualState.NONE) {
+            _uiState.value = current.copy(instantBotVisualState = InstantBotVisualState.NONE)
+          }
+          return@synchronized false
+        }
+        pendingInstantBatch = null
+        if (pending != null && pending.isNewSession) {
+          botProfiles = pending.botProfiles
+          lastAddedBotIndex = null
+          hasAddedBotInSetup = false
+        }
+        val hasScoreEvent =
+          next.phase != GamePhase.GAME_OVER &&
+            (result.botScoredCount > 0 || (pending != null && !pending.isNewSession))
         val nextScoreEventSeq =
-          if (result.botScoredCount > 0 && next.phase != GamePhase.GAME_OVER) {
+          if (hasScoreEvent) {
             current.scoreEventSequence + 1
           } else {
             current.scoreEventSequence
           }
+        val hasTurnStart =
+          next.phase == GamePhase.PLAYING && (result.botScoredCount > 0 || pending != null)
         val nextTurnStartSeq =
-          if (result.botScoredCount > 0 && next.phase == GamePhase.PLAYING) {
+          if (hasTurnStart) {
             current.turnStartSequence + 1
           } else {
             current.turnStartSequence
           }
         botCommentary.clear()
-        if (next.rollSequence > _settledRollSequence.value) {
+        if (pending != null && pending.isNewSession) {
+          _settledRollSequence.value = next.rollSequence
+        } else if (next.rollSequence > _settledRollSequence.value) {
           _settledRollSequence.value = next.rollSequence
         }
+        val sanitizedPlayers =
+          next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
         _uiState.value =
           current.copy(
             game = next,
+            setupPlayers =
+              if (pending != null && pending.isNewSession) {
+                sanitizedPlayers
+              } else {
+                current.setupPlayers
+              },
+            defaultBotIntelligence =
+              if (pending != null && pending.isNewSession) {
+                null
+              } else {
+                current.defaultBotIntelligence
+              },
+            canCancelSetup =
+              if (pending != null && pending.isNewSession) {
+                false
+              } else {
+                current.canCancelSetup
+              },
             lastScoredCells = result.lastScoredCells,
             scoreEventSequence = nextScoreEventSeq,
             turnStartSequence = nextTurnStartSeq,
             botStatusText = null,
+            instantBotVisualState = InstantBotVisualState.NONE,
           )
-        val players =
-          next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
         latestSession =
           GameSession(
             state = next,
             lastScoredCells = result.lastScoredCells,
-            lastPlayers = players,
+            lastPlayers = sanitizedPlayers,
             botProfiles = botProfiles,
           )
         true
@@ -756,11 +956,58 @@ class YahtzeeViewModel(
     return committed
   }
 
+  private fun abortPendingInstantBatchLocked(clearBlankBoard: Boolean): Boolean {
+    val current = _uiState.value
+    val pending = pendingInstantBatch
+    pendingInstantBatch = null
+    if (pending != null && pending.flushStartGameOnPause) {
+      val next = pending.startGame
+      val nextScoreEventSeq =
+        if (next.phase != GamePhase.GAME_OVER) {
+          current.scoreEventSequence + 1
+        } else {
+          current.scoreEventSequence
+        }
+      val nextTurnStartSeq =
+        if (next.phase == GamePhase.PLAYING) {
+          current.turnStartSequence + 1
+        } else {
+          current.turnStartSequence
+        }
+      val sanitizedPlayers =
+        next.players.map(PlayerScorecard::toSetupPlayer).ifEmpty { current.setupPlayers }
+      _uiState.value =
+        current.copy(
+          game = next,
+          lastScoredCells = pending.startLastScoredCells,
+          scoreEventSequence = nextScoreEventSeq,
+          turnStartSequence = nextTurnStartSeq,
+          botStatusText = null,
+          instantBotVisualState = InstantBotVisualState.NONE,
+        )
+      latestSession =
+        GameSession(
+          state = next,
+          lastScoredCells = pending.startLastScoredCells,
+          lastPlayers = sanitizedPlayers,
+          botProfiles = botProfiles,
+        )
+      return true
+    }
+    val shouldClearVisual =
+      pending != null ||
+        (clearBlankBoard && current.instantBotVisualState == InstantBotVisualState.BLANK_BOARD)
+    if (shouldClearVisual && current.instantBotVisualState != InstantBotVisualState.NONE) {
+      _uiState.value = current.copy(instantBotVisualState = InstantBotVisualState.NONE)
+    }
+    return false
+  }
+
   private fun shouldRunBotsLocked(state: YahtzeeUiState): Boolean =
     isBotExecutionActive &&
       state.isLoaded &&
-      state.game.phase == GamePhase.PLAYING &&
-      state.game.isCurrentPlayerBot
+      (pendingInstantBatch != null ||
+        (state.game.phase == GamePhase.PLAYING && state.game.isCurrentPlayerBot))
 
   private fun publishBotIntent(intent: BotIntent?) {
     synchronized(stateLock) {

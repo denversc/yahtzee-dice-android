@@ -89,10 +89,18 @@ class YahtzeeViewModelInstantBotTest {
       advanceUntilIdle()
       viewModel.setBotExecutionActive(true)
 
-      // Alice rolls [6,6,6,6,6] and scores SIXES -> Bot 1 & Bot 2 complete instantly with 0 ms
-      // virtual-time delay (only runCurrent() to flush immediate coroutines).
+      // Alice rolls [6,6,6,6,6] and scores SIXES -> holds Alice's screen steady until off-Main
+      // bots finish, blocking duplicate taps while in flight.
       viewModel.roll()
       viewModel.scoreCategory(YahtzeeCategory.SIXES)
+
+      val inFlight = viewModel.uiState.value
+      inFlight.game.currentPlayerIndex shouldBe 0
+      inFlight.instantBotVisualState shouldBe InstantBotVisualState.HOLD_PREVIOUS
+      // Duplicate taps while in flight are ignored.
+      viewModel.scoreCategory(YahtzeeCategory.CHANCE)
+      viewModel.roll()
+
       runCurrent()
 
       val state = viewModel.uiState.value
@@ -102,11 +110,13 @@ class YahtzeeViewModelInstantBotTest {
       state.game.showDiceBeforeRoll shouldBe true
       state.game.dice shouldBe listOf(1, 2, 3, 4, 5)
       state.game.players[0].scores[YahtzeeCategory.SIXES] shouldBe 30
+      state.game.players[0].scores.size shouldBe 1
       state.game.players[1].scores.size shouldBe 1
       state.game.players[2].scores.size shouldBe 1
       state.lastScoredCells.map { it.playerIndex } shouldBe listOf(1, 2)
-      // ScorePop fired once for Alice's tap and once atomically for the instant bot batch.
-      state.scoreEventSequence shouldBe 2
+      state.instantBotVisualState shouldBe InstantBotVisualState.NONE
+      // ScorePop fires once atomically for the combined Human + Instant Bots commit.
+      state.scoreEventSequence shouldBe 1
       // After Bot Turn vibration is skipped during instant mode.
       state.botHandoffFeedbackSequence shouldBe 0
       // Commentary never appears in instant mode.
@@ -425,5 +435,266 @@ class YahtzeeViewModelInstantBotTest {
     advanceUntilIdle()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 1
     viewModel.uiState.value.botHandoffFeedbackSequence shouldBe 1
+  }
+
+  @Test
+  fun playAgainInAllBotInstantGameHoldsFinalScoresSteadyAndSwapsAtomically() = runTest {
+    val recordingDispatcher =
+      RecordingCoroutineDispatcher(StandardTestDispatcher(mainDispatcherRule.dispatcher.scheduler))
+    val game1Players =
+      listOf(
+        PlayerScorecard(
+          name = "Monkey 1",
+          scores = YahtzeeCategory.entries.associateWith { 5 },
+          type = PlayerType.Bot(BotIntelligence.MONKEY),
+          colorIndex = 0,
+        ),
+        PlayerScorecard(
+          name = "Beginner 1",
+          scores = YahtzeeCategory.entries.associateWith { 10 },
+          type = PlayerType.Bot(BotIntelligence.BEGINNER),
+          colorIndex = 1,
+        ),
+      )
+    val completedGame =
+      YahtzeeGameState(
+        phase = GamePhase.GAME_OVER,
+        players = game1Players,
+        currentPlayerIndex = 1,
+        rollSequence = 30,
+      )
+    val rng = Random(2027)
+    val viewModel =
+      createBotViewModel(
+        game = completedGame,
+        settings = AppSettings(bots = BotSettings(animateTurns = false)),
+        botRandom = Random(5),
+        botDecisionRandom = Random(6),
+        decisionDispatcher = recordingDispatcher,
+        nextDie = { rng.nextInt(1, 7) },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+    runCurrent()
+
+    // Tapping Play Again keeps the previous Final Scores steady (never flashing PLAYING) and
+    // marks HOLD_PREVIOUS so the Play Again button is disabled while simulating.
+    viewModel.playAgain()
+    val inFlight = viewModel.uiState.value
+    inFlight.game.phase shouldBe GamePhase.GAME_OVER
+    inFlight.game.players shouldBe game1Players
+    inFlight.instantBotVisualState shouldBe InstantBotVisualState.HOLD_PREVIOUS
+
+    // Duplicate Play Again tap while in flight is ignored.
+    viewModel.playAgain()
+    runCurrent()
+
+    val afterSwap = viewModel.uiState.value
+    afterSwap.game.phase shouldBe GamePhase.GAME_OVER
+    afterSwap.instantBotVisualState shouldBe InstantBotVisualState.NONE
+    afterSwap.game.players.all { it.isComplete } shouldBe true
+    (afterSwap.game.players != game1Players) shouldBe true
+    afterSwap.lastScoredCells shouldBe emptyList()
+    afterSwap.scoreEventSequence shouldBe 0
+    afterSwap.botHandoffFeedbackSequence shouldBe 0
+    recordingDispatcher.dispatchCount shouldBe 1
+  }
+
+  @Test
+  fun playAgainInBotFirstHumanGameHoldsGameOverSteadyThenLandsOnHumanTurn() = runTest {
+    val allScores = YahtzeeCategory.entries.associateWith { 8 }
+    val completedGame =
+      YahtzeeGameState(
+        phase = GamePhase.GAME_OVER,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Bot 1",
+              scores = allScores,
+              type = PlayerType.Bot(BotIntelligence.MONKEY),
+              colorIndex = 0,
+            ),
+            PlayerScorecard(
+              name = "Alice",
+              scores = allScores,
+              type = PlayerType.Human,
+              colorIndex = 1,
+            ),
+          ),
+        currentPlayerIndex = 1,
+        rollSequence = 25,
+      )
+    val viewModel =
+      createBotViewModel(
+        game = completedGame,
+        settings = AppSettings(bots = BotSettings(animateTurns = false)),
+        decisionDispatcher = mainDispatcherRule.dispatcher,
+        strategyResolver = scriptedResolver(scoreFirstOpenStrategy()),
+        nextDie = { 4 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+    runCurrent()
+
+    viewModel.playAgain()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.GAME_OVER
+    viewModel.uiState.value.instantBotVisualState shouldBe InstantBotVisualState.HOLD_PREVIOUS
+
+    runCurrent()
+    val state = viewModel.uiState.value
+    state.game.phase shouldBe GamePhase.PLAYING
+    state.game.currentPlayerIndex shouldBe 1
+    state.game.showDiceBeforeRoll shouldBe true
+    state.game.dice shouldBe listOf(4, 4, 4, 4, 4)
+    state.game.players[0].scores.size shouldBe 1
+    state.game.players[1].scores.isEmpty() shouldBe true
+    state.lastScoredCells shouldBe
+      listOf(LastScoredCell(playerIndex = 0, category = YahtzeeCategory.ONES))
+    state.instantBotVisualState shouldBe InstantBotVisualState.NONE
+    state.scoreEventSequence shouldBe 1
+    state.botHandoffFeedbackSequence shouldBe 0
+  }
+
+  @Test
+  fun startGameFromSetupWithBotFirstEntersBlankBoardThenCommitsAtomically() = runTest {
+    val persistence =
+      FakeGamePersistence(
+        PersistedData(
+          settings = AppSettings(bots = BotSettings(animateTurns = false)),
+        ),
+      )
+    val rng = Random(404)
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botRandom = Random(7),
+        botDecisionRandom = Random(8),
+        decisionDispatcher = mainDispatcherRule.dispatcher,
+        nextDie = { rng.nextInt(1, 7) },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+
+    // Case 1: All-bot setup -> enters BLANK_BOARD immediately, then lands on GAME_OVER.
+    viewModel.removeSetupPlayer(0)
+    viewModel.addSetupBot(BotIntelligence.MONKEY)
+    viewModel.addSetupBot(BotIntelligence.BEGINNER)
+    viewModel.startGameFromSetup()
+
+    val allBotBlank = viewModel.uiState.value
+    allBotBlank.game.phase shouldBe GamePhase.PLAYING
+    allBotBlank.game.players.all { it.scores.isEmpty() } shouldBe true
+    allBotBlank.instantBotVisualState shouldBe InstantBotVisualState.BLANK_BOARD
+
+    runCurrent()
+    val allBotDone = viewModel.uiState.value
+    allBotDone.game.phase shouldBe GamePhase.GAME_OVER
+    allBotDone.game.players.all { it.isComplete } shouldBe true
+    allBotDone.instantBotVisualState shouldBe InstantBotVisualState.NONE
+
+    // Case 2: Bot-first + Human setup -> enters BLANK_BOARD, then lands on Human's Turn 1.
+    viewModel.openNewGameSetup()
+    viewModel.removeSetupPlayer(1)
+    viewModel.addSetupHuman()
+    viewModel.startGameFromSetup()
+
+    val mixedBlank = viewModel.uiState.value
+    mixedBlank.game.phase shouldBe GamePhase.PLAYING
+    mixedBlank.game.players.all { it.scores.isEmpty() } shouldBe true
+    mixedBlank.instantBotVisualState shouldBe InstantBotVisualState.BLANK_BOARD
+
+    runCurrent()
+    val mixedReady = viewModel.uiState.value
+    mixedReady.game.phase shouldBe GamePhase.PLAYING
+    mixedReady.game.currentPlayerIndex shouldBe 1
+    mixedReady.game.players[0].scores.size shouldBe 1
+    mixedReady.game.players[1].scores.isEmpty() shouldBe true
+    mixedReady.game.showDiceBeforeRoll shouldBe true
+    mixedReady.instantBotVisualState shouldBe InstantBotVisualState.NONE
+  }
+
+  @Test
+  fun pausingMidAtomicHumanScoreFlushesHumanScoreAndCompletesBotsOnResume() = runTest {
+    val game =
+      YahtzeeRules.startNewGame(
+        listOf(
+          SetupPlayer("Alice", PlayerType.Human),
+          SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)),
+        ),
+      )
+    val viewModel =
+      createBotViewModel(
+        game = game,
+        settings = AppSettings(bots = BotSettings(animateTurns = false)),
+        decisionDispatcher = mainDispatcherRule.dispatcher,
+        strategyResolver = scriptedResolver(scoreFirstOpenStrategy()),
+        nextDie = { 6 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+
+    viewModel.roll()
+    viewModel.scoreCategory(YahtzeeCategory.SIXES)
+    viewModel.uiState.value.instantBotVisualState shouldBe InstantBotVisualState.HOLD_PREVIOUS
+
+    // App pauses before off-Main bot simulation finishes -> Alice's score is flushed, never lost.
+    viewModel.setBotExecutionActive(false)
+    runCurrent()
+    val paused = viewModel.uiState.value
+    paused.game.currentPlayerIndex shouldBe 1
+    paused.game.players[0].scores[YahtzeeCategory.SIXES] shouldBe 30
+    paused.game.players[1].scores.isEmpty() shouldBe true
+    paused.instantBotVisualState shouldBe InstantBotVisualState.NONE
+
+    // Returning to the game finishes Bot 1 immediately.
+    viewModel.setBotExecutionActive(true)
+    runCurrent()
+    val resumed = viewModel.uiState.value
+    resumed.game.currentPlayerIndex shouldBe 0
+    resumed.game.players[1].scores.size shouldBe 1
+  }
+
+  @Test
+  fun pausingMidPlayAgainHoldRestoresPriorGameOverWithPlayAgainEnabled() = runTest {
+    val game1Players =
+      listOf(
+        PlayerScorecard(
+          name = "Monkey 1",
+          scores = YahtzeeCategory.entries.associateWith { 5 },
+          type = PlayerType.Bot(BotIntelligence.MONKEY),
+        ),
+        PlayerScorecard(
+          name = "Beginner 1",
+          scores = YahtzeeCategory.entries.associateWith { 10 },
+          type = PlayerType.Bot(BotIntelligence.BEGINNER),
+        ),
+      )
+    val completedGame =
+      YahtzeeGameState(
+        phase = GamePhase.GAME_OVER,
+        players = game1Players,
+        currentPlayerIndex = 1,
+      )
+    val viewModel =
+      createBotViewModel(
+        game = completedGame,
+        settings = AppSettings(bots = BotSettings(animateTurns = false)),
+        decisionDispatcher = mainDispatcherRule.dispatcher,
+        nextDie = { 3 },
+      )
+    advanceUntilIdle()
+    viewModel.setBotExecutionActive(true)
+    runCurrent()
+
+    viewModel.playAgain()
+    viewModel.uiState.value.instantBotVisualState shouldBe InstantBotVisualState.HOLD_PREVIOUS
+
+    // Pausing before simulation completes cancels Play Again cleanly and keeps prior Final Scores.
+    viewModel.setBotExecutionActive(false)
+    runCurrent()
+    val paused = viewModel.uiState.value
+    paused.game.phase shouldBe GamePhase.GAME_OVER
+    paused.game.players shouldBe game1Players
+    paused.instantBotVisualState shouldBe InstantBotVisualState.NONE
   }
 }

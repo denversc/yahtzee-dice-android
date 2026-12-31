@@ -114,7 +114,11 @@ internal fun detectNewUpperBonusPlayer(
  *
  * In single-player mode or when all players tie on [GamePhase.GAME_OVER], returns [emptySet].
  */
-internal fun highlightedPlayerIndices(game: YahtzeeGameState): Set<Int> {
+internal fun highlightedPlayerIndices(
+  game: YahtzeeGameState,
+  isBlankInstantStart: Boolean = false,
+): Set<Int> {
+  if (isBlankInstantStart) return emptySet()
   val playerCount = game.players.size
   return when {
     playerCount <= 1 -> emptySet()
@@ -149,7 +153,17 @@ internal data class GameTopBarModel(
   val showBotChrome: Boolean,
 )
 
-internal fun gameTopBarModel(game: YahtzeeGameState): GameTopBarModel {
+internal fun gameTopBarModel(
+  game: YahtzeeGameState,
+  isBlankInstantStart: Boolean = false,
+): GameTopBarModel {
+  if (isBlankInstantStart) {
+    return GameTopBarModel(
+      title = GameTopBarTitle.Yahtzee,
+      botTier = null,
+      showBotChrome = false,
+    )
+  }
   val isMultiplayerGameOver = game.phase == GamePhase.GAME_OVER && game.players.size > 1
   val currentPlayer = game.currentPlayer
   val title =

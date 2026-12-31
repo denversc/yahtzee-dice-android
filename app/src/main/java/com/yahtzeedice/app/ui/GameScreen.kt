@@ -189,9 +189,12 @@ fun GameScreen(
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
   botStatusText: String? = null,
+  instantBotVisualState: InstantBotVisualState = InstantBotVisualState.NONE,
   onRollAnimationSettled: (Int) -> Unit = {},
   onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
 ) {
+  val isBlankInstantStart = instantBotVisualState == InstantBotVisualState.BLANK_BOARD
+  val isSimulatingInstantBots = instantBotVisualState != InstantBotVisualState.NONE
   val hideStatusBar = settings.hideStatusBar
   val rollAnimationEnabled = settings.rollAnimationEnabled
   val vibrationActions = settings.vibration.actions
@@ -248,7 +251,7 @@ fun GameScreen(
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
   val activePlayerPalette =
-    if (game.phase == GamePhase.PLAYING && game.currentPlayer != null) {
+    if (game.phase == GamePhase.PLAYING && !isBlankInstantStart && game.currentPlayer != null) {
       val colorIndex = game.currentPlayer!!.colorIndex
       remember(
         colorScheme.primary,
@@ -284,6 +287,7 @@ fun GameScreen(
       GameTopBar(
         game = game,
         playerAccentPalette = activePlayerPalette,
+        isBlankInstantStart = isBlankInstantStart,
         onUndo = {
           feedback.trigger(
             playSound = soundSettings.undoScore,
@@ -299,7 +303,12 @@ fun GameScreen(
       // Synchronously clear stale preview pills on turn transitions/game-over/bot turns so they
       // never flash on the next player's column before LaunchedEffect updates rollPreview.
       val displayedEligibleScores =
-        if (game.isCurrentPlayerBot || game.phase != GamePhase.PLAYING || game.rollCount == 0) {
+        if (
+          isBlankInstantStart ||
+            game.isCurrentPlayerBot ||
+            game.phase != GamePhase.PLAYING ||
+            game.rollCount == 0
+        ) {
           emptyMap()
         } else {
           rollPreview.displayedEligibleScores
@@ -308,14 +317,15 @@ fun GameScreen(
       ScorecardSection(
         game = game,
         eligibleScores = displayedEligibleScores,
-        scoringEnabled = !rollPreview.isRolling && !game.isCurrentPlayerBot,
+        scoringEnabled =
+          !rollPreview.isRolling && !game.isCurrentPlayerBot && !isSimulatingInstantBots,
         lastScoredCells = lastScoredCells,
         scorePopScaleProvider = { scorePopScale.value },
         celebratingPlayerIndex = celebration.celebratingPlayerIndex,
         bonusPopScaleProvider = celebration::popScale,
         onBonusCellPositioned = celebration::updateBonusCellCenter,
         onScoreCategory = { category ->
-          if (game.isCurrentPlayerBot) return@ScorecardSection
+          if (game.isCurrentPlayerBot || isSimulatingInstantBots) return@ScorecardSection
           feedback.trigger(
             playSound = soundSettings.scoreCategory,
             vibrate = vibrationActions.scoreCategory,
@@ -328,6 +338,7 @@ fun GameScreen(
         },
         activePlayerPalette = activePlayerPalette,
         turnTransitionAnimationEnabled = settings.turnTransitionAnimationEnabled,
+        isBlankInstantStart = isBlankInstantStart,
         modifier =
           Modifier.weight(1f)
             .fillMaxWidth()
@@ -337,6 +348,7 @@ fun GameScreen(
 
       GameBottomSlot(
         game = game,
+        instantBotVisualState = instantBotVisualState,
         rollAnimationEnabled = rollAnimationEnabled,
         botThinkingAnimationEnabled =
           settings.botThinkingAnimationEnabled && settings.bots.animateTurns,
@@ -355,7 +367,7 @@ fun GameScreen(
           onRollAnimationSettled(settledSequence)
         },
         onToggleHold = { index ->
-          if (game.isCurrentPlayerBot) return@GameBottomSlot
+          if (game.isCurrentPlayerBot || isSimulatingInstantBots) return@GameBottomSlot
           feedback.trigger(
             playSound = soundSettings.holdDie,
             vibrate = vibrationActions.holdDie,
@@ -363,6 +375,7 @@ fun GameScreen(
           onToggleHold(index)
         },
         onRoll = {
+          if (isSimulatingInstantBots) return@GameBottomSlot
           feedback.trigger(
             playSound = soundSettings.rollDice,
             vibrate = vibrationActions.rollDice,
@@ -394,6 +407,7 @@ fun GameScreen(
 @Composable
 private fun GameBottomSlot(
   game: YahtzeeGameState,
+  instantBotVisualState: InstantBotVisualState,
   rollAnimationEnabled: Boolean,
   botThinkingAnimationEnabled: Boolean,
   turnTransitionAnimationEnabled: Boolean,
@@ -409,12 +423,19 @@ private fun GameBottomSlot(
   onRoll: () -> Unit,
   onPlayAgain: () -> Unit,
 ) {
+  if (instantBotVisualState == InstantBotVisualState.BLANK_BOARD) {
+    // Keep exact bottom-slot height while opening instant bots finish so scorecard rows never jump.
+    BottomActionSlotSpacer()
+    return
+  }
+
   if (game.phase == GamePhase.GAME_OVER) {
     // Reserve the exact height of DiceTrayCard + RollButton so scorecard rows never resize.
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
       BottomActionSlotSpacer()
       GameOverBanner(
         onPlayAgain = onPlayAgain,
+        playAgainEnabled = instantBotVisualState == InstantBotVisualState.NONE,
         modifier = Modifier.padding(horizontal = GameLayoutDefaults.ScreenHorizontalPadding),
       )
     }
