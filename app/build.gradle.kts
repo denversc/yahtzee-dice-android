@@ -1,6 +1,7 @@
 import com.yahtzeedice.buildlogic.ExportReleaseMetadataTask
 import com.yahtzeedice.buildlogic.configureYahtzeeJvmToolchain
 import com.yahtzeedice.buildlogic.resolveBuildTimeUtc
+import com.yahtzeedice.buildlogic.yahtzeeDiceReleaseApkSigningEnabled
 
 plugins {
   alias(libs.plugins.android.application)
@@ -29,22 +30,7 @@ android {
 
   buildTypes {
     release {
-      val releaseApkSigningEnabled =
-        providers
-          .gradleProperty("yahtzeeDiceReleaseApkSigningEnabled")
-          .map { raw ->
-            when (val trimmed = raw.trim()) {
-              "true" -> true
-              "false" -> false
-              else ->
-                throw GradleException(
-                  "Invalid yahtzeeDiceReleaseApkSigningEnabled '$trimmed'; expected 'true' or 'false'",
-                )
-            }
-          }
-          .orElse(true)
-          .get()
-      if (releaseApkSigningEnabled) {
+      if (providers.yahtzeeDiceReleaseApkSigningEnabled.get()) {
         signingConfig = signingConfigs.getByName("debug")
       }
       isMinifyEnabled = true
