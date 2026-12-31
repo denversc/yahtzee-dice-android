@@ -24,7 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -133,6 +136,7 @@ private fun PlayerSetupCard(
   val focusManager = LocalFocusManager.current
   val fontScale = LocalDensity.current.fontScale
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
+  var pendingAutoFocusIndex by remember { mutableStateOf<Int?>(null) }
 
   ElevatedCard(
     shape = RoundedCornerShape(20.dp),
@@ -184,11 +188,20 @@ private fun PlayerSetupCard(
               player = player,
               stackTierChipBelow = stackCompact,
               focusRequester = focusRequesters[index],
+              autoFocusAndSelectAll = index == pendingAutoFocusIndex,
+              onAutoFocusHandled = {
+                if (pendingAutoFocusIndex == index) {
+                  pendingAutoFocusIndex = null
+                }
+              },
               onNextFocus = { nextHumanIndex?.let { focusRequesters[it].requestFocus() } },
               onDoneFocus = { focusManager.clearFocus() },
               onNameChange = { onNameChange(index, it) },
               onTypeChange = { onTypeChange(index, it) },
-              onRemove = { onRemovePlayer(index) },
+              onRemove = {
+                pendingAutoFocusIndex = null
+                onRemovePlayer(index)
+              },
             )
           }
         }
@@ -196,6 +209,10 @@ private fun PlayerSetupCard(
         if (SetupPlayers.canAdd(players)) {
           val addHumanLabel = stringResource(R.string.setup_add_human)
           val addBotLabel = stringResource(R.string.setup_add_bot)
+          val handleAddHuman = {
+            pendingAutoFocusIndex = players.size
+            onAddHuman()
+          }
           if (stackCompact) {
             Column(
               verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -204,7 +221,7 @@ private fun PlayerSetupCard(
               AddPlayerButton(
                 label = addHumanLabel,
                 icon = Icons.Filled.Add,
-                onClick = onAddHuman,
+                onClick = handleAddHuman,
                 modifier = Modifier.fillMaxWidth(),
               )
               AddPlayerButton(
@@ -222,7 +239,7 @@ private fun PlayerSetupCard(
               AddPlayerButton(
                 label = addHumanLabel,
                 icon = Icons.Filled.Add,
-                onClick = onAddHuman,
+                onClick = handleAddHuman,
                 modifier = Modifier.weight(1f),
               )
               AddPlayerButton(

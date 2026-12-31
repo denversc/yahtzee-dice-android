@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,9 +44,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.R
@@ -61,6 +65,8 @@ internal fun PlayerSetupRow(
   player: SetupPlayer,
   stackTierChipBelow: Boolean,
   focusRequester: FocusRequester,
+  autoFocusAndSelectAll: Boolean,
+  onAutoFocusHandled: () -> Unit,
   onNextFocus: () -> Unit,
   onDoneFocus: () -> Unit,
   onNameChange: (String) -> Unit,
@@ -84,22 +90,16 @@ internal fun PlayerSetupRow(
         modifier = Modifier.weight(1f),
       )
     } else {
-      OutlinedTextField(
-        value = player.name,
-        onValueChange = onNameChange,
-        singleLine = true,
-        label = { Text(stringResource(R.string.setup_player_field_label, index + 1)) },
-        keyboardOptions =
-          KeyboardOptions(
-            capitalization = KeyboardCapitalization.Words,
-            imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
-          ),
-        keyboardActions =
-          KeyboardActions(
-            onNext = { onNextFocus() },
-            onDone = { onDoneFocus() },
-          ),
-        modifier = Modifier.weight(1f).focusRequester(focusRequester),
+      HumanSetupField(
+        name = player.name,
+        isLast = isLast,
+        focusRequester = focusRequester,
+        autoFocusAndSelectAll = autoFocusAndSelectAll,
+        onAutoFocusHandled = onAutoFocusHandled,
+        onNextFocus = onNextFocus,
+        onDoneFocus = onDoneFocus,
+        onNameChange = onNameChange,
+        modifier = Modifier.weight(1f),
       )
     }
 
@@ -117,6 +117,70 @@ internal fun PlayerSetupRow(
       )
     }
   }
+}
+
+@Composable
+private fun HumanSetupField(
+  name: String,
+  isLast: Boolean,
+  focusRequester: FocusRequester,
+  autoFocusAndSelectAll: Boolean,
+  onAutoFocusHandled: () -> Unit,
+  onNextFocus: () -> Unit,
+  onDoneFocus: () -> Unit,
+  onNameChange: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var textFieldValue by remember { mutableStateOf(TextFieldValue(text = name)) }
+
+  LaunchedEffect(name) {
+    if (name != textFieldValue.text) {
+      textFieldValue =
+        textFieldValue.copy(
+          text = name,
+          selection = TextRange(name.length),
+        )
+    }
+  }
+
+  LaunchedEffect(autoFocusAndSelectAll) {
+    if (autoFocusAndSelectAll) {
+      textFieldValue = TextFieldValue(text = name, selection = TextRange(0, name.length))
+      focusRequester.requestFocus()
+      onAutoFocusHandled()
+    }
+  }
+
+  OutlinedTextField(
+    value = textFieldValue,
+    onValueChange = { updated ->
+      textFieldValue = updated
+      if (updated.text != name) {
+        onNameChange(updated.text)
+      }
+    },
+    singleLine = true,
+    leadingIcon = {
+      Icon(
+        imageVector = Icons.Rounded.Person,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(20.dp),
+      )
+    },
+    label = { Text(stringResource(R.string.setup_player_field_label)) },
+    keyboardOptions =
+      KeyboardOptions(
+        capitalization = KeyboardCapitalization.Words,
+        imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+      ),
+    keyboardActions =
+      KeyboardActions(
+        onNext = { onNextFocus() },
+        onDone = { onDoneFocus() },
+      ),
+    modifier = modifier.focusRequester(focusRequester),
+  )
 }
 
 @Composable
