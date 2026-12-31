@@ -36,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -73,6 +76,8 @@ private class ColumnOutlineCoords {
   var headerTopInRoot: Float = Float.NaN
   var headerBottomInRoot: Float = Float.NaN
   var upperCardTopInRoot: Float = Float.NaN
+  var bonusRowTopInRoot: Float = Float.NaN
+  var bonusRowBottomInRoot: Float = Float.NaN
   var totalCardBottomInRoot: Float = Float.NaN
   val columnLeftInRoot: MutableList<Float> = mutableListOf()
   val columnRightInRoot: MutableList<Float> = mutableListOf()
@@ -93,6 +98,13 @@ private class ColumnOutlineCoords {
   fun updateUpperTop(topInRoot: Float): Boolean {
     if (upperCardTopInRoot == topInRoot) return false
     upperCardTopInRoot = topInRoot
+    return true
+  }
+
+  fun updateBonusRowBounds(topInRoot: Float, bottomInRoot: Float): Boolean {
+    if (bonusRowTopInRoot == topInRoot && bonusRowBottomInRoot == bottomInRoot) return false
+    bonusRowTopInRoot = topInRoot
+    bonusRowBottomInRoot = bottomInRoot
     return true
   }
 
@@ -191,17 +203,13 @@ internal fun ScorecardSection(
     }
 
   val activeFillAlpha = if (isDark) 0.24f else 0.30f
+  val bonusRowSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow
   val colors =
     ScorecardColors(
       cardBg = if (isSinglePlayer) MaterialTheme.colorScheme.surface else Color.Transparent,
       cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
       dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-      bonusRowBg =
-        if (isSinglePlayer) {
-          MaterialTheme.colorScheme.surfaceContainerLow
-        } else {
-          MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.55f else 0.65f)
-        },
+      bonusRowBg = if (isSinglePlayer) bonusRowSurfaceColor else Color.Transparent,
       activeColumnTint = Color.Transparent,
       lastScoredRowTint =
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.12f else 0.16f),
@@ -335,6 +343,11 @@ internal fun ScorecardSection(
           onRowLongPress = onRowLongPress,
           onUpperTopPositioned = { topInRoot ->
             if (outlineCoords.updateUpperTop(topInRoot)) {
+              outlineLayoutTick++
+            }
+          },
+          onBonusRowBoundsPositioned = { topInRoot, bottomInRoot ->
+            if (outlineCoords.updateBonusRowBounds(topInRoot, bottomInRoot)) {
               outlineLayoutTick++
             }
           },
@@ -492,9 +505,28 @@ internal fun ScorecardSection(
           }
         }
 
-        // Draw active column fill behind the cards so text and pills stay crisp on top.
-        if (highlightedPlayers.isNotEmpty()) {
-          Canvas(modifier = Modifier.matchParentSize()) {
+        // Draw +35 row tint and active column fill behind the cards so text, pills, and column
+        // tint stay completely uniform and crisp.
+        Canvas(modifier = Modifier.matchParentSize()) {
+          @Suppress("UNUSED_EXPRESSION") outlineLayoutTick
+          val rootOffset = outlineCoords.sectionRootOffset
+          val bonusTop = outlineCoords.bonusRowTopInRoot - rootOffset.y
+          val bonusBottom = outlineCoords.bonusRowBottomInRoot - rootOffset.y
+          if (!bonusTop.isNaN() && !bonusBottom.isNaN() && bonusBottom > bonusTop) {
+            val cardCorner = CornerRadius(16.dp.toPx(), 16.dp.toPx())
+            val bonusPath =
+              Path().apply {
+                addRoundRect(
+                  RoundRect(
+                    rect = Rect(0f, bonusTop, size.width, bonusBottom),
+                    bottomLeft = cardCorner,
+                    bottomRight = cardCorner,
+                  ),
+                )
+              }
+            drawPath(path = bonusPath, color = bonusRowSurfaceColor)
+          }
+          if (highlightedPlayers.isNotEmpty()) {
             drawHighlightFrames(drawFill = true, drawOutline = false)
           }
         }

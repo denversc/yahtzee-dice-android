@@ -75,6 +75,7 @@ internal data class ScorecardCallbacks(
   val onScoreCategory: (YahtzeeCategory) -> Unit,
   val onRowLongPress: (ScoringHelpTarget) -> Unit,
   val onUpperTopPositioned: ((Float) -> Unit)? = null,
+  val onBonusRowBoundsPositioned: ((Float, Float) -> Unit)? = null,
   val onColumnPositioned: ((Int, Float, Float) -> Unit)? = null,
   val onTotalBottomPositioned: ((Float) -> Unit)? = null,
 )
@@ -173,7 +174,6 @@ internal fun TotalScorecardCard(
   val iconSize = metrics.iconSizeDp.dp
   val totalFontSize = metrics.cellFontSizeSp.sp
   val minRowHeight = metrics.minRowHeightDp.dp
-  val playerCount = players.size
   val onTotalBottomPositioned = callbacks.onTotalBottomPositioned
   val surfaceModifier =
     if (onTotalBottomPositioned != null) {
@@ -210,9 +210,7 @@ internal fun TotalScorecardCard(
             text = "${card.grandTotal}",
             style = tabularScoreTextStyle(MaterialTheme.typography.titleSmall, totalFontSize),
             fontWeight = FontWeight.Bold,
-            color =
-              if (playerCount > 1 && isHighlighted) colors.columnAccentColor
-              else MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
           )
@@ -257,11 +255,20 @@ private fun ScorecardBonusRow(
   val bonusProgressFontSize = metrics.bonusProgressFontSizeSp.sp
   val upperBonusHelpLabel = stringResource(R.string.cd_scoring_help_upper_bonus)
 
+  val bonusBoundsModifier =
+    callbacks.onBonusRowBoundsPositioned?.let { onBounds ->
+      Modifier.onGloballyPositioned { coords ->
+        val top = coords.positionInRoot().y
+        onBounds(top, top + coords.size.height)
+      }
+    } ?: Modifier
+
   // Bonus (+35) footer row (long-press or TalkBack long-click opens Upper Bonus help sheet).
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier =
       modifier
+        .then(bonusBoundsModifier)
         .background(colors.bonusRowBg)
         .soundGatedClickable(
           enabled = false,
