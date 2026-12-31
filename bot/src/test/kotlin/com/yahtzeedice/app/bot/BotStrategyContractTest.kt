@@ -17,8 +17,14 @@ import org.junit.Test
 class BotStrategyContractTest {
 
   private val allStrategies: List<BotStrategy> =
-    listOf(MonkeyBotStrategy, BeginnerBotStrategy, IntermediateBotStrategy.DEFAULT) +
-      BotTemperament.entries.map(::IntermediateBotStrategy)
+    listOf(
+      MonkeyBotStrategy,
+      BeginnerBotStrategy,
+      IntermediateBotStrategy.DEFAULT,
+      AdvancedBotStrategy.DEFAULT,
+    ) +
+      BotTemperament.entries.map(::IntermediateBotStrategy) +
+      BotTemperament.entries.map(::AdvancedBotStrategy)
 
   @Test
   fun decideValidatesGamePhaseRollCountPlayerAndOpenCategoriesForEveryStrategy() {

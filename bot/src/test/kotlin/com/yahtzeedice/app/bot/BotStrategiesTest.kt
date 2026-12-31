@@ -59,15 +59,28 @@ class BotStrategiesTest {
       assertSame(first, second)
     }
 
-    // ADVANCED temporarily routes to MonkeyBotStrategy until AdvancedBotStrategy is implemented.
-    assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.ADVANCED))
+    val defaultAdvanced =
+      resolver.resolve(BotIntelligence.ADVANCED).shouldBeInstanceOf<AdvancedBotStrategy>()
+    defaultAdvanced.temperament shouldBe BotTemperament.BALANCED
     assertSame(
-      MonkeyBotStrategy,
+      defaultAdvanced,
       resolver.resolve(
         BotIntelligence.ADVANCED,
-        BotProfile.Temperament(BotTemperament.AGGRESSIVE),
+        BotProfile.Temperament(BotTemperament.BALANCED),
       ),
     )
+
+    for (temperament in BotTemperament.entries) {
+      val profile = BotProfile.Temperament(temperament)
+      val first =
+        resolver
+          .resolve(BotIntelligence.ADVANCED, profile)
+          .shouldBeInstanceOf<AdvancedBotStrategy>()
+      val second = resolver.resolve(BotIntelligence.ADVANCED, profile)
+      first.temperament shouldBe temperament
+      assertSame(first, second)
+    }
+
     assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.EXPERT))
   }
 

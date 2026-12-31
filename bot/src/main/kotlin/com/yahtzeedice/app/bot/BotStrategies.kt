@@ -15,11 +15,13 @@ object BotStrategies : BotStrategyResolver {
   private val intermediateByTemperament: Map<BotTemperament, IntermediateBotStrategy> =
     BotTemperament.entries.associateWith(::IntermediateBotStrategy)
 
+  private val advancedByTemperament: Map<BotTemperament, AdvancedBotStrategy> =
+    BotTemperament.entries.associateWith(::AdvancedBotStrategy)
+
   /**
    * Returns the [BotStrategy] for [intelligence] and optional seat [profile].
    *
-   * `ADVANCED` and `EXPERT` currently route to [MonkeyBotStrategy] until their dedicated strategies
-   * are implemented.
+   * `EXPERT` currently routes to [MonkeyBotStrategy] until its dedicated strategy is implemented.
    */
   override fun resolve(
     intelligence: BotIntelligence,
@@ -33,7 +35,11 @@ object BotStrategies : BotStrategyResolver {
           (profile as? BotProfile.Temperament)?.temperament ?: BotTemperament.BALANCED
         intermediateByTemperament.getValue(temperament)
       }
-      BotIntelligence.ADVANCED -> MonkeyBotStrategy
+      BotIntelligence.ADVANCED -> {
+        val temperament =
+          (profile as? BotProfile.Temperament)?.temperament ?: BotTemperament.BALANCED
+        advancedByTemperament.getValue(temperament)
+      }
       BotIntelligence.EXPERT -> MonkeyBotStrategy
     }
 

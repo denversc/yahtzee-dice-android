@@ -192,4 +192,40 @@ class BotTemperamentTest {
     balanced.finalTurnTieAttitude shouldBe FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY
     bonusMinded.finalTurnTieAttitude shouldBe FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY
   }
+
+  @Test
+  fun advancedTemperamentProfilesEncodeTighterAdvancedParametersAndSharedScoreboardConfig() {
+    val balanced = AdvancedTemperamentProfile.forAdvanced(BotTemperament.BALANCED)
+    val aggressive = AdvancedTemperamentProfile.forAdvanced(BotTemperament.AGGRESSIVE)
+    val conservative = AdvancedTemperamentProfile.forAdvanced(BotTemperament.CONSERVATIVE)
+    val bonusMinded = AdvancedTemperamentProfile.forAdvanced(BotTemperament.BONUS_MINDED)
+
+    // Stronger Upper Bonus weighting than Intermediate across all temperaments.
+    for (temperament in BotTemperament.entries) {
+      val intProfile = BotTemperamentProfile.forIntermediate(temperament)
+      val advProfile = AdvancedTemperamentProfile.forAdvanced(temperament)
+      advProfile.upperBonusWeight shouldBeGreaterThan intProfile.upperBonusWeight
+      advProfile.chanceVoluntaryThreshold shouldBeGreaterThan intProfile.chanceVoluntaryThreshold
+      // Shared LateGame scoreboard config matches Intermediate per temperament.
+      advProfile.lateGameActivationTurns shouldBe intProfile.lateGameActivationTurns
+      advProfile.comebackMarginBias shouldBe intProfile.comebackMarginBias
+      advProfile.protectLeadMarginBias shouldBe intProfile.protectLeadMarginBias
+      advProfile.finalTurnTieAttitude shouldBe intProfile.finalTurnTieAttitude
+    }
+
+    bonusMinded.isBonusMinded shouldBe true
+    balanced.isBonusMinded shouldBe false
+    aggressive.isBonusMinded shouldBe false
+    conservative.isBonusMinded shouldBe false
+
+    bonusMinded.upperBonusWeight shouldBeGreaterThan balanced.upperBonusWeight
+    conservative.chanceVoluntaryThreshold shouldBeLessThan balanced.chanceVoluntaryThreshold
+    aggressive.chanceVoluntaryThreshold shouldBeGreaterThan balanced.chanceVoluntaryThreshold
+    bonusMinded.chanceVoluntaryThreshold shouldBe balanced.chanceVoluntaryThreshold
+
+    aggressive.allowRoll2BreakFullHouseForKindAndYahtzee shouldBe true
+    balanced.allowRoll2BreakFullHouseForKindAndYahtzee shouldBe false
+    conservative.allowRoll2BreakFullHouseForKindAndYahtzee shouldBe false
+    bonusMinded.allowRoll2BreakFullHouseForKindAndYahtzee shouldBe false
+  }
 }
