@@ -21,7 +21,8 @@ object BotStrategies : BotStrategyResolver {
   /**
    * Returns the [BotStrategy] for [intelligence] and optional seat [profile].
    *
-   * `EXPERT` currently routes to [MonkeyBotStrategy] until its dedicated strategy is implemented.
+   * `EXPERT` routes to [ExpertBotStrategy.DEFAULT] (unified neural policy with no seat
+   * [BotProfile]).
    */
   override fun resolve(
     intelligence: BotIntelligence,
@@ -40,7 +41,7 @@ object BotStrategies : BotStrategyResolver {
           (profile as? BotProfile.Temperament)?.temperament ?: BotTemperament.BALANCED
         advancedByTemperament.getValue(temperament)
       }
-      BotIntelligence.EXPERT -> MonkeyBotStrategy
+      BotIntelligence.EXPERT -> ExpertBotStrategy.DEFAULT
     }
 
   /**

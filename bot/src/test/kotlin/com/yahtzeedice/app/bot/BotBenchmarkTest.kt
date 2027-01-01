@@ -7,6 +7,8 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.random.Random
 import org.junit.Test
@@ -21,32 +23,89 @@ class BotBenchmarkTest {
     val breakFullHouseCount: Int,
   )
 
+  private fun <T> runParallelGames(
+    gameCount: Int,
+    seedRandom: Random,
+    runGame: (gameIndex: Int, gameRandom: Random) -> T,
+  ): List<T> {
+    val gameSeeds = LongArray(gameCount) { seedRandom.nextLong() }
+    val workerCount =
+      Runtime.getRuntime().availableProcessors().coerceIn(1, 32).coerceAtMost(gameCount)
+    if (workerCount == 1) {
+      return List(gameCount) { idx -> runGame(idx, Random(gameSeeds[idx])) }
+    }
+    val executor = Executors.newFixedThreadPool(workerCount)
+    try {
+      val chunkSize = (gameCount + workerCount - 1) / workerCount
+      val futures =
+        (0 until workerCount).mapNotNull { worker ->
+          val start = worker * chunkSize
+          val end = minOf(gameCount, start + chunkSize)
+          if (start >= end) {
+            null
+          } else {
+            executor.submit(
+              Callable {
+                List(end - start) { offset ->
+                  val idx = start + offset
+                  runGame(idx, Random(gameSeeds[idx]))
+                }
+              },
+            )
+          }
+        }
+      return futures.flatMap { it.get() }
+    } finally {
+      executor.shutdownNow()
+    }
+  }
+
+  private data class SingleSoloGameOutcome(
+    val grandTotal: Int,
+    val hadUpperBonus: Boolean,
+    val chanceScore: Int,
+    val zeroCount: Int,
+    val breakFullHouseCount: Int,
+  )
+
   private fun simulateSoloStats(
     strategy: BotStrategy,
     gameCount: Int,
     random: Random,
     intelligence: BotIntelligence = BotIntelligence.INTERMEDIATE,
   ): SoloStats {
+    val players = listOf(SetupPlayer("Bot 1", PlayerType.Bot(intelligence)))
+    val outcomes =
+      runParallelGames(gameCount, random) { _, gameRandom ->
+        var breakFullHouseCount = 0
+        val countingStrategy = BotStrategy { state, rng ->
+          val decision = strategy.decide(state, rng)
+          if (decision.intent is BotIntent.BreakFullHouse) {
+            breakFullHouseCount += 1
+          }
+          decision
+        }
+        val result = simulateBotGame(players, gameRandom) { countingStrategy }
+        val card = result.finalState.players.single()
+        SingleSoloGameOutcome(
+          grandTotal = card.grandTotal,
+          hadUpperBonus = card.upperBonus > 0,
+          chanceScore = card.scores.getValue(YahtzeeCategory.CHANCE),
+          zeroCount = card.scores.values.count { it == 0 },
+          breakFullHouseCount = breakFullHouseCount,
+        )
+      }
     var totalScore = 0L
     var upperBonuses = 0
     var totalChance = 0L
     var totalZeros = 0L
     var breakFullHouseCount = 0
-    val countingStrategy = BotStrategy { state, rng ->
-      val decision = strategy.decide(state, rng)
-      if (decision.intent is BotIntent.BreakFullHouse) {
-        breakFullHouseCount += 1
-      }
-      decision
-    }
-    val players = listOf(SetupPlayer("Bot 1", PlayerType.Bot(intelligence)))
-    repeat(gameCount) {
-      val result = simulateBotGame(players, random) { countingStrategy }
-      val card = result.finalState.players.single()
-      totalScore += card.grandTotal
-      if (card.upperBonus > 0) upperBonuses += 1
-      totalChance += card.scores.getValue(YahtzeeCategory.CHANCE)
-      totalZeros += card.scores.values.count { it == 0 }
+    for (outcome in outcomes) {
+      totalScore += outcome.grandTotal
+      if (outcome.hadUpperBonus) upperBonuses += 1
+      totalChance += outcome.chanceScore
+      totalZeros += outcome.zeroCount
+      breakFullHouseCount += outcome.breakFullHouseCount
     }
     return SoloStats(
       avgGrandTotal = totalScore.toDouble() / gameCount,
@@ -226,5 +285,77 @@ class BotBenchmarkTest {
 
     winRate2p shouldBeGreaterThan 0.65
     firstPlaceRate4p shouldBeGreaterThan 0.70
+  }
+
+  @Test
+  fun expertDecisivelyBeatsAdvancedInSoloPlay() {
+    val gameCount = 1_500
+    val advancedStats =
+      simulateSoloStats(
+        strategy = AdvancedBotStrategy.DEFAULT,
+        gameCount = gameCount,
+        random = Random(2026),
+        intelligence = BotIntelligence.ADVANCED,
+      )
+    val expertStats =
+      simulateSoloStats(
+        strategy = ExpertBotStrategy.DEFAULT,
+        gameCount = gameCount,
+        random = Random(2026),
+        intelligence = BotIntelligence.EXPERT,
+      )
+
+    expertStats.avgGrandTotal shouldBeGreaterThan (advancedStats.avgGrandTotal + 8.0)
+    expertStats.avgGrandTotal shouldBeGreaterThan 240.0
+    expertStats.avgGrandTotal shouldBeLessThan 250.0
+    expertStats.upperBonusRate shouldBeGreaterThan (advancedStats.upperBonusRate + 0.08)
+  }
+
+  @Test
+  fun expertDecisivelyBeatsAdvancedHeadToHeadInTwoAndFourPlayerTables() {
+    val twoPlayerGames = 1_000
+    val players2p =
+      listOf(
+        SetupPlayer("Expert 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Advanced 1", PlayerType.Bot(BotIntelligence.ADVANCED)),
+      )
+    val twoPlayerWins =
+      runParallelGames(twoPlayerGames, Random(6060)) { gameIndex, gameRandom ->
+        val ordered = if (gameIndex % 2 == 0) players2p else players2p.reversed()
+        val result = simulateBotGame(ordered, gameRandom)
+        val expScore =
+          result.finalState.players
+            .single { it.botIntelligence == BotIntelligence.EXPERT }
+            .grandTotal
+        val advScore =
+          result.finalState.players
+            .single { it.botIntelligence == BotIntelligence.ADVANCED }
+            .grandTotal
+        if (expScore > advScore) 1 else 0
+      }
+    val winRate2p = twoPlayerWins.sum().toDouble() / twoPlayerGames
+
+    val fourPlayerGames = 600
+    val players4p =
+      listOf(
+        SetupPlayer("Expert 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Expert 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Advanced 1", PlayerType.Bot(BotIntelligence.ADVANCED)),
+        SetupPlayer("Advanced 2", PlayerType.Bot(BotIntelligence.ADVANCED)),
+      )
+    val fourPlayerFirsts =
+      runParallelGames(fourPlayerGames, Random(9595)) { _, gameRandom ->
+        val result = simulateBotGame(players4p, gameRandom)
+        val maxScore = result.finalState.players.maxOf { it.grandTotal }
+        val expWonOrTiedFirst =
+          result.finalState.players.any {
+            it.botIntelligence == BotIntelligence.EXPERT && it.grandTotal == maxScore
+          }
+        if (expWonOrTiedFirst) 1 else 0
+      }
+    val firstPlaceRate4p = fourPlayerFirsts.sum().toDouble() / fourPlayerGames
+
+    winRate2p shouldBeGreaterThan 0.54
+    firstPlaceRate4p shouldBeGreaterThan 0.56
   }
 }
