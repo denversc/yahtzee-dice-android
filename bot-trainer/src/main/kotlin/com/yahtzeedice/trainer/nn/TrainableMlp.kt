@@ -2,10 +2,14 @@ package com.yahtzeedice.trainer.nn
 
 import com.yahtzeedice.app.bot.expert.Activation
 import com.yahtzeedice.app.bot.expert.MlpModel
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Reusable per-worker activation and gradient accumulator buffers for zero-allocation
@@ -228,23 +232,33 @@ class TrainableMlp(val layers: List<TrainableDenseLayer>) {
         "BceWithLogits requires SIGMOID or LINEAR final activation, got $finalAct"
       }
     }
-    forward(input, buffer)
+    require(buffer.matches(this)) { "MlpGradBuffer dimensions do not match this TrainableMlp" }
+    require(input.size >= inputDim) { "input length (${input.size}) < inputDim ($inputDim)" }
+    require(input !== buffer.preActs[0]) { "input and preActOut must not alias" }
+    require(input !== buffer.postActs[0]) { "input and postActOut must not alias" }
+    if (sampleWeight == 0f) {
+      return 0.0
+    }
+    forwardInto(input, buffer.preActs, buffer.postActs)
     val lastIdx = layers.size - 1
     val value = if (loss.usesRawLogit) buffer.preActs[lastIdx][0] else buffer.postActs[lastIdx][0]
     val sampleLoss = loss.loss(value, target)
     val weightedLoss = sampleLoss.toDouble() * sampleWeight.toDouble()
     buffer.lossSum += weightedLoss
     buffer.weightSum += sampleWeight.toDouble()
-    if (sampleWeight > 0f) {
-      buffer.gradA[0] = loss.grad(value, target) * sampleWeight
-      backward(
-        input = input,
-        gradOutput = buffer.gradA,
-        buffer = buffer,
-        gradInputOut = null,
-        skipFinalActivationDeriv = loss.usesRawLogit,
-      )
-    }
+    buffer.gradA[0] = loss.grad(value, target) * sampleWeight
+    backwardFrom(
+      input = input,
+      preActs = buffer.preActs,
+      postActs = buffer.postActs,
+      gradOutput = buffer.gradA,
+      gradA = buffer.gradA,
+      gradBVec = buffer.gradBVec,
+      gradW = buffer.gradW,
+      gradB = buffer.gradB,
+      gradInputOut = null,
+      skipFinalActivationDeriv = loss.usesRawLogit,
+    )
     return weightedLoss
   }
 
@@ -346,7 +360,7 @@ class TrainableMlp(val layers: List<TrainableDenseLayer>) {
       )
     }
 
-    val gradScale = (1.0 / primary.weightSum).toFloat()
+    val gradScale = 1.0 / primary.weightSum
     val gradNorm =
       optimizer.step(
         layers = layers,
@@ -448,6 +462,16 @@ class TrainableMlp(val layers: List<TrainableDenseLayer>) {
   }
 }
 
+private const val WORKER_PENDING = 0
+private const val WORKER_RUNNING = 1
+private const val WORKER_CANCELLED = 2
+
+private class ParallelWorkerHandle(
+  val future: Future<*>,
+  val state: AtomicInteger,
+  val doneLatch: CountDownLatch,
+)
+
 internal fun executeParallelChunks(
   effectiveWorkers: Int,
   executor: ExecutorService?,
@@ -458,18 +482,40 @@ internal fun executeParallelChunks(
     return
   }
   val ownedExecutor = executor == null
-  val pool = executor ?: Executors.newFixedThreadPool(effectiveWorkers - 1)
-  val futures = ArrayList<Future<*>>(effectiveWorkers - 1)
+  val pool =
+    executor
+      ?: Executors.newFixedThreadPool(
+        effectiveWorkers - 1,
+        object : ThreadFactory {
+          private val nextId = AtomicInteger(1)
+
+          override fun newThread(r: Runnable): Thread =
+            Thread(r, "nn-minibatch-worker-${nextId.getAndIncrement()}").apply { isDaemon = true }
+        },
+      )
+  val handles = ArrayList<ParallelWorkerHandle>(effectiveWorkers - 1)
   var failed = false
   try {
     for (w in 1 until effectiveWorkers) {
       val workerIdx = w
-      futures.add(pool.submit { task(workerIdx) })
+      val state = AtomicInteger(WORKER_PENDING)
+      val doneLatch = CountDownLatch(1)
+      val future = pool.submit {
+        if (!state.compareAndSet(WORKER_PENDING, WORKER_RUNNING)) {
+          return@submit
+        }
+        try {
+          task(workerIdx)
+        } finally {
+          doneLatch.countDown()
+        }
+      }
+      handles.add(ParallelWorkerHandle(future, state, doneLatch))
     }
     task(0)
-    for (future in futures) {
+    for (handle in handles) {
       try {
-        future.get()
+        handle.future.get()
       } catch (e: ExecutionException) {
         val cause = e.cause
         when (cause) {
@@ -484,8 +530,40 @@ internal fun executeParallelChunks(
     }
   } catch (t: Throwable) {
     failed = true
-    for (future in futures) {
-      future.cancel(true)
+    val cancelledBeforeStart = BooleanArray(handles.size)
+    for (i in handles.indices) {
+      val handle = handles[i]
+      cancelledBeforeStart[i] = handle.state.compareAndSet(WORKER_PENDING, WORKER_CANCELLED)
+      handle.future.cancel(true)
+    }
+    var wasInterrupted = false
+    for (i in handles.indices) {
+      val handle = handles[i]
+      if (!cancelledBeforeStart[i]) {
+        while (true) {
+          try {
+            handle.doneLatch.await()
+            break
+          } catch (_: InterruptedException) {
+            wasInterrupted = true
+          }
+        }
+      }
+      while (true) {
+        try {
+          handle.future.get()
+          break
+        } catch (_: CancellationException) {
+          break
+        } catch (_: ExecutionException) {
+          break
+        } catch (_: InterruptedException) {
+          wasInterrupted = true
+        }
+      }
+    }
+    if (wasInterrupted) {
+      Thread.currentThread().interrupt()
     }
     throw t
   } finally {

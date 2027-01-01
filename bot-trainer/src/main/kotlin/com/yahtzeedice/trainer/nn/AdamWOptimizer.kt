@@ -56,7 +56,7 @@ class AdamWOptimizer(
     gradW: Array<FloatArray>,
     gradB: Array<FloatArray>,
     learningRate: Float,
-    gradScale: Float = 1.0f,
+    gradScale: Double = 1.0,
   ): Float {
     require(layers.isNotEmpty()) { "layers must not be empty" }
     require(gradW.size == layers.size) {
@@ -68,11 +68,11 @@ class AdamWOptimizer(
     require(learningRate.isFinite() && learningRate >= 0f) {
       "learningRate must be finite and non-negative, got $learningRate"
     }
-    require(gradScale.isFinite() && gradScale >= 0f) {
+    require(gradScale.isFinite() && gradScale >= 0.0) {
       "gradScale must be finite and non-negative, got $gradScale"
     }
 
-    val scaleD = gradScale.toDouble()
+    val scaleD = gradScale
     var sumSq = 0.0
     for (l in layers.indices) {
       val layer = layers[l]
@@ -153,6 +153,22 @@ class AdamWOptimizer(
 
     return globalGradNorm.toFloat()
   }
+
+  /** Convenience overload accepting a [Float] [gradScale]. */
+  fun step(
+    layers: List<TrainableDenseLayer>,
+    gradW: Array<FloatArray>,
+    gradB: Array<FloatArray>,
+    learningRate: Float,
+    gradScale: Float,
+  ): Float =
+    step(
+      layers = layers,
+      gradW = gradW,
+      gradB = gradB,
+      learningRate = learningRate,
+      gradScale = gradScale.toDouble(),
+    )
 }
 
 /**

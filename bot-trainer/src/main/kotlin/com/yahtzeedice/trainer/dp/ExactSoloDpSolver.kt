@@ -9,10 +9,13 @@ import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeRules
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
@@ -170,9 +173,9 @@ object ExactSoloDpSolver {
       }
     } else {
       val executor = newWorkerPool(workerCount, "solo-dp-solver")
+      val futures = ArrayList<Future<*>>(workerCount)
       try {
         val scratches = Array(workerCount) { ExpertTurnScratch() }
-        val futures = ArrayList<Future<*>>(workerCount)
         for (popcount in 1..YahtzeeDiceMath.CATEGORY_COUNT) {
           val masks = masksByPopcount[popcount]
           val levelWorkers = workerCount.coerceAtMost(masks.size)
@@ -189,7 +192,7 @@ object ExactSoloDpSolver {
             val workerScratch = scratches[w]
             futures.add(
               executor.submit {
-                while (true) {
+                while (!Thread.currentThread().isInterrupted) {
                   val idx = cursor.getAndIncrement()
                   if (idx >= masks.size) break
                   solveMask(masks[idx], reachable, values, workerScratch)
@@ -199,8 +202,11 @@ object ExactSoloDpSolver {
           }
           awaitAll(futures)
         }
+      } catch (t: Throwable) {
+        cancelAndDrain(futures)
+        throw t
       } finally {
-        executor.shutdownNow()
+        shutdownAndAwaitTermination(executor)
       }
     }
 
@@ -252,8 +258,8 @@ object ExactSoloDpSolver {
     }
 
     val executor = newWorkerPool(effectiveWorkers, "solo-dp-visits")
+    val futures = ArrayList<Future<IntArray>>(effectiveWorkers)
     try {
-      val futures = ArrayList<Future<IntArray>>(effectiveWorkers)
       val baseChunk = games / effectiveWorkers
       val remainder = games % effectiveWorkers
       var start = 0
@@ -284,8 +290,11 @@ object ExactSoloDpSolver {
           totalCounts[i] += localCounts[i]
         }
       }
+    } catch (t: Throwable) {
+      cancelAndDrain(futures)
+      throw t
     } finally {
-      executor.shutdownNow()
+      shutdownAndAwaitTermination(executor)
     }
     return totalCounts
   }
@@ -589,8 +598,53 @@ object ExactSoloDpSolver {
     )
 
   private fun awaitAll(futures: List<Future<*>>) {
+    try {
+      for (i in futures.indices) {
+        awaitResult(futures[i])
+      }
+    } catch (t: Throwable) {
+      cancelAndDrain(futures)
+      throw t
+    }
+  }
+
+  private fun cancelAndDrain(futures: List<Future<*>>) {
     for (i in futures.indices) {
-      awaitResult(futures[i])
+      futures[i].cancel(true)
+    }
+    var wasInterrupted = false
+    for (i in futures.indices) {
+      val future = futures[i]
+      while (true) {
+        try {
+          future.get()
+          break
+        } catch (_: CancellationException) {
+          break
+        } catch (_: ExecutionException) {
+          break
+        } catch (_: InterruptedException) {
+          wasInterrupted = true
+        }
+      }
+    }
+    if (wasInterrupted) {
+      Thread.currentThread().interrupt()
+    }
+  }
+
+  private fun shutdownAndAwaitTermination(executor: ExecutorService) {
+    executor.shutdownNow()
+    var wasInterrupted = false
+    while (!executor.isTerminated) {
+      try {
+        executor.awaitTermination(1L, TimeUnit.SECONDS)
+      } catch (_: InterruptedException) {
+        wasInterrupted = true
+      }
+    }
+    if (wasInterrupted) {
+      Thread.currentThread().interrupt()
     }
   }
 

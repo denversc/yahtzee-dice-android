@@ -4,11 +4,15 @@ import com.yahtzeedice.app.bot.expert.Activation
 import com.yahtzeedice.app.bot.expert.DeepSetsScratch
 import com.yahtzeedice.app.bot.expert.ExpertModelFormat
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.floats.shouldBeLessThan
 import io.kotest.matchers.shouldBe
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -1048,6 +1052,689 @@ class NeuralTrainerTest {
         globalFeatures = floatArrayOf(0f),
         target = 0f,
       )
+    }
+  }
+
+  @Test
+  fun subnormalAndExtremeWeightSumsTrainCleanlyInDoubleGradScale() {
+    // 1. Subnormal weight sum (~1e-40f): (1.0 / weightSum) overflows Float32 to Infinity,
+    //    but remains exact and finite in Double.
+    val subMlp =
+      TrainableMlp(
+        listOf(
+          TrainableDenseLayer(
+            inDim = 2,
+            outDim = 2,
+            activation = Activation.SILU,
+            weights = floatArrayOf(0.5f, -0.4f, 0.3f, 0.6f),
+            biases = floatArrayOf(0.1f, -0.1f),
+          ),
+          TrainableDenseLayer(
+            inDim = 2,
+            outDim = 1,
+            activation = Activation.LINEAR,
+            weights = floatArrayOf(0.7f, -0.5f),
+            biases = floatArrayOf(0.2f),
+          ),
+        ),
+      )
+    val subMlpBefore = subMlp.layers.last().biases.copyOf()
+    val subMlpOpt = AdamWOptimizer(weightDecay = 1e-3f, maxGradNorm = 1.0f)
+    val subInputs = arrayOf(floatArrayOf(1.0f, -0.5f), floatArrayOf(-0.8f, 1.2f))
+    val subTargets = floatArrayOf(2.5f, -1.5f)
+    val subMlpMetrics =
+      subMlp.trainMinibatch(
+        inputs = subInputs,
+        targets = subTargets,
+        weights = floatArrayOf(5e-41f, 5e-41f),
+        loss = ScalarLoss.Mse,
+        optimizer = subMlpOpt,
+        learningRate = 1e-2f,
+      )
+    subMlpOpt.stepCount shouldBe 1L
+    subMlpMetrics.meanLoss.isFinite().shouldBeTrue()
+    (subMlpMetrics.meanLoss > 0f).shouldBeTrue()
+    subMlpMetrics.gradNorm.isFinite().shouldBeTrue()
+    (subMlpMetrics.gradNorm > 0f).shouldBeTrue()
+    (subMlpMetrics.weightSum > 0.0).shouldBeTrue()
+    for (layer in subMlp.layers) {
+      layer.weights.all { it.isFinite() }.shouldBeTrue()
+      layer.biases.all { it.isFinite() }.shouldBeTrue()
+    }
+    (subMlp.layers.last().biases[0] != subMlpBefore[0]).shouldBeTrue()
+
+    val subDs =
+      TrainableDeepSets.init(
+        selfDim = 2,
+        oppDim = 2,
+        globalDim = 1,
+        oppEncoderHiddenDims = intArrayOf(4),
+        embDim = 3,
+        valueHeadHiddenDims = intArrayOf(4),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        rng = DeterministicRng(7101L),
+      )
+    val subDsOpt = AdamWOptimizer(weightDecay = 1e-3f, maxGradNorm = 1.0f)
+    val subDsSamples =
+      listOf(
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(0.8f, -0.6f),
+          oppFeatures = arrayOf(floatArrayOf(0.5f, 0.7f), floatArrayOf(-0.3f, 0.9f)),
+          oppCount = 2,
+          globalFeatures = floatArrayOf(0.4f),
+          target = 2.0f,
+          weight = 5e-41f,
+        ),
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(-0.7f, 0.5f),
+          oppFeatures = arrayOf(floatArrayOf(-0.4f, 0.6f)),
+          oppCount = 1,
+          globalFeatures = floatArrayOf(-0.2f),
+          target = -1.5f,
+          weight = 5e-41f,
+        ),
+      )
+    val subDsMetrics =
+      subDs.trainMinibatch(
+        samples = subDsSamples,
+        loss = ScalarLoss.Mse,
+        optimizer = subDsOpt,
+        learningRate = 1e-2f,
+      )
+    subDsOpt.stepCount shouldBe 1L
+    subDsMetrics.meanLoss.isFinite().shouldBeTrue()
+    (subDsMetrics.meanLoss > 0f).shouldBeTrue()
+    subDsMetrics.gradNorm.isFinite().shouldBeTrue()
+    (subDsMetrics.gradNorm > 0f).shouldBeTrue()
+    for (layer in subDs.allLayers) {
+      layer.weights.all { it.isFinite() }.shouldBeTrue()
+      layer.biases.all { it.isFinite() }.shouldBeTrue()
+    }
+
+    // 2. Extreme positive weight sum (Float.MAX_VALUE * 2 across samples):
+    //    weightSum exceeds Float.MAX_VALUE, yet Double gradScale stays exact and normal.
+    val hugeMlp =
+      TrainableMlp(
+        listOf(
+          TrainableDenseLayer(
+            inDim = 2,
+            outDim = 2,
+            activation = Activation.SILU,
+            weights = floatArrayOf(0.2f, -0.15f, 0.1f, 0.25f),
+            biases = floatArrayOf(0.05f, -0.05f),
+          ),
+          TrainableDenseLayer(
+            inDim = 2,
+            outDim = 1,
+            activation = Activation.LINEAR,
+            weights = floatArrayOf(0.2f, -0.15f),
+            biases = floatArrayOf(0.0f),
+          ),
+        ),
+      )
+    val hugeMlpOpt = AdamWOptimizer(weightDecay = 1e-3f, maxGradNorm = 1.0f)
+    val hugeInputs = arrayOf(floatArrayOf(0.3f, -0.2f), floatArrayOf(-0.25f, 0.35f))
+    val hugeTargets = floatArrayOf(1.5f, -1.5f)
+    val hugeMlpMetrics =
+      hugeMlp.trainMinibatch(
+        inputs = hugeInputs,
+        targets = hugeTargets,
+        weights = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE),
+        loss = ScalarLoss.Huber(delta = 0.25f),
+        optimizer = hugeMlpOpt,
+        learningRate = 1e-2f,
+      )
+    hugeMlpOpt.stepCount shouldBe 1L
+    hugeMlpMetrics.weightSum shouldBe Float.MAX_VALUE.toDouble() * 2.0
+    hugeMlpMetrics.meanLoss.isFinite().shouldBeTrue()
+    (hugeMlpMetrics.meanLoss > 0f).shouldBeTrue()
+    hugeMlpMetrics.gradNorm.isFinite().shouldBeTrue()
+    (hugeMlpMetrics.gradNorm > 0f).shouldBeTrue()
+    for (layer in hugeMlp.layers) {
+      layer.weights.all { it.isFinite() }.shouldBeTrue()
+      layer.biases.all { it.isFinite() }.shouldBeTrue()
+    }
+
+    val hugeDs =
+      TrainableDeepSets(
+        oppEncoder =
+          TrainableMlp(
+            listOf(
+              TrainableDenseLayer(
+                inDim = 2,
+                outDim = 2,
+                activation = Activation.SILU,
+                weights = floatArrayOf(0.2f, -0.1f, 0.15f, 0.2f),
+                biases = floatArrayOf(0.0f, 0.0f),
+              ),
+            ),
+          ),
+        valueHead =
+          TrainableMlp(
+            listOf(
+              TrainableDenseLayer(
+                inDim = 6,
+                outDim = 1,
+                activation = Activation.LINEAR,
+                weights = floatArrayOf(0.15f, 0.1f, -0.1f, 0.1f, -0.1f, 0.15f),
+                biases = floatArrayOf(0.0f),
+              ),
+            ),
+          ),
+        selfDim = 1,
+        oppDim = 2,
+        globalDim = 1,
+      )
+    val hugeDsOpt = AdamWOptimizer(weightDecay = 1e-3f, maxGradNorm = 1.0f)
+    val hugeDsSamples =
+      listOf(
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(0.25f),
+          oppFeatures = arrayOf(floatArrayOf(0.2f, -0.15f), floatArrayOf(-0.1f, 0.3f)),
+          oppCount = 2,
+          globalFeatures = floatArrayOf(0.2f),
+          target = 1.5f,
+          weight = Float.MAX_VALUE,
+        ),
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(-0.2f),
+          oppFeatures = arrayOf(floatArrayOf(-0.25f, 0.1f)),
+          oppCount = 1,
+          globalFeatures = floatArrayOf(-0.15f),
+          target = -1.5f,
+          weight = Float.MAX_VALUE,
+        ),
+      )
+    val hugeDsMetrics =
+      hugeDs.trainMinibatch(
+        samples = hugeDsSamples,
+        loss = ScalarLoss.Huber(delta = 0.25f),
+        optimizer = hugeDsOpt,
+        learningRate = 1e-2f,
+      )
+    hugeDsOpt.stepCount shouldBe 1L
+    hugeDsMetrics.weightSum shouldBe Float.MAX_VALUE.toDouble() * 2.0
+    hugeDsMetrics.meanLoss.isFinite().shouldBeTrue()
+    (hugeDsMetrics.meanLoss > 0f).shouldBeTrue()
+    hugeDsMetrics.gradNorm.isFinite().shouldBeTrue()
+    (hugeDsMetrics.gradNorm > 0f).shouldBeTrue()
+    for (layer in hugeDs.allLayers) {
+      layer.weights.all { it.isFinite() }.shouldBeTrue()
+      layer.biases.all { it.isFinite() }.shouldBeTrue()
+    }
+
+    // 3. Direct AdamWOptimizer.step Double gradScale avoids Float underflow-to-0 and
+    //    overflow-to-Infinity, while Float overload delegates cleanly.
+    val tinyScaleLayer =
+      TrainableDenseLayer(1, 1, Activation.LINEAR, floatArrayOf(1.0f), floatArrayOf(0.0f))
+    val tinyScaleOpt = AdamWOptimizer(weightDecay = 0f, maxGradNorm = 0f)
+    // 1e-46 underflows to 0.0f in Float32, but stays exact in Double: 1e38 * 1e-46 = 1e-8.
+    val tinyGradNorm =
+      tinyScaleOpt.step(
+        layers = listOf(tinyScaleLayer),
+        gradW = arrayOf(floatArrayOf(1e38f)),
+        gradB = arrayOf(floatArrayOf(0f)),
+        learningRate = 1e-2f,
+        gradScale = 1e-46,
+      )
+    tinyGradNorm.isFinite().shouldBeTrue()
+    abs(tinyGradNorm - 1e-8f) shouldBeLessThan 1e-12f
+    (tinyScaleLayer.weights[0] < 1.0f).shouldBeTrue()
+
+    val floatOverloadLayer =
+      TrainableDenseLayer(1, 1, Activation.LINEAR, floatArrayOf(1.0f), floatArrayOf(0.0f))
+    val floatOverloadOpt = AdamWOptimizer(weightDecay = 0f, maxGradNorm = 0f)
+    val floatOverloadNorm =
+      floatOverloadOpt.step(
+        layers = listOf(floatOverloadLayer),
+        gradW = arrayOf(floatArrayOf(4.0f)),
+        gradB = arrayOf(floatArrayOf(0.0f)),
+        learningRate = 1e-2f,
+        gradScale = 0.25f,
+      )
+    abs(floatOverloadNorm - 1.0f) shouldBeLessThan 1e-6f
+
+    shouldThrow<IllegalArgumentException> {
+      floatOverloadOpt.step(
+        layers = listOf(floatOverloadLayer),
+        gradW = arrayOf(floatArrayOf(1.0f)),
+        gradB = arrayOf(floatArrayOf(0.0f)),
+        learningRate = 1e-2f,
+        gradScale = Double.POSITIVE_INFINITY,
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      floatOverloadOpt.step(
+        layers = listOf(floatOverloadLayer),
+        gradW = arrayOf(floatArrayOf(1.0f)),
+        gradB = arrayOf(floatArrayOf(0.0f)),
+        learningRate = 1e-2f,
+        gradScale = -1.0,
+      )
+    }
+  }
+
+  @Test
+  fun zeroWeightSampleWithExtremeTargetDoesNotPoisonMeanLossAndPreservesPreconditions() {
+    val dataRng = DeterministicRng(9191L)
+
+    // 1. TrainableMlp: mixed batch with zero-weight extreme target (1e20f under MSE -> Inf^2)
+    //    matches the omitted-sample batch bit-for-bit without NaN poisoning.
+    val cleanInputs = Array(4) { FloatArray(3) { dataRng.nextGaussian().toFloat() } }
+    val cleanTargets = FloatArray(4) { dataRng.nextGaussian().toFloat() }
+    val cleanWeights = floatArrayOf(1.0f, 0.5f, 2.0f, 1.5f)
+
+    val mixedInputs =
+      arrayOf(
+        cleanInputs[0],
+        cleanInputs[1],
+        floatArrayOf(0.5f, -0.5f, 0.25f),
+        cleanInputs[2],
+        cleanInputs[3],
+      )
+    val mixedTargets =
+      floatArrayOf(cleanTargets[0], cleanTargets[1], 1e20f, cleanTargets[2], cleanTargets[3])
+    val mixedWeights =
+      floatArrayOf(cleanWeights[0], cleanWeights[1], 0f, cleanWeights[2], cleanWeights[3])
+
+    val mlpClean =
+      TrainableMlp.init(
+        layerDims = intArrayOf(3, 8, 1),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        rng = DeterministicRng(1234L),
+      )
+    val mlpMixed =
+      TrainableMlp.init(
+        layerDims = intArrayOf(3, 8, 1),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        rng = DeterministicRng(1234L),
+      )
+    val mlpMixedParallel =
+      TrainableMlp.init(
+        layerDims = intArrayOf(3, 8, 1),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        rng = DeterministicRng(1234L),
+      )
+
+    val cleanMetrics =
+      mlpClean.trainMinibatch(
+        inputs = cleanInputs,
+        targets = cleanTargets,
+        weights = cleanWeights,
+        loss = ScalarLoss.Mse,
+        optimizer = AdamWOptimizer(weightDecay = 1e-3f),
+        learningRate = 1e-2f,
+        workerCount = 1,
+      )
+    val mixedMetrics =
+      mlpMixed.trainMinibatch(
+        inputs = mixedInputs,
+        targets = mixedTargets,
+        weights = mixedWeights,
+        loss = ScalarLoss.Mse,
+        optimizer = AdamWOptimizer(weightDecay = 1e-3f),
+        learningRate = 1e-2f,
+        workerCount = 1,
+      )
+    val parallelMetrics =
+      mlpMixedParallel.trainMinibatch(
+        inputs = mixedInputs,
+        targets = mixedTargets,
+        weights = mixedWeights,
+        loss = ScalarLoss.Mse,
+        optimizer = AdamWOptimizer(weightDecay = 1e-3f),
+        learningRate = 1e-2f,
+        workerCount = 2,
+      )
+
+    mixedMetrics.meanLoss.isFinite().shouldBeTrue()
+    mixedMetrics.meanLoss.toRawBits() shouldBe cleanMetrics.meanLoss.toRawBits()
+    mixedMetrics.gradNorm.toRawBits() shouldBe cleanMetrics.gradNorm.toRawBits()
+    mixedMetrics.weightSum shouldBe cleanMetrics.weightSum
+    parallelMetrics.meanLoss.isFinite().shouldBeTrue()
+    abs(parallelMetrics.meanLoss - cleanMetrics.meanLoss) shouldBeLessThan 1e-5f
+    for (l in mlpClean.layers.indices) {
+      mlpMixed.layers[l].weights.contentEquals(mlpClean.layers[l].weights).shouldBeTrue()
+      mlpMixed.layers[l].biases.contentEquals(mlpClean.layers[l].biases).shouldBeTrue()
+    }
+
+    // Zero-weight sample still enforces all preconditions on TrainableMlp.accumulateScalarSample.
+    val validBuf = MlpGradBuffer(mlpClean)
+    val wrongBuf =
+      MlpGradBuffer(
+        TrainableMlp.init(intArrayOf(4, 2, 1), Activation.SILU, Activation.LINEAR, dataRng),
+      )
+    val reluOutMlp =
+      TrainableMlp.init(intArrayOf(3, 4, 1), Activation.RELU, Activation.RELU, dataRng)
+    val multiOutMlp =
+      TrainableMlp.init(intArrayOf(3, 4, 2), Activation.SILU, Activation.LINEAR, dataRng)
+    shouldThrow<IllegalArgumentException> {
+      mlpClean.accumulateScalarSample(cleanInputs[0], Float.NaN, 0f, ScalarLoss.Mse, validBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      mlpClean.accumulateScalarSample(floatArrayOf(1f), 0f, 0f, ScalarLoss.Mse, validBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      mlpClean.accumulateScalarSample(cleanInputs[0], 0f, 0f, ScalarLoss.Mse, wrongBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      reluOutMlp.accumulateScalarSample(
+        cleanInputs[0],
+        0f,
+        0f,
+        ScalarLoss.BceWithLogits,
+        MlpGradBuffer(reluOutMlp),
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      multiOutMlp.accumulateScalarSample(
+        cleanInputs[0],
+        0f,
+        0f,
+        ScalarLoss.Mse,
+        MlpGradBuffer(multiOutMlp),
+      )
+    }
+
+    // 2. TrainableDeepSets: mixed batch with zero-weight extreme target (1e20f) matches
+    //    omitted-sample batch bit-for-bit without NaN poisoning.
+    val cleanDsSamples =
+      List(4) { idx ->
+        val k = 1 + (idx % 3)
+        DeepSetsSample(
+          selfFeatures = FloatArray(3) { dataRng.nextGaussian().toFloat() },
+          oppFeatures = Array(k) { FloatArray(2) { dataRng.nextGaussian().toFloat() } },
+          oppCount = k,
+          globalFeatures = FloatArray(2) { dataRng.nextGaussian().toFloat() },
+          target = dataRng.nextGaussian().toFloat(),
+          weight = cleanWeights[idx],
+        )
+      }
+    val zeroWeightExtremeSample =
+      DeepSetsSample(
+        selfFeatures = floatArrayOf(0.1f, 0.2f, 0.3f),
+        oppFeatures = arrayOf(floatArrayOf(0.4f, -0.5f), floatArrayOf(-0.2f, 0.6f)),
+        oppCount = 2,
+        globalFeatures = floatArrayOf(0.1f, -0.1f),
+        target = 1e20f,
+        weight = 0f,
+      )
+    val mixedDsSamples =
+      listOf(
+        cleanDsSamples[0],
+        cleanDsSamples[1],
+        zeroWeightExtremeSample,
+        cleanDsSamples[2],
+        cleanDsSamples[3],
+      )
+
+    val dsClean =
+      TrainableDeepSets.init(
+        selfDim = 3,
+        oppDim = 2,
+        globalDim = 2,
+        oppEncoderHiddenDims = intArrayOf(6),
+        embDim = 4,
+        valueHeadHiddenDims = intArrayOf(6),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        rng = DeterministicRng(5678L),
+      )
+    val dsMixed =
+      TrainableDeepSets.init(
+        selfDim = 3,
+        oppDim = 2,
+        globalDim = 2,
+        oppEncoderHiddenDims = intArrayOf(6),
+        embDim = 4,
+        valueHeadHiddenDims = intArrayOf(6),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        rng = DeterministicRng(5678L),
+      )
+
+    val dsCleanMetrics =
+      dsClean.trainMinibatch(
+        samples = cleanDsSamples,
+        loss = ScalarLoss.Mse,
+        optimizer = AdamWOptimizer(weightDecay = 1e-3f),
+        learningRate = 1e-2f,
+        workerCount = 1,
+      )
+    val dsMixedMetrics =
+      dsMixed.trainMinibatch(
+        samples = mixedDsSamples,
+        loss = ScalarLoss.Mse,
+        optimizer = AdamWOptimizer(weightDecay = 1e-3f),
+        learningRate = 1e-2f,
+        workerCount = 1,
+      )
+
+    dsMixedMetrics.meanLoss.isFinite().shouldBeTrue()
+    dsMixedMetrics.meanLoss.toRawBits() shouldBe dsCleanMetrics.meanLoss.toRawBits()
+    dsMixedMetrics.gradNorm.toRawBits() shouldBe dsCleanMetrics.gradNorm.toRawBits()
+    dsMixedMetrics.weightSum shouldBe dsCleanMetrics.weightSum
+    for (l in dsClean.allLayers.indices) {
+      dsMixed.allLayers[l].weights.contentEquals(dsClean.allLayers[l].weights).shouldBeTrue()
+      dsMixed.allLayers[l].biases.contentEquals(dsClean.allLayers[l].biases).shouldBeTrue()
+    }
+
+    // Zero-weight sample still enforces all preconditions on TrainableDeepSets.accumulateSample.
+    val dsValidBuf = DeepSetsGradBuffer(dsClean)
+    val dsWrongBuf =
+      DeepSetsGradBuffer(
+        TrainableDeepSets.init(
+          selfDim = 4,
+          oppDim = 2,
+          globalDim = 2,
+          oppEncoderHiddenDims = intArrayOf(4),
+          embDim = 4,
+          valueHeadHiddenDims = intArrayOf(4),
+          rng = dataRng,
+        ),
+      )
+    shouldThrow<IllegalArgumentException> {
+      dsClean.accumulateSample(zeroWeightExtremeSample, ScalarLoss.Mse, dsWrongBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      dsClean.accumulateSample(
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(0.1f), // < selfDim (3)
+          oppFeatures = arrayOf(floatArrayOf(0.1f, 0.2f)),
+          oppCount = 1,
+          globalFeatures = floatArrayOf(0.1f, 0.2f),
+          target = 0f,
+          weight = 0f,
+        ),
+        ScalarLoss.Mse,
+        dsValidBuf,
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      dsClean.accumulateSample(
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(0.1f, 0.2f, 0.3f),
+          oppFeatures = arrayOf(floatArrayOf(0.1f, 0.2f), floatArrayOf(0.1f)), // opp[1] < oppDim
+          oppCount = 2,
+          globalFeatures = floatArrayOf(0.1f, 0.2f),
+          target = 0f,
+          weight = 0f,
+        ),
+        ScalarLoss.Mse,
+        dsValidBuf,
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      dsClean.accumulateSample(
+        DeepSetsSample(
+          selfFeatures = floatArrayOf(0.1f, 0.2f, 0.3f),
+          oppFeatures = arrayOf(floatArrayOf(0.1f, 0.2f)),
+          oppCount = 1,
+          globalFeatures = floatArrayOf(0.1f), // < globalDim (2)
+          target = 0f,
+          weight = 0f,
+        ),
+        ScalarLoss.Mse,
+        dsValidBuf,
+      )
+    }
+  }
+
+  @Test
+  fun parallelChunkExceptionDrainsSiblingWorkersAndUsesDaemonPool() {
+    fun uninterruptibleWaitMs(ms: Long) {
+      val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms)
+      while (System.nanoTime() < deadline) {
+        val remainingMs =
+          TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1L)
+        try {
+          Thread.sleep(remainingMs)
+        } catch (_: InterruptedException) {
+          // Intentionally ignore interrupt to simulate pure CPU work that cannot stop mid-chunk.
+        }
+      }
+    }
+
+    // 1. Worker 0 throws while sibling worker 1 is actively running on a shared pool:
+    //    worker 1 must finish completely before control returns to caller's catch block.
+    val sharedPool = Executors.newFixedThreadPool(2)
+    try {
+      val siblingStarted = CountDownLatch(1)
+      val siblingFinished = AtomicBoolean(false)
+      val thrown =
+        shouldThrow<IllegalStateException> {
+          executeParallelChunks(effectiveWorkers = 2, executor = sharedPool) { workerIdx ->
+            if (workerIdx == 0) {
+              siblingStarted.await(5, TimeUnit.SECONDS).shouldBeTrue()
+              throw IllegalStateException("worker-0 failure")
+            } else {
+              siblingStarted.countDown()
+              uninterruptibleWaitMs(60L)
+              siblingFinished.set(true)
+            }
+          }
+        }
+      thrown.message shouldBe "worker-0 failure"
+      siblingFinished.get().shouldBeTrue()
+    } finally {
+      sharedPool.shutdownNow()
+    }
+
+    // 2. Worker 1 throws while sibling worker 2 is actively running on an owned pool (executor =
+    //    null): worker 2 must finish before control returns AND owned pool threads must be daemon.
+    val worker2Started = CountDownLatch(1)
+    val worker2Finished = AtomicBoolean(false)
+    val allOwnedWorkersDaemon = AtomicBoolean(true)
+    val worker1Thrown =
+      shouldThrow<IllegalArgumentException> {
+        executeParallelChunks(effectiveWorkers = 3, executor = null) { workerIdx ->
+          when (workerIdx) {
+            0 -> Unit
+            1 -> {
+              if (!Thread.currentThread().isDaemon) allOwnedWorkersDaemon.set(false)
+              worker2Started.await(5, TimeUnit.SECONDS).shouldBeTrue()
+              throw IllegalArgumentException("worker-1 failure")
+            }
+            else -> {
+              if (!Thread.currentThread().isDaemon) allOwnedWorkersDaemon.set(false)
+              worker2Started.countDown()
+              uninterruptibleWaitMs(60L)
+              worker2Finished.set(true)
+            }
+          }
+        }
+      }
+    worker1Thrown.message shouldBe "worker-1 failure"
+    worker2Finished.get().shouldBeTrue()
+    allOwnedWorkersDaemon.get().shouldBeTrue()
+
+    // 3. Single-threaded shared executor with 2 pooled chunks (worker 1 running, worker 2 queued):
+    //    worker 0 throws -> running worker 1 drains completely and queued worker 2 never runs.
+    val singlePool = Executors.newSingleThreadExecutor()
+    try {
+      val worker1Started = CountDownLatch(1)
+      val worker1Finished = AtomicBoolean(false)
+      val worker2Ran = AtomicBoolean(false)
+      shouldThrow<IllegalStateException> {
+        executeParallelChunks(effectiveWorkers = 3, executor = singlePool) { workerIdx ->
+          when (workerIdx) {
+            0 -> {
+              worker1Started.await(5, TimeUnit.SECONDS).shouldBeTrue()
+              throw IllegalStateException("worker-0 single-pool failure")
+            }
+            1 -> {
+              worker1Started.countDown()
+              uninterruptibleWaitMs(50L)
+              worker1Finished.set(true)
+            }
+            else -> {
+              worker2Ran.set(true)
+            }
+          }
+        }
+      }
+      worker1Finished.get().shouldBeTrue()
+      // Flush the single-threaded pool queue to confirm worker 2 was cancelled and never executes.
+      singlePool.submit {}.get(5, TimeUnit.SECONDS)
+      worker2Ran.get().shouldBeFalse()
+    } finally {
+      singlePool.shutdownNow()
+    }
+
+    // 4. Interrupt received on caller thread while draining siblings is restored before rethrow.
+    val interruptPool = Executors.newFixedThreadPool(2)
+    try {
+      val siblingStarted = CountDownLatch(1)
+      val aboutToThrow = CountDownLatch(1)
+      val interruptSent = CountDownLatch(1)
+      val siblingFinished = AtomicBoolean(false)
+      val callerThread = Thread.currentThread()
+      val interrupter = Thread {
+        if (aboutToThrow.await(5, TimeUnit.SECONDS)) {
+          Thread.sleep(15L)
+          callerThread.interrupt()
+          interruptSent.countDown()
+        }
+      }
+        .apply { isDaemon = true }
+      interrupter.start()
+      try {
+        shouldThrow<IllegalStateException> {
+          executeParallelChunks(effectiveWorkers = 2, executor = interruptPool) { workerIdx ->
+            if (workerIdx == 0) {
+              siblingStarted.await(5, TimeUnit.SECONDS).shouldBeTrue()
+              aboutToThrow.countDown()
+              throw IllegalStateException("worker-0 interrupt-drain failure")
+            } else {
+              siblingStarted.countDown()
+              val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L)
+              while (interruptSent.count > 0L && System.nanoTime() < deadline) {
+                try {
+                  interruptSent.await(
+                    (deadline - System.nanoTime()).coerceAtLeast(1L),
+                    TimeUnit.NANOSECONDS,
+                  )
+                } catch (_: InterruptedException) {
+                  // Ignore future.cancel(true) interrupt until caller interrupt is delivered.
+                }
+              }
+              siblingFinished.set(true)
+            }
+          }
+        }
+        siblingFinished.get().shouldBeTrue()
+        Thread.currentThread().isInterrupted.shouldBeTrue()
+      } finally {
+        interrupter.join(5_000L)
+        // Clear interrupt flag so subsequent tests are unaffected.
+        Thread.interrupted()
+      }
+    } finally {
+      interruptPool.shutdownNow()
     }
   }
 

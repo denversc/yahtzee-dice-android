@@ -206,6 +206,17 @@ class TrainableDeepSets(
     globalFeatures: FloatArray,
     buffer: DeepSetsGradBuffer,
   ): Float {
+    validateForwardInputs(selfFeatures, oppFeatures, oppCount, globalFeatures, buffer)
+    return forwardValidated(selfFeatures, oppFeatures, oppCount, globalFeatures, buffer)
+  }
+
+  private fun validateForwardInputs(
+    selfFeatures: FloatArray,
+    oppFeatures: Array<FloatArray>,
+    oppCount: Int,
+    globalFeatures: FloatArray,
+    buffer: DeepSetsGradBuffer,
+  ) {
     require(buffer.matches(this)) {
       "DeepSetsGradBuffer dimensions do not match this TrainableDeepSets"
     }
@@ -221,7 +232,20 @@ class TrainableDeepSets(
     require(globalFeatures.size >= globalDim) {
       "globalFeatures.size (${globalFeatures.size}) < globalDim ($globalDim)"
     }
+    for (k in 0 until oppCount) {
+      require(oppFeatures[k].size >= oppDim) {
+        "oppFeatures[$k].size (${oppFeatures[k].size}) < oppDim ($oppDim)"
+      }
+    }
+  }
 
+  private fun forwardValidated(
+    selfFeatures: FloatArray,
+    oppFeatures: Array<FloatArray>,
+    oppCount: Int,
+    globalFeatures: FloatArray,
+    buffer: DeepSetsGradBuffer,
+  ): Float {
     val meanEmb = buffer.meanEmb
     val maxEmb = buffer.maxEmb
     val maxArgIdx = buffer.maxArgIdx
@@ -282,8 +306,19 @@ class TrainableDeepSets(
     loss: ScalarLoss,
     buffer: DeepSetsGradBuffer,
   ): Double {
+    validateForwardInputs(
+      selfFeatures = sample.selfFeatures,
+      oppFeatures = sample.oppFeatures,
+      oppCount = sample.oppCount,
+      globalFeatures = sample.globalFeatures,
+      buffer = buffer,
+    )
+    if (sample.weight == 0f) {
+      return 0.0
+    }
+
     val pred =
-      forward(
+      forwardValidated(
         selfFeatures = sample.selfFeatures,
         oppFeatures = sample.oppFeatures,
         oppCount = sample.oppCount,
@@ -297,45 +332,43 @@ class TrainableDeepSets(
     buffer.lossSum += weightedLoss
     buffer.weightSum += sample.weight.toDouble()
 
-    if (sample.weight > 0f) {
-      buffer.headBuffer.gradA[0] = loss.grad(value, sample.target) * sample.weight
-      valueHead.backward(
-        input = buffer.headInput,
-        gradOutput = buffer.headBuffer.gradA,
-        buffer = buffer.headBuffer,
-        gradInputOut = buffer.gradHeadInput,
-        skipFinalActivationDeriv = loss.usesRawLogit,
-      )
+    buffer.headBuffer.gradA[0] = loss.grad(value, sample.target) * sample.weight
+    valueHead.backward(
+      input = buffer.headInput,
+      gradOutput = buffer.headBuffer.gradA,
+      buffer = buffer.headBuffer,
+      gradInputOut = buffer.gradHeadInput,
+      skipFinalActivationDeriv = loss.usesRawLogit,
+    )
 
-      val oppCount = sample.oppCount
-      val invCount = 1f / oppCount.toFloat()
-      val meanOffset = selfDim
-      val maxOffset = selfDim + embDim
-      val gradHeadInput = buffer.gradHeadInput
-      val maxArgIdx = buffer.maxArgIdx
-      val gradEmb = buffer.gradEmb
+    val oppCount = sample.oppCount
+    val invCount = 1f / oppCount.toFloat()
+    val meanOffset = selfDim
+    val maxOffset = selfDim + embDim
+    val gradHeadInput = buffer.gradHeadInput
+    val maxArgIdx = buffer.maxArgIdx
+    val gradEmb = buffer.gradEmb
 
-      for (k in 0 until oppCount) {
-        for (e in 0 until embDim) {
-          var g = gradHeadInput[meanOffset + e] * invCount
-          if (maxArgIdx[e] == k) {
-            g += gradHeadInput[maxOffset + e]
-          }
-          gradEmb[e] = g
+    for (k in 0 until oppCount) {
+      for (e in 0 until embDim) {
+        var g = gradHeadInput[meanOffset + e] * invCount
+        if (maxArgIdx[e] == k) {
+          g += gradHeadInput[maxOffset + e]
         }
-        oppEncoder.backwardFrom(
-          input = sample.oppFeatures[k],
-          preActs = buffer.oppPreActs[k],
-          postActs = buffer.oppPostActs[k],
-          gradOutput = gradEmb,
-          gradA = buffer.oppGradA,
-          gradBVec = buffer.oppGradBVec,
-          gradW = buffer.oppGradW,
-          gradB = buffer.oppGradB,
-          gradInputOut = null,
-          skipFinalActivationDeriv = false,
-        )
+        gradEmb[e] = g
       }
+      oppEncoder.backwardFrom(
+        input = sample.oppFeatures[k],
+        preActs = buffer.oppPreActs[k],
+        postActs = buffer.oppPostActs[k],
+        gradOutput = gradEmb,
+        gradA = buffer.oppGradA,
+        gradBVec = buffer.oppGradBVec,
+        gradW = buffer.oppGradW,
+        gradB = buffer.oppGradB,
+        gradInputOut = null,
+        skipFinalActivationDeriv = false,
+      )
     }
 
     return weightedLoss
@@ -413,7 +446,7 @@ class TrainableDeepSets(
       )
     }
 
-    val gradScale = (1.0 / primary.weightSum).toFloat()
+    val gradScale = 1.0 / primary.weightSum
     val gradNorm =
       optimizer.step(
         layers = allLayers,
