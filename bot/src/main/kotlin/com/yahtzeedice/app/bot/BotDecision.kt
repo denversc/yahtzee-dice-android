@@ -69,6 +69,10 @@ sealed interface BotIntent {
       require(face in 1..6) { "Die face must be in 1..6, got $face" }
     }
   }
+
+  data object SealWin : BotIntent
+
+  data object BreakSmallStraight : BotIntent
 }
 
 /** Action chosen by a [BotStrategy] after a roll has landed. */

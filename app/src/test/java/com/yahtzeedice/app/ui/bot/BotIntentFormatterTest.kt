@@ -4,6 +4,7 @@ import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -56,6 +57,8 @@ class BotIntentFormatterTest {
         BotIntent.BreakFullHouse(4),
         BotIntent.BreakFullHouse(5),
         BotIntent.BreakFullHouse(6),
+        BotIntent.SealWin,
+        BotIntent.BreakSmallStraight,
       )
 
     for (intent in allSampleIntents) {
@@ -134,9 +137,39 @@ class BotIntentFormatterTest {
   }
 
   @Test
+  fun sealWinAndBreakSmallStraightHaveConciseDisjointPhraseBanks() {
+    val sealWin = CuratedBotIntentFormatter.phrasesFor(BotIntent.SealWin)
+    val breakSmallStraight = CuratedBotIntentFormatter.phrasesFor(BotIntent.BreakSmallStraight)
+
+    sealWin shouldHaveSize 20
+    sealWin.toSet() shouldHaveSize 20
+    breakSmallStraight shouldHaveSize 20
+    breakSmallStraight.toSet() shouldHaveSize 20
+
+    for (phrase in sealWin + breakSmallStraight) {
+      phrase.isNotBlank() shouldBe true
+      phrase.length shouldBeLessThanOrEqual 32
+      phrase shouldNotContain "\n"
+    }
+
+    val existingBanks =
+      (CuratedBotIntentFormatter.phrasesFor(BotIntent.ScoreYahtzee) +
+          CuratedBotIntentFormatter.phrasesFor(BotIntent.ScoreLargeStraight) +
+          CuratedBotIntentFormatter.phrasesFor(BotIntent.ClinchUpperBonus) +
+          (1..6).flatMap { CuratedBotIntentFormatter.phrasesFor(BotIntent.BreakFullHouse(it)) })
+        .toSet()
+
+    (sealWin.toSet() intersect breakSmallStraight.toSet()).shouldBeEmpty()
+    (sealWin.toSet() intersect existingBanks).shouldBeEmpty()
+    (breakSmallStraight.toSet() intersect existingBanks).shouldBeEmpty()
+  }
+
+  @Test
   fun formatAvoidsImmediateBackToBackRepeat() {
     val random = Random(1234)
-    val intents = listOf(BotIntent.ChaseYahtzee) + (1..6).map { BotIntent.BreakFullHouse(it) }
+    val intents =
+      listOf(BotIntent.ChaseYahtzee, BotIntent.SealWin, BotIntent.BreakSmallStraight) +
+        (1..6).map { BotIntent.BreakFullHouse(it) }
     for (intent in intents) {
       var previous: String? = null
       repeat(100) {
