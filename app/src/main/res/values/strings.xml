@@ -151,6 +151,8 @@
   <string name="setup_create_profile_title">New Player Profile</string>
   <string name="setup_profile_name_label">Name</string>
   <string name="setup_profile_color_label">Accent Color</string>
+  <string name="setup_profile_create_failed">Could not create profile</string>
+  <string name="setup_profile_created_not_applied">Profile saved, but the player row changed</string>
   <string name="setup_create">Create</string>
   <string name="setup_done">Done</string>
   <string name="cd_saved_profile">Saved profile</string>

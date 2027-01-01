@@ -292,6 +292,12 @@ class YahtzeeViewModelMatchupsTest {
     setup[2].name shouldBe "Cara"
     setup[2].profileId shouldBe createdProfileId
     setup[2].colorIndex shouldBe 4
+
+    // Rejects replacement once a game is no longer in SETUP.
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
+    viewModel.replaceSetupPlayerWithProfile(0, bob) shouldBe false
   }
 
   @Test

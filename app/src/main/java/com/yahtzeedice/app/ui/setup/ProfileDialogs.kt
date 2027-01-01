@@ -194,6 +194,14 @@ internal fun CreateProfileDialog(
   var selectedColor by rememberSaveable {
     mutableIntStateOf(Math.floorMod(initialColorIndex, SetupPlayers.COLOR_SLOT_COUNT))
   }
+  var submitted by remember { mutableStateOf(false) }
+  val submitProfile = {
+    val trimmed = name.trim()
+    if (!submitted && trimmed.isNotEmpty()) {
+      submitted = true
+      onCreate(trimmed, selectedColor)
+    }
+  }
   val colorScheme = MaterialTheme.colorScheme
   val isDark = LocalIsDarkTheme.current
   val palettes =
@@ -236,10 +244,7 @@ internal fun CreateProfileDialog(
             ),
           keyboardActions =
             KeyboardActions(
-              onDone = {
-                val trimmed = name.trim()
-                if (trimmed.isNotEmpty()) onCreate(trimmed, selectedColor)
-              },
+              onDone = { submitProfile() },
             ),
           modifier = Modifier.fillMaxWidth(),
         )
@@ -278,11 +283,8 @@ internal fun CreateProfileDialog(
     },
     confirmButton = {
       TextButton(
-        onClick = {
-          val trimmed = name.trim()
-          if (trimmed.isNotEmpty()) onCreate(trimmed, selectedColor)
-        },
-        enabled = name.trim().isNotEmpty(),
+        onClick = submitProfile,
+        enabled = !submitted && name.trim().isNotEmpty(),
       ) {
         Text(confirmLabel)
       }

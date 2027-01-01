@@ -209,7 +209,7 @@ private fun HumanSetupField(
   }
 
   Column(
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(if (stackProfilePillBelow) 0.dp else 6.dp),
     modifier = modifier,
   ) {
     OutlinedTextField(

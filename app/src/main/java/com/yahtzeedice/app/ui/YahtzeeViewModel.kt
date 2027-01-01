@@ -604,6 +604,7 @@ class YahtzeeViewModel(
     index: Int,
     profile: PlayerProfileRecord,
   ): Pair<Boolean, Boolean> {
+    if (current.game.phase != GamePhase.SETUP) return false to false
     val target = current.setupPlayers.getOrNull(index) ?: return false to false
     if (target.isBot) return false to false
     if (

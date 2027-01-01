@@ -44,6 +44,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +110,10 @@ fun SetupScreen(
   onSettingsClick: () -> Unit,
 ) {
   BackHandler(enabled = canCancel, onBack = onCancel)
+  val snackbarHostState = remember { SnackbarHostState() }
+  val scope = rememberCoroutineScope()
+  val profileCreateFailedMessage = stringResource(R.string.setup_profile_create_failed)
+  val profileCreatedNotAppliedMessage = stringResource(R.string.setup_profile_created_not_applied)
 
   Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
     Column(
@@ -149,6 +156,9 @@ fun SetupScreen(
         onAddBot = onAddBot,
         onReplaceWithProfile = onReplaceWithProfile,
         onCreateAndReplaceWithProfile = onCreateAndReplaceWithProfile,
+        onShowMessage = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
+        profileCreateFailedMessage = profileCreateFailedMessage,
+        profileCreatedNotAppliedMessage = profileCreatedNotAppliedMessage,
         onRemovePlayer = onRemovePlayer,
       )
 
@@ -191,6 +201,12 @@ fun SetupScreen(
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+
+    SnackbarHost(
+      hostState = snackbarHostState,
+      modifier =
+        Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
+    )
   }
 }
 
@@ -199,12 +215,6 @@ private const val DRAG_SWAP_THRESHOLD_FRACTION = 0.65f
 private data class PulseRequest(
   val index: Int,
   val token: Int,
-)
-
-private data class CreateProfileRequest(
-  val targetIndex: Int,
-  val initialName: String,
-  val initialColorIndex: Int,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -224,6 +234,9 @@ private fun PlayerSetupCard(
   onReplaceWithProfile: (Int, PlayerProfileRecord) -> Boolean,
   onCreateAndReplaceWithProfile:
     (Int, String, Int?, (Result<PlayerProfileRecord>, Int?) -> Unit) -> Unit,
+  onShowMessage: (String) -> Unit,
+  profileCreateFailedMessage: String,
+  profileCreatedNotAppliedMessage: String,
   onRemovePlayer: (Int) -> Unit,
 ) {
   val focusManager = LocalFocusManager.current
@@ -234,10 +247,12 @@ private fun PlayerSetupCard(
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
   val bringIntoViewRequesters =
     remember(players.size) { List(players.size) { BringIntoViewRequester() } }
-  var showAddBotDialog by remember { mutableStateOf(false) }
-  var editingBotIndex by remember { mutableStateOf<Int?>(null) }
-  var profilePickerTargetIndex by remember { mutableStateOf<Int?>(null) }
-  var createProfileRequest by remember { mutableStateOf<CreateProfileRequest?>(null) }
+  var showAddBotDialog by rememberSaveable { mutableStateOf(false) }
+  var editingBotIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+  var profilePickerTargetIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+  var createProfileTargetIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+  var createProfileInitialName by rememberSaveable { mutableStateOf("") }
+  var createProfileInitialColorIndex by rememberSaveable { mutableIntStateOf(0) }
   var pulseRequest by remember { mutableStateOf<PulseRequest?>(null) }
   var pulseToken by remember { mutableIntStateOf(0) }
   var draggingIndex by remember { mutableStateOf<Int?>(null) }
@@ -358,6 +373,7 @@ private fun PlayerSetupCard(
                   awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     focusManager.clearFocus()
+                    pulseRequest = null
                     draggingIndex = index
                     dragOffsetY = 0f
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -499,7 +515,7 @@ private fun PlayerSetupCard(
                   pulseRequest = null
                   editingBotIndex = null
                   profilePickerTargetIndex = null
-                  createProfileRequest = null
+                  createProfileTargetIndex = null
                   onRemovePlayer(index)
                 },
               )
@@ -595,30 +611,32 @@ private fun PlayerSetupCard(
           } else {
             activeProfileTarget.name.trim()
           }
-        createProfileRequest =
-          CreateProfileRequest(
-            targetIndex = activeProfileTargetIndex,
-            initialName = prefillName,
-            initialColorIndex = activeProfileTarget.colorIndex,
-          )
+        createProfileTargetIndex = activeProfileTargetIndex
+        createProfileInitialName = prefillName
+        createProfileInitialColorIndex = activeProfileTarget.colorIndex
       },
       onDismiss = { profilePickerTargetIndex = null },
     )
   }
 
-  createProfileRequest?.let { req ->
+  val activeCreateTargetIndex = createProfileTargetIndex
+  if (activeCreateTargetIndex != null) {
     CreateProfileDialog(
-      initialName = req.initialName,
-      initialColorIndex = req.initialColorIndex,
+      initialName = createProfileInitialName,
+      initialColorIndex = createProfileInitialColorIndex,
       onCreate = { name, colorIndex ->
-        createProfileRequest = null
-        onCreateAndReplaceWithProfile(req.targetIndex, name, colorIndex) { result, replacedIndex ->
-          if (result.isSuccess && replacedIndex != null) {
-            triggerPulse(replacedIndex)
+        createProfileTargetIndex = null
+        onCreateAndReplaceWithProfile(activeCreateTargetIndex, name, colorIndex) {
+          result,
+          replacedIndex ->
+          when {
+            result.isFailure -> onShowMessage(profileCreateFailedMessage)
+            replacedIndex != null -> triggerPulse(replacedIndex)
+            else -> onShowMessage(profileCreatedNotAppliedMessage)
           }
         }
       },
-      onDismiss = { createProfileRequest = null },
+      onDismiss = { createProfileTargetIndex = null },
     )
   }
 }
