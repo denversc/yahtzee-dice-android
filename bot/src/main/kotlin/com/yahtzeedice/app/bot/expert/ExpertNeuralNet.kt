@@ -1,0 +1,330 @@
+package com.yahtzeedice.app.bot.expert
+
+import com.yahtzeedice.app.engine.YahtzeeRules
+import kotlin.math.exp
+import kotlin.math.tanh
+
+/** Supported elementwise activations for pure-Kotlin [DenseLayer] inference. */
+enum class Activation(val id: Int) {
+  LINEAR(0) {
+    override fun apply(x: Float): Float = x
+  },
+  RELU(1) {
+    override fun apply(x: Float): Float = if (x > 0f) x else 0f
+  },
+  SILU(2) {
+    override fun apply(x: Float): Float =
+      if (x >= 0f) {
+        val e = exp(-x.toDouble())
+        (x.toDouble() / (1.0 + e)).toFloat()
+      } else {
+        val e = exp(x.toDouble())
+        (x.toDouble() * e / (1.0 + e)).toFloat()
+      }
+  },
+  TANH(3) {
+    override fun apply(x: Float): Float = tanh(x.toDouble()).toFloat()
+  },
+  SIGMOID(4) {
+    override fun apply(x: Float): Float =
+      if (x >= 0f) {
+        val e = exp(-x.toDouble())
+        (1.0 / (1.0 + e)).toFloat()
+      } else {
+        val e = exp(x.toDouble())
+        (e / (1.0 + e)).toFloat()
+      }
+  };
+
+  abstract fun apply(x: Float): Float
+
+  companion object {
+    fun fromId(id: Int): Activation =
+      when (id) {
+        LINEAR.id -> LINEAR
+        RELU.id -> RELU
+        SILU.id -> SILU
+        TANH.id -> TANH
+        SIGMOID.id -> SIGMOID
+        else -> throw IllegalArgumentException("Unknown activation id: $id")
+      }
+  }
+}
+
+/**
+ * Single dense affine layer (`output = activation(W * input + b)`) with row-major weights of shape
+ * `[outDim, inDim]`.
+ */
+class DenseLayer(
+  val inDim: Int,
+  val outDim: Int,
+  val weights: FloatArray,
+  val biases: FloatArray,
+  val activation: Activation,
+) {
+  val parameterCount: Int
+    get() = weights.size + biases.size
+
+  init {
+    require(inDim > 0) { "inDim must be positive, got $inDim" }
+    require(outDim > 0) { "outDim must be positive, got $outDim" }
+    val expectedWeights = outDim.toLong() * inDim.toLong()
+    require(weights.size.toLong() == expectedWeights) {
+      "Expected $expectedWeights weights ($outDim x $inDim), got ${weights.size}"
+    }
+    require(biases.size == outDim) { "Expected $outDim biases, got ${biases.size}" }
+    for (i in weights.indices) {
+      require(weights[i].isFinite()) { "Non-finite weight at index $i: ${weights[i]}" }
+    }
+    for (i in biases.indices) {
+      require(biases[i].isFinite()) { "Non-finite bias at index $i: ${biases[i]}" }
+    }
+  }
+
+  /**
+   * Computes `output[0 until outDim] = activation(W * input[0 until inDim] + b)` with zero allocs.
+   */
+  fun forward(input: FloatArray, output: FloatArray) {
+    require(input !== output) { "input and output buffers must not alias" }
+    require(input.size >= inDim) { "input length (${input.size}) < inDim ($inDim)" }
+    require(output.size >= outDim) { "output length (${output.size}) < outDim ($outDim)" }
+    var rowOffset = 0
+    for (o in 0 until outDim) {
+      var acc = biases[o]
+      for (i in 0 until inDim) {
+        acc += weights[rowOffset + i] * input[i]
+      }
+      output[o] = activation.apply(acc)
+      rowOffset += inDim
+    }
+  }
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is DenseLayer) return false
+    return inDim == other.inDim &&
+      outDim == other.outDim &&
+      activation == other.activation &&
+      weights.contentEquals(other.weights) &&
+      biases.contentEquals(other.biases)
+  }
+
+  override fun hashCode(): Int {
+    var result = inDim
+    result = 31 * result + outDim
+    result = 31 * result + activation.hashCode()
+    result = 31 * result + weights.contentHashCode()
+    result = 31 * result + biases.contentHashCode()
+    return result
+  }
+}
+
+/** Feed-forward multi-layer perceptron supporting zero-allocation ping-pong inference. */
+class MlpModel(val layers: List<DenseLayer>) {
+  val inputDim: Int
+  val outputDim: Int
+  val maxLayerWidth: Int
+  val parameterCount: Int
+
+  private val maxOutputDim: Int
+
+  init {
+    require(layers.isNotEmpty()) { "MlpModel requires at least one DenseLayer" }
+    for (i in 1 until layers.size) {
+      require(layers[i - 1].outDim == layers[i].inDim) {
+        "Layer $i inDim (${layers[i].inDim}) != previous layer outDim (${layers[i - 1].outDim})"
+      }
+    }
+    inputDim = layers.first().inDim
+    outputDim = layers.last().outDim
+    maxLayerWidth = layers.maxOf { maxOf(it.inDim, it.outDim) }
+    maxOutputDim = layers.maxOf { it.outDim }
+    parameterCount = layers.sumOf { it.parameterCount }
+  }
+
+  /**
+   * Runs all layers in sequence using [scratchA] and [scratchB] as ping-pong buffers and returns a
+   * reference to whichever scratch buffer holds the final output (`0 until outputDim`).
+   */
+  fun forward(input: FloatArray, scratchA: FloatArray, scratchB: FloatArray): FloatArray {
+    require(input.size >= inputDim) { "input length (${input.size}) < inputDim ($inputDim)" }
+    require(scratchA.size >= maxOutputDim) {
+      "scratchA length (${scratchA.size}) < maxOutputDim ($maxOutputDim)"
+    }
+    require(scratchB.size >= maxOutputDim) {
+      "scratchB length (${scratchB.size}) < maxOutputDim ($maxOutputDim)"
+    }
+    require(input !== scratchA) { "input and scratchA must not alias" }
+    if (layers.size > 1) {
+      require(scratchA !== scratchB) { "scratchA and scratchB must not alias" }
+    }
+
+    var currentIn = input
+    var currentOut = scratchA
+    var nextOut = scratchB
+    for (i in layers.indices) {
+      layers[i].forward(currentIn, currentOut)
+      currentIn = currentOut
+      val tmp = currentOut
+      currentOut = nextOut
+      nextOut = tmp
+    }
+    return currentIn
+  }
+
+  /** Runs forward inference and returns the single scalar output (`outputDim == 1`). */
+  fun predictScalar(input: FloatArray, scratchA: FloatArray, scratchB: FloatArray): Float {
+    require(outputDim == 1) { "predictScalar requires outputDim == 1, got $outputDim" }
+    return forward(input, scratchA, scratchB)[0]
+  }
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is MlpModel) return false
+    return layers == other.layers
+  }
+
+  override fun hashCode(): Int = layers.hashCode()
+}
+
+/**
+ * Permutation-invariant DeepSets multiplayer value network.
+ *
+ * Encodes each opponent through [oppEncoder], aggregates embeddings with both mean and elementwise
+ * max pooling, concatenates `[selfFeatures, meanEmb, maxEmb, globalFeatures]`, and evaluates
+ * [valueHead] to a scalar utility estimate.
+ */
+class DeepSetsValueModel(
+  val oppEncoder: MlpModel,
+  val valueHead: MlpModel,
+  val selfDim: Int,
+  val oppDim: Int,
+  val globalDim: Int,
+) {
+  val embDim: Int = oppEncoder.outputDim
+  val parameterCount: Int
+    get() = oppEncoder.parameterCount + valueHead.parameterCount
+
+  init {
+    require(selfDim > 0) { "selfDim must be positive, got $selfDim" }
+    require(oppDim > 0) { "oppDim must be positive, got $oppDim" }
+    require(globalDim > 0) { "globalDim must be positive, got $globalDim" }
+    require(oppEncoder.inputDim == oppDim) {
+      "oppEncoder.inputDim (${oppEncoder.inputDim}) != oppDim ($oppDim)"
+    }
+    val expectedHeadIn = selfDim + 2 * embDim + globalDim
+    require(valueHead.inputDim == expectedHeadIn) {
+      "valueHead.inputDim (${valueHead.inputDim}) != selfDim + 2*embDim + globalDim ($expectedHeadIn)"
+    }
+    require(valueHead.outputDim == 1) {
+      "valueHead.outputDim must be 1, got ${valueHead.outputDim}"
+    }
+  }
+
+  /**
+   * Evaluates scalar utility over `oppCount in 1..5` opponents with mean + max pooling and zero
+   * heap allocations.
+   */
+  fun predictUtility(
+    selfFeatures: FloatArray,
+    oppFeatures: Array<FloatArray>,
+    oppCount: Int,
+    globalFeatures: FloatArray,
+    scratch: DeepSetsScratch,
+  ): Float {
+    require(oppCount in 1 until YahtzeeRules.MAX_PLAYERS) {
+      "oppCount must be in 1..${YahtzeeRules.MAX_PLAYERS - 1}, got $oppCount"
+    }
+    require(oppFeatures.size >= oppCount) {
+      "oppFeatures.size (${oppFeatures.size}) < oppCount ($oppCount)"
+    }
+    require(selfFeatures.size >= selfDim) {
+      "selfFeatures.size (${selfFeatures.size}) < selfDim ($selfDim)"
+    }
+    require(globalFeatures.size >= globalDim) {
+      "globalFeatures.size (${globalFeatures.size}) < globalDim ($globalDim)"
+    }
+    require(scratch.meanEmb.size >= embDim && scratch.maxEmb.size >= embDim) {
+      "DeepSetsScratch embedding buffers too small for embDim=$embDim"
+    }
+    require(scratch.headInput.size >= valueHead.inputDim) {
+      "DeepSetsScratch headInput buffer too small for valueHead.inputDim=${valueHead.inputDim}"
+    }
+
+    val meanEmb = scratch.meanEmb
+    val maxEmb = scratch.maxEmb
+
+    val firstEmb = oppEncoder.forward(oppFeatures[0], scratch.oppScratchA, scratch.oppScratchB)
+    for (j in 0 until embDim) {
+      val v = firstEmb[j]
+      meanEmb[j] = v
+      maxEmb[j] = v
+    }
+
+    for (k in 1 until oppCount) {
+      val emb = oppEncoder.forward(oppFeatures[k], scratch.oppScratchA, scratch.oppScratchB)
+      for (j in 0 until embDim) {
+        val v = emb[j]
+        meanEmb[j] += v
+        if (v > maxEmb[j]) {
+          maxEmb[j] = v
+        }
+      }
+    }
+
+    if (oppCount > 1) {
+      val invCount = 1f / oppCount.toFloat()
+      for (j in 0 until embDim) {
+        meanEmb[j] *= invCount
+      }
+    }
+
+    val headInput = scratch.headInput
+    selfFeatures.copyInto(headInput, destinationOffset = 0, startIndex = 0, endIndex = selfDim)
+    meanEmb.copyInto(headInput, destinationOffset = selfDim, startIndex = 0, endIndex = embDim)
+    maxEmb.copyInto(
+      headInput,
+      destinationOffset = selfDim + embDim,
+      startIndex = 0,
+      endIndex = embDim,
+    )
+    globalFeatures.copyInto(
+      headInput,
+      destinationOffset = selfDim + 2 * embDim,
+      startIndex = 0,
+      endIndex = globalDim,
+    )
+
+    return valueHead.predictScalar(headInput, scratch.headScratchA, scratch.headScratchB)
+  }
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is DeepSetsValueModel) return false
+    return selfDim == other.selfDim &&
+      oppDim == other.oppDim &&
+      globalDim == other.globalDim &&
+      oppEncoder == other.oppEncoder &&
+      valueHead == other.valueHead
+  }
+
+  override fun hashCode(): Int {
+    var result = oppEncoder.hashCode()
+    result = 31 * result + valueHead.hashCode()
+    result = 31 * result + selfDim
+    result = 31 * result + oppDim
+    result = 31 * result + globalDim
+    return result
+  }
+}
+
+/** Reusable scratch buffers for zero-allocation [DeepSetsValueModel.predictUtility] calls. */
+class DeepSetsScratch(model: DeepSetsValueModel) {
+  internal val oppScratchA: FloatArray = FloatArray(model.oppEncoder.maxLayerWidth)
+  internal val oppScratchB: FloatArray = FloatArray(model.oppEncoder.maxLayerWidth)
+  internal val meanEmb: FloatArray = FloatArray(model.embDim)
+  internal val maxEmb: FloatArray = FloatArray(model.embDim)
+  internal val headInput: FloatArray = FloatArray(model.valueHead.inputDim)
+  internal val headScratchA: FloatArray = FloatArray(model.valueHead.maxLayerWidth)
+  internal val headScratchB: FloatArray = FloatArray(model.valueHead.maxLayerWidth)
+}

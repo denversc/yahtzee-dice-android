@@ -1,0 +1,200 @@
+package com.yahtzeedice.app.bot.expert
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.EOFException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+/**
+ * Compact versioned big-endian IEEE-754 Float32 binary codec (`.ymodel`) for [MlpModel] and
+ * [DeepSetsValueModel].
+ *
+ * Binary layout:
+ * - Magic bytes: `'Y', 'M', 'D', 'L'` (4 bytes)
+ * - Format version: `Int` (`1`)
+ * - Model kind: `Int` ([KIND_SOLO_MLP] `= 1`, [KIND_MULTI_DEEPSETS] `= 2`)
+ * - For [KIND_SOLO_MLP]: `mlpBlock`
+ * - For [KIND_MULTI_DEEPSETS]: `selfDim: Int`, `oppDim: Int`, `globalDim: Int`, `oppEncoder:
+ *   mlpBlock`, `valueHead: mlpBlock`
+ * - Where `mlpBlock` is `layerCount: Int` followed by `layerCount` layers of: `inDim: Int`,
+ *   `outDim: Int`, `activationId: Int`, `weights[outDim * inDim]: Float`, `biases[outDim]: Float`.
+ */
+object ExpertModelFormat {
+  const val FORMAT_VERSION: Int = 1
+  const val KIND_SOLO_MLP: Int = 1
+  const val KIND_MULTI_DEEPSETS: Int = 2
+
+  private val MAGIC_BYTES: ByteArray =
+    byteArrayOf(
+      'Y'.code.toByte(),
+      'M'.code.toByte(),
+      'D'.code.toByte(),
+      'L'.code.toByte(),
+    )
+
+  private const val MAX_LAYERS: Int = 64
+  private const val MAX_LAYER_DIM: Int = 4096
+  private const val MAX_WEIGHTS_PER_LAYER: Long = 16_777_216L
+  private val HEX_CHARS: CharArray = "0123456789abcdef".toCharArray()
+
+  fun writeSolo(model: MlpModel, out: OutputStream) {
+    val dos = DataOutputStream(out)
+    writeHeader(dos, KIND_SOLO_MLP)
+    writeMlp(dos, model)
+    dos.flush()
+  }
+
+  fun readSolo(input: InputStream): MlpModel =
+    readStrict(input) { dis ->
+      readAndValidateHeader(dis, expectedKind = KIND_SOLO_MLP)
+      val model = readMlp(dis)
+      ensureEndOfStream(dis)
+      model
+    }
+
+  fun writeMultiplayer(model: DeepSetsValueModel, out: OutputStream) {
+    val dos = DataOutputStream(out)
+    writeHeader(dos, KIND_MULTI_DEEPSETS)
+    dos.writeInt(model.selfDim)
+    dos.writeInt(model.oppDim)
+    dos.writeInt(model.globalDim)
+    writeMlp(dos, model.oppEncoder)
+    writeMlp(dos, model.valueHead)
+    dos.flush()
+  }
+
+  fun readMultiplayer(input: InputStream): DeepSetsValueModel =
+    readStrict(input) { dis ->
+      readAndValidateHeader(dis, expectedKind = KIND_MULTI_DEEPSETS)
+      val selfDim = dis.readInt()
+      val oppDim = dis.readInt()
+      val globalDim = dis.readInt()
+      require(selfDim in 1..MAX_LAYER_DIM) { "Invalid selfDim: $selfDim" }
+      require(oppDim in 1..MAX_LAYER_DIM) { "Invalid oppDim: $oppDim" }
+      require(globalDim in 1..MAX_LAYER_DIM) { "Invalid globalDim: $globalDim" }
+      val oppEncoder = readMlp(dis)
+      val valueHead = readMlp(dis)
+      ensureEndOfStream(dis)
+      DeepSetsValueModel(
+        oppEncoder = oppEncoder,
+        valueHead = valueHead,
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+      )
+    }
+
+  fun toBytes(model: MlpModel): ByteArray {
+    val baos = ByteArrayOutputStream()
+    writeSolo(model, baos)
+    return baos.toByteArray()
+  }
+
+  fun toBytes(model: DeepSetsValueModel): ByteArray {
+    val baos = ByteArrayOutputStream()
+    writeMultiplayer(model, baos)
+    return baos.toByteArray()
+  }
+
+  fun soloFromBytes(bytes: ByteArray): MlpModel = readSolo(ByteArrayInputStream(bytes))
+
+  fun multiplayerFromBytes(bytes: ByteArray): DeepSetsValueModel =
+    readMultiplayer(ByteArrayInputStream(bytes))
+
+  /** Lowercase 64-character SHA-256 hex digest of [bytes]. */
+  fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    val hex = CharArray(digest.size * 2)
+    for (i in digest.indices) {
+      val b = digest[i].toInt() and 0xFF
+      hex[i * 2] = HEX_CHARS[b ushr 4]
+      hex[i * 2 + 1] = HEX_CHARS[b and 0x0F]
+    }
+    return String(hex)
+  }
+
+  private fun writeHeader(dos: DataOutputStream, kind: Int) {
+    dos.write(MAGIC_BYTES)
+    dos.writeInt(FORMAT_VERSION)
+    dos.writeInt(kind)
+  }
+
+  private fun readAndValidateHeader(dis: DataInputStream, expectedKind: Int) {
+    val magic = ByteArray(MAGIC_BYTES.size)
+    dis.readFully(magic)
+    require(magic.contentEquals(MAGIC_BYTES)) { "Invalid .ymodel magic header" }
+    val version = dis.readInt()
+    require(version == FORMAT_VERSION) {
+      "Unsupported .ymodel format version: $version (expected $FORMAT_VERSION)"
+    }
+    val kind = dis.readInt()
+    require(kind == expectedKind) {
+      "Unexpected .ymodel kind: $kind (expected $expectedKind)"
+    }
+  }
+
+  private fun writeMlp(dos: DataOutputStream, model: MlpModel) {
+    dos.writeInt(model.layers.size)
+    for (layer in model.layers) {
+      dos.writeInt(layer.inDim)
+      dos.writeInt(layer.outDim)
+      dos.writeInt(layer.activation.id)
+      for (w in layer.weights) {
+        dos.writeFloat(w)
+      }
+      for (b in layer.biases) {
+        dos.writeFloat(b)
+      }
+    }
+  }
+
+  private fun readMlp(dis: DataInputStream): MlpModel {
+    val layerCount = dis.readInt()
+    require(layerCount in 1..MAX_LAYERS) { "Invalid layerCount: $layerCount" }
+    val layers = ArrayList<DenseLayer>(layerCount)
+    for (layerIdx in 0 until layerCount) {
+      val inDim = dis.readInt()
+      val outDim = dis.readInt()
+      val activationId = dis.readInt()
+      require(inDim in 1..MAX_LAYER_DIM) { "Invalid inDim at layer $layerIdx: $inDim" }
+      require(outDim in 1..MAX_LAYER_DIM) { "Invalid outDim at layer $layerIdx: $outDim" }
+      val weightCountLong = outDim.toLong() * inDim.toLong()
+      require(weightCountLong in 1L..MAX_WEIGHTS_PER_LAYER) {
+        "Weight count $weightCountLong exceeds limit at layer $layerIdx"
+      }
+      val activation = Activation.fromId(activationId)
+      val weightCount = weightCountLong.toInt()
+      val weights = FloatArray(weightCount)
+      for (i in 0 until weightCount) {
+        val w = dis.readFloat()
+        require(w.isFinite()) { "Non-finite weight at layer $layerIdx index $i: $w" }
+        weights[i] = w
+      }
+      val biases = FloatArray(outDim)
+      for (i in 0 until outDim) {
+        val b = dis.readFloat()
+        require(b.isFinite()) { "Non-finite bias at layer $layerIdx index $i: $b" }
+        biases[i] = b
+      }
+      layers.add(DenseLayer(inDim, outDim, weights, biases, activation))
+    }
+    return MlpModel(layers)
+  }
+
+  private fun ensureEndOfStream(input: InputStream) {
+    require(input.read() == -1) { "Unexpected trailing bytes at end of .ymodel stream" }
+  }
+
+  private inline fun <T> readStrict(input: InputStream, block: (DataInputStream) -> T): T {
+    val dis = DataInputStream(input)
+    try {
+      return block(dis)
+    } catch (e: EOFException) {
+      throw IllegalArgumentException("Unexpected end of .ymodel stream", e)
+    }
+  }
+}
