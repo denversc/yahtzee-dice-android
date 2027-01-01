@@ -101,6 +101,7 @@ object MultiplayerFeatures {
   const val SELF_DIM: Int = 29
   const val OPP_DIM: Int = 29
   const val GLOBAL_DIM: Int = 17
+  const val GLOBAL_INDEX_APPROX_TOP_HEAVY: Int = 16
 
   private const val UPPER_CAP_F: Float = 63f
   private const val TOTAL_CATS_F: Float = 13f
@@ -321,7 +322,7 @@ object MultiplayerFeatures {
     out[13] = projRankZeroBased / denomRanks
     out[14] = dp0
     out[15] = sumOppBeatProb / denomRanks
-    out[16] = approxExpectedTopHeavy
+    out[GLOBAL_INDEX_APPROX_TOP_HEAVY] = approxExpectedTopHeavy
   }
 
   private fun computeZScore(

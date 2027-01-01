@@ -65,6 +65,14 @@ class DeepSetsGradBuffer(model: TrainableDeepSets) {
   var lossSum: Double = 0.0
   var weightSum: Double = 0.0
 
+  /**
+   * Final scalar logit produced by the most recent [TrainableDeepSets.forward] call.
+   *
+   * For residual models (`residualBaseGlobalIndex >= 0`), holds `baseLogit + rawResidual`; for
+   * standard models, holds the pre-activation scalar of `valueHead.layers.last()`.
+   */
+  var lastLogit: Float = 0f
+
   /** Zeroes all accumulated parameter gradients and scalar loss/weight sums. */
   fun zeroGradients() {
     for (l in oppGradW.indices) {
@@ -74,6 +82,7 @@ class DeepSetsGradBuffer(model: TrainableDeepSets) {
     headBuffer.zeroGradients()
     lossSum = 0.0
     weightSum = 0.0
+    lastLogit = 0f
   }
 
   /** Accumulates gradients and loss/weight sums from [other] into this buffer. */
@@ -147,6 +156,11 @@ class DeepSetsGradBuffer(model: TrainableDeepSets) {
  * Trainable permutation-invariant DeepSets multiplayer value network with exact backprop through
  * mean + max opponent pooling, deterministic parallel minibatch training, and bit-exact export to
  * [DeepSetsValueModel].
+ *
+ * When [residualBaseGlobalIndex] `>= 0`, [valueHead] must end with [Activation.LINEAR] and outputs
+ * a residual logit added to
+ * [DeepSetsValueModel.probToResidualBaseLogit]`(globalFeatures[residualBaseGlobalIndex])` before
+ * applying [Activation.SIGMOID].
  */
 class TrainableDeepSets(
   val oppEncoder: TrainableMlp,
@@ -154,6 +168,7 @@ class TrainableDeepSets(
   val selfDim: Int,
   val oppDim: Int,
   val globalDim: Int,
+  val residualBaseGlobalIndex: Int = -1,
 ) {
   val embDim: Int = oppEncoder.outputDim
   val parameterCount: Int
@@ -175,9 +190,18 @@ class TrainableDeepSets(
     require(valueHead.outputDim == 1) {
       "valueHead.outputDim must be 1, got ${valueHead.outputDim}"
     }
+    require(residualBaseGlobalIndex == -1 || residualBaseGlobalIndex in 0 until globalDim) {
+      "residualBaseGlobalIndex must be -1 or in 0 until globalDim ($globalDim), got $residualBaseGlobalIndex"
+    }
     val outputAct = valueHead.layers.last().activation
-    require(outputAct == Activation.SIGMOID || outputAct == Activation.LINEAR) {
-      "valueHead final activation must be SIGMOID or LINEAR, got $outputAct"
+    if (residualBaseGlobalIndex >= 0) {
+      require(outputAct == Activation.LINEAR) {
+        "Residual TrainableDeepSets requires LINEAR valueHead final activation, got $outputAct"
+      }
+    } else {
+      require(outputAct == Activation.SIGMOID || outputAct == Activation.LINEAR) {
+        "valueHead final activation must be SIGMOID or LINEAR, got $outputAct"
+      }
     }
     val totalParamsLong = oppEncoder.parameterCount.toLong() + valueHead.parameterCount.toLong()
     require(totalParamsLong <= Int.MAX_VALUE) {
@@ -294,12 +318,25 @@ class TrainableDeepSets(
       endIndex = globalDim,
     )
 
-    return valueHead.forward(headInput, buffer.headBuffer)[0]
+    val headOut = valueHead.forward(headInput, buffer.headBuffer)[0]
+    return if (residualBaseGlobalIndex >= 0) {
+      val baseLogit =
+        DeepSetsValueModel.probToResidualBaseLogit(globalFeatures[residualBaseGlobalIndex])
+      val totalLogit = baseLogit + headOut
+      buffer.lastLogit = totalLogit
+      Activation.SIGMOID.apply(totalLogit)
+    } else {
+      buffer.lastLogit = buffer.headBuffer.preActs[valueHead.layers.size - 1][0]
+      headOut
+    }
   }
 
   /**
    * Evaluates a single [DeepSetsSample] and accumulates weighted loss, weight sum, and exact
    * gradients for both [valueHead] and [oppEncoder] into [buffer] with zero allocations.
+   *
+   * Supports all [ScalarLoss] variants (`BceWithLogits`, `Mse`, `Huber`) in both standard and
+   * residual logit modes with exact chain-rule derivatives.
    */
   fun accumulateSample(
     sample: DeepSetsSample,
@@ -325,20 +362,26 @@ class TrainableDeepSets(
         globalFeatures = sample.globalFeatures,
         buffer = buffer,
       )
-    val headLastIdx = valueHead.layers.size - 1
-    val value = if (loss.usesRawLogit) buffer.headBuffer.preActs[headLastIdx][0] else pred
+    val value = if (loss.usesRawLogit) buffer.lastLogit else pred
     val sampleLoss = loss.loss(value, sample.target)
     val weightedLoss = sampleLoss.toDouble() * sample.weight.toDouble()
     buffer.lossSum += weightedLoss
     buffer.weightSum += sample.weight.toDouble()
 
-    buffer.headBuffer.gradA[0] = loss.grad(value, sample.target) * sample.weight
+    val rawGrad = loss.grad(value, sample.target)
+    val headGrad =
+      if (residualBaseGlobalIndex >= 0 && !loss.usesRawLogit) {
+        rawGrad * activationDerivative(Activation.SIGMOID, buffer.lastLogit, pred)
+      } else {
+        rawGrad
+      }
+    buffer.headBuffer.gradA[0] = headGrad * sample.weight
     valueHead.backward(
       input = buffer.headInput,
       gradOutput = buffer.headBuffer.gradA,
       buffer = buffer.headBuffer,
       gradInputOut = buffer.gradHeadInput,
-      skipFinalActivationDeriv = loss.usesRawLogit,
+      skipFinalActivationDeriv = loss.usesRawLogit || residualBaseGlobalIndex >= 0,
     )
 
     val oppCount = sample.oppCount
@@ -494,10 +537,17 @@ class TrainableDeepSets(
       selfDim = selfDim,
       oppDim = oppDim,
       globalDim = globalDim,
+      residualBaseGlobalIndex = residualBaseGlobalIndex,
     )
 
   companion object {
-    /** Initializes a new [TrainableDeepSets] network with the given architecture and [rng]. */
+    /**
+     * Initializes a new [TrainableDeepSets] network with the given architecture and [rng].
+     *
+     * When [zeroInitFinalLayer] is `true`, zeroes the final layer weights and biases of `valueHead`
+     * while keeping full Kaiming/He initialization on all hidden layers so residual models begin
+     * with exact zero residual logit (`f_theta(s) == 0`).
+     */
     fun init(
       selfDim: Int,
       oppDim: Int,
@@ -508,12 +558,22 @@ class TrainableDeepSets(
       hiddenActivation: Activation = Activation.SILU,
       oppOutputActivation: Activation = hiddenActivation,
       outputActivation: Activation = Activation.SIGMOID,
+      residualBaseGlobalIndex: Int = -1,
+      zeroInitFinalLayer: Boolean = false,
       rng: DeterministicRng,
     ): TrainableDeepSets {
       require(selfDim > 0) { "selfDim must be positive, got $selfDim" }
       require(oppDim > 0) { "oppDim must be positive, got $oppDim" }
       require(globalDim > 0) { "globalDim must be positive, got $globalDim" }
       require(embDim > 0) { "embDim must be positive, got $embDim" }
+      require(residualBaseGlobalIndex == -1 || residualBaseGlobalIndex in 0 until globalDim) {
+        "residualBaseGlobalIndex must be -1 or in 0 until globalDim ($globalDim), got $residualBaseGlobalIndex"
+      }
+      if (residualBaseGlobalIndex >= 0) {
+        require(outputActivation == Activation.LINEAR) {
+          "Residual TrainableDeepSets requires LINEAR outputActivation, got $outputActivation"
+        }
+      }
 
       val oppDims = IntArray(oppEncoderHiddenDims.size + 2)
       oppDims[0] = oppDim
@@ -543,12 +603,18 @@ class TrainableDeepSets(
           outputActivation = outputActivation,
           rng = rng,
         )
+      if (zeroInitFinalLayer) {
+        val lastLayer = valueHead.layers.last()
+        lastLayer.weights.fill(0f)
+        lastLayer.biases.fill(0f)
+      }
       return TrainableDeepSets(
         oppEncoder = oppEncoder,
         valueHead = valueHead,
         selfDim = selfDim,
         oppDim = oppDim,
         globalDim = globalDim,
+        residualBaseGlobalIndex = residualBaseGlobalIndex,
       )
     }
 
@@ -560,6 +626,7 @@ class TrainableDeepSets(
         selfDim = model.selfDim,
         oppDim = model.oppDim,
         globalDim = model.globalDim,
+        residualBaseGlobalIndex = model.residualBaseGlobalIndex,
       )
   }
 }

@@ -746,7 +746,7 @@ class MultiplayerRlTrainerTest {
     run1.totalGamesSimulated shouldBe
       (smokeConfig.warmStartGames.toLong() +
         smokeConfig.rlIterations.toLong() * smokeConfig.gamesPerIteration.toLong())
-    run1.bestIteration shouldBeInRange 0..smokeConfig.rlIterations
+    run1.bestIteration shouldBeInRange -1..smokeConfig.rlIterations
     run1.bestValScore.shouldBeBetween(0.0, 1.0, 0.0)
     run1.warmStartFinalBce.isFinite().shouldBeTrue()
     run1.warmStartFinalBce shouldBeGreaterThan 0.0
@@ -754,17 +754,31 @@ class MultiplayerRlTrainerTest {
     run1.finalIterBce shouldBeGreaterThan 0.0
     run1.config shouldBe smokeConfig
 
-    // 3. Architecture matches SMOKE preset (oppEncoder: 29 -> 16 -> 16, head: 78 -> 32 -> 32 -> 1)
+    // 3. Architecture matches SMOKE residual preset (oppEncoder: 29 -> 16 -> 16, head: 78 -> 32 ->
+    // 32 -> 1 LINEAR residual on globalFeatures[16])
     run1.bestModel.selfDim shouldBe MultiplayerFeatures.SELF_DIM
     run1.bestModel.oppDim shouldBe MultiplayerFeatures.OPP_DIM
     run1.bestModel.globalDim shouldBe MultiplayerFeatures.GLOBAL_DIM
     run1.bestModel.embDim shouldBe 16
     run1.bestModel.oppEncoder.layers.map { it.outDim } shouldBe listOf(16, 16)
     run1.bestModel.valueHead.layers.map { it.outDim } shouldBe listOf(32, 32, 1)
-    run1.bestModel.valueHead.layers.last().activation shouldBe Activation.SIGMOID
+    run1.bestModel.valueHead.layers.last().activation shouldBe Activation.LINEAR
+    run1.bestModel.residualBaseGlobalIndex shouldBe
+      MultiplayerFeatures.GLOBAL_INDEX_APPROX_TOP_HEAVY
+    run1.finalModel.residualBaseGlobalIndex shouldBe
+      MultiplayerFeatures.GLOBAL_INDEX_APPROX_TOP_HEAVY
 
-    // 4. Warm-start reduces BCE loss relative to initial untrained model
-    val stage2aLog = logsRun1.first { it.startsWith("[Stage2a]") }
+    // 4. [Stage2-Init] baseline is logged before [Stage2a], bestValScore never regresses below
+    // t = 0, and warm-start reduces BCE loss relative to initial zero-residual model
+    val stage2InitIdx = logsRun1.indexOfFirst { it.startsWith("[Stage2-Init]") }
+    val stage2aIdx = logsRun1.indexOfFirst { it.startsWith("[Stage2a]") }
+    (stage2InitIdx >= 0 && stage2aIdx > stage2InitIdx).shouldBeTrue()
+    val initCompositeMatch =
+      Regex("composite=([0-9.]+)").find(logsRun1[stage2InitIdx]).shouldNotBeNull()
+    val initComposite = initCompositeMatch.groupValues[1].toDouble()
+    (run1.bestValScore >= initComposite - 1e-4).shouldBeTrue()
+
+    val stage2aLog = logsRun1[stage2aIdx]
     val initBceMatch = Regex("initBce=([0-9.]+)").find(stage2aLog).shouldNotBeNull()
     val initBce = initBceMatch.groupValues[1].toDouble()
     run1.warmStartFinalBce shouldBeLessThan initBce
@@ -1147,22 +1161,22 @@ class MultiplayerRlTrainerTest {
     thorough.oppEncoderHiddenDims shouldBe listOf(64, 64)
     thorough.headHiddenDims shouldBe listOf(160, 160)
     thorough.warmStartGames shouldBe 60_000
-    thorough.warmStartEpochs shouldBe 16
-    thorough.warmStartMaxLr shouldBe 2e-3f
-    thorough.warmStartMinLr shouldBe 1e-4f
-    thorough.rlIterations shouldBe 20
-    thorough.gamesPerIteration shouldBe 14_000
+    thorough.warmStartEpochs shouldBe 10
+    thorough.warmStartMaxLr shouldBe 6e-4f
+    thorough.warmStartMinLr shouldBe 5e-5f
+    thorough.rlIterations shouldBe 16
+    thorough.gamesPerIteration shouldBe 16_000
     thorough.replayWindowIterations shouldBe 4
     thorough.epochsPerIteration shouldBe 3
     thorough.batchSize shouldBe 1024
-    thorough.rlMaxLr shouldBe 4e-4f
-    thorough.rlMinLr shouldBe 2e-5f
-    thorough.weightDecay shouldBe 1e-4f
-    thorough.maxGradNorm shouldBe 3.0f
+    thorough.rlMaxLr shouldBe 2.5e-4f
+    thorough.rlMinLr shouldBe 1.5e-5f
+    thorough.weightDecay shouldBe 5e-4f
+    thorough.maxGradNorm shouldBe 2.0f
     thorough.tdLambda shouldBe 0.85f
-    thorough.initialExplorationNoise shouldBe 0.02f
+    thorough.initialExplorationNoise shouldBe 0.015f
     thorough.finalExplorationNoise shouldBe 0.002f
-    thorough.initialEpsilonRandom shouldBe 0.025f
+    thorough.initialEpsilonRandom shouldBe 0.02f
     thorough.finalEpsilonRandom shouldBe 0.002f
     thorough.valEveryIters shouldBe 2
     thorough.valPairedGames2p shouldBe 1_600
@@ -1296,6 +1310,26 @@ class MultiplayerRlTrainerTest {
         val2pVsSolo = 0.60,
       )
       .shouldBeFalse()
+
+    // Stage 2-Init (iter -1): rejected below 0.48, admitted at >= 0.48.
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = -1,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.4799,
+      )
+      .shouldBeFalse()
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = -1,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.48,
+      )
+      .shouldBeTrue()
 
     // Stage 2a warm-start (iter 0): rejected below 0.48, admitted at >= 0.48.
     MultiplayerRlTrainer.shouldAddCheckpointToLeague(

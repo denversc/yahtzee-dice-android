@@ -38,22 +38,22 @@ data class MultiplayerRlConfig(
   val oppEncoderHiddenDims: List<Int> = listOf(64, 64),
   val headHiddenDims: List<Int> = listOf(160, 160),
   val warmStartGames: Int = 60_000,
-  val warmStartEpochs: Int = 16,
-  val warmStartMaxLr: Float = 2e-3f,
-  val warmStartMinLr: Float = 1e-4f,
-  val rlIterations: Int = 20,
-  val gamesPerIteration: Int = 14_000,
+  val warmStartEpochs: Int = 10,
+  val warmStartMaxLr: Float = 6e-4f,
+  val warmStartMinLr: Float = 5e-5f,
+  val rlIterations: Int = 16,
+  val gamesPerIteration: Int = 16_000,
   val replayWindowIterations: Int = 4,
   val epochsPerIteration: Int = 3,
   val batchSize: Int = 1024,
-  val rlMaxLr: Float = 4e-4f,
-  val rlMinLr: Float = 2e-5f,
-  val weightDecay: Float = 1e-4f,
-  val maxGradNorm: Float = 3.0f,
+  val rlMaxLr: Float = 2.5e-4f,
+  val rlMinLr: Float = 1.5e-5f,
+  val weightDecay: Float = 5e-4f,
+  val maxGradNorm: Float = 2.0f,
   val tdLambda: Float = 0.85f,
-  val initialExplorationNoise: Float = 0.02f,
+  val initialExplorationNoise: Float = 0.015f,
   val finalExplorationNoise: Float = 0.002f,
-  val initialEpsilonRandom: Float = 0.025f,
+  val initialEpsilonRandom: Float = 0.02f,
   val finalEpsilonRandom: Float = 0.002f,
   val maxLeagueSize: Int = 8,
   val leagueAddEveryIters: Int = 3,
@@ -131,7 +131,7 @@ data class MultiplayerRlConfig(
   companion object {
     fun defaultWorkerCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
 
-    /** Full production training preset (340K simulated games across Stage 2a + Stage 2b). */
+    /** Full production training preset (316K simulated games across Stage 2a + Stage 2b). */
     val THOROUGH: MultiplayerRlConfig = MultiplayerRlConfig()
 
     /** Fast end-to-end smoke preset for unit tests and CI checks (`< 5` seconds). */
@@ -175,9 +175,13 @@ data class MultiplayerRlResult(
 )
 
 /**
- * Stage 2 Multiplayer RL Trainer for the DeepSets utility network (`W_multi`).
+ * Stage 2 Multiplayer RL Trainer for the zero-initialized Residual Logit DeepSets utility network
+ * (`W_multi(s) = sigmoid(logit(globalFeatures[16]) + f_theta(s))`).
  *
  * Runs:
+ * 0. **Stage 2-Init (`t = 0`)**: evaluates the zero-residual analytical Poisson-binomial baseline,
+ *    seeding `bestModel` (`bestIteration = -1`) and (when `val2pVsSolo >= 0.48`) the self-play
+ *    league so training can never regress below the calibrated analytical anchor.
  * 1. **Stage 2a Warm-Start**: pure Monte Carlo (`lambda = 1.0f`) mixing 50% clean `V_solo` and 50%
  *    explored `V_solo` (`noiseStdPoints` in `{4f, 8f, 14f}`) vs [MixedOpponentPool] so `W_multi`
  *    learns both accurate calibration and off-policy action contrast across 2P..6P.
@@ -242,7 +246,9 @@ object MultiplayerRlTrainer {
         valueHeadHiddenDims = config.headHiddenDims.toIntArray(),
         hiddenActivation = Activation.SILU,
         oppOutputActivation = Activation.SILU,
-        outputActivation = Activation.SIGMOID,
+        outputActivation = Activation.LINEAR,
+        residualBaseGlobalIndex = MultiplayerFeatures.GLOBAL_INDEX_APPROX_TOP_HEAVY,
+        zeroInitFinalLayer = true,
         rng = initRng,
       )
 
@@ -260,6 +266,54 @@ object MultiplayerRlTrainer {
             executor = executor,
           )
       var totalGamesSimulated = 0L
+
+      // -----------------------------------------------------------------------
+      // Stage 2-Init (t = 0): Zero-Residual Baseline Evaluation & Seeding
+      // -----------------------------------------------------------------------
+      val initModel = trainable.toDeepSetsValueModel()
+      val initVal =
+        evaluateValidation(
+          candidateModel = initModel,
+          soloModel = soloModel,
+          config = config,
+          executor = executor,
+          workerScratches = workerSimScratches,
+          soloPredTable = resolvedSoloPredTable,
+        )
+
+      var bestModel = initModel
+      var bestIteration = -1
+      var bestValScore = initVal.compositeScore
+
+      val league = ArrayDeque<DeepSetsValueModel>(config.maxLeagueSize + 1)
+      var lastLeagueAddIter = -config.leagueAddEveryIters
+      if (
+        shouldAddCheckpointToLeague(
+          leagueSize = league.size,
+          maxLeagueSize = config.maxLeagueSize,
+          iter = -1,
+          lastLeagueAddIter = lastLeagueAddIter,
+          leagueAddEveryIters = config.leagueAddEveryIters,
+          val2pVsSolo = initVal.val2pVsSolo,
+        )
+      ) {
+        league.addLast(initModel)
+        lastLeagueAddIter = -1
+      }
+
+      logger(
+        String.format(
+          Locale.US,
+          "[Stage2-Init] val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f composite=%.4f best=%d league=%d elapsed=%.1fs",
+          initVal.val2pVsSolo,
+          initVal.val4pVsSolo,
+          initVal.val2pVsAdv,
+          initVal.compositeScore,
+          bestIteration,
+          league.size,
+          elapsedSeconds(startNanos),
+        ),
+      )
 
       // -----------------------------------------------------------------------
       // Stage 2a: Pure Monte Carlo Warm-Start (50% clean / 50% explored V_solo)
@@ -364,14 +418,14 @@ object MultiplayerRlTrainer {
           soloPredTable = resolvedSoloPredTable,
         )
 
-      var bestModel = warmStartModel
-      var bestIteration = 0
-      var bestValScore = baselineVal.compositeScore
+      if (baselineVal.compositeScore > bestValScore) {
+        bestValScore = baselineVal.compositeScore
+        bestModel = warmStartModel
+        bestIteration = 0
+      }
       var finalModel = warmStartModel
       var finalIterBce = warmStartFinalBce
 
-      val league = ArrayDeque<DeepSetsValueModel>(config.maxLeagueSize + 1)
-      var lastLeagueAddIter = -config.leagueAddEveryIters
       if (
         shouldAddCheckpointToLeague(
           leagueSize = league.size,
@@ -389,7 +443,7 @@ object MultiplayerRlTrainer {
       logger(
         String.format(
           Locale.US,
-          "[Stage2a] games=%d samples=%d epochs=%d initBce=%.5f finalBce=%.5f val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f composite=%.4f league=%d elapsed=%.1fs",
+          "[Stage2a] games=%d samples=%d epochs=%d initBce=%.5f finalBce=%.5f val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f composite=%.4f best=%d league=%d elapsed=%.1fs",
           config.warmStartGames,
           warmStartSamples.size,
           config.warmStartEpochs,
@@ -399,6 +453,7 @@ object MultiplayerRlTrainer {
           baselineVal.val4pVsSolo,
           baselineVal.val2pVsAdv,
           baselineVal.compositeScore,
+          bestIteration,
           league.size,
           elapsedSeconds(startNanos),
         ),
@@ -943,7 +998,6 @@ object MultiplayerRlTrainer {
     val effectiveWorkers = minOf(workerCount, samples.size).coerceAtLeast(1)
     val partialLoss = DoubleArray(effectiveWorkers)
     val partialWeight = DoubleArray(effectiveWorkers)
-    val headLastIdx = model.valueHead.layers.size - 1
 
     runParallel(effectiveWorkers, executor) { workerIdx ->
       val start = (workerIdx.toLong() * samples.size / effectiveWorkers).toInt()
@@ -955,7 +1009,7 @@ object MultiplayerRlTrainer {
         val s = samples[i]
         if (s.weight == 0f) continue
         model.forward(s.selfFeatures, s.oppFeatures, s.oppCount, s.globalFeatures, buf)
-        val logit = buf.headBuffer.preActs[headLastIdx][0]
+        val logit = buf.lastLogit
         lSum += ScalarLoss.BceWithLogits.loss(logit, s.target).toDouble() * s.weight.toDouble()
         wSum += s.weight.toDouble()
       }

@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.bot.expert
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -597,6 +598,248 @@ class ExpertModelFormatTest {
     shouldThrow<IllegalArgumentException> {
       twoLayerModel.forward(input = input, scratchA = scratchA, scratchB = scratchA)
     }
+  }
+
+  @Test
+  fun residualDeepSetsRoundTripIsBitExactMatchesReferenceAndZeroInitMatchesBaseProb() {
+    // 1. probToResidualBaseLogit clamping, symmetry, finiteness, and NaN/Inf rejection.
+    DeepSetsValueModel.RESIDUAL_PROB_EPS shouldBe 1e-4f
+    DeepSetsValueModel.probToResidualBaseLogit(0.5f) shouldBe 0f
+    val lowLogit = DeepSetsValueModel.probToResidualBaseLogit(0f)
+    val highLogit = DeepSetsValueModel.probToResidualBaseLogit(1f)
+    (lowLogit.isFinite() && lowLogit in -9.21025f..-9.21023f).shouldBeTrue()
+    (highLogit.isFinite() && highLogit in 9.2100f..9.21025f).shouldBeTrue()
+    DeepSetsValueModel.probToResidualBaseLogit(-5f) shouldBe lowLogit
+    DeepSetsValueModel.probToResidualBaseLogit(5f) shouldBe highLogit
+    shouldThrow<IllegalArgumentException> { DeepSetsValueModel.probToResidualBaseLogit(Float.NaN) }
+    shouldThrow<IllegalArgumentException> {
+      DeepSetsValueModel.probToResidualBaseLogit(Float.POSITIVE_INFINITY)
+    }
+    shouldThrow<IllegalArgumentException> {
+      DeepSetsValueModel.probToResidualBaseLogit(Float.NEGATIVE_INFINITY)
+    }
+
+    // 2. Round-trip bit-exact serialization & reference math parity for residual DeepSets.
+    val rng = Random(2027)
+    val selfDim = 6
+    val oppDim = 5
+    val globalDim = 4
+    val embDim = 3
+    val residualIdx = 3
+
+    val oppEncoder =
+      MlpModel(
+        listOf(
+          randomDense(oppDim, 7, Activation.SILU, rng),
+          randomDense(7, embDim, Activation.SILU, rng),
+        ),
+      )
+    val valueHead =
+      MlpModel(
+        listOf(
+          randomDense(selfDim + 2 * embDim + globalDim, 8, Activation.SILU, rng),
+          randomDense(8, 1, Activation.LINEAR, rng),
+        ),
+      )
+    val residualModel =
+      DeepSetsValueModel(
+        oppEncoder = oppEncoder,
+        valueHead = valueHead,
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        residualBaseGlobalIndex = residualIdx,
+      )
+    val nonResidualSameWeights =
+      DeepSetsValueModel(
+        oppEncoder = oppEncoder,
+        valueHead = valueHead,
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        residualBaseGlobalIndex = -1,
+      )
+    val residualDiffIndex =
+      DeepSetsValueModel(
+        oppEncoder = oppEncoder,
+        valueHead = valueHead,
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        residualBaseGlobalIndex = 2,
+      )
+    (residualModel == nonResidualSameWeights).shouldBeFalse()
+    (residualModel == residualDiffIndex).shouldBeFalse()
+
+    val bytes = ExpertModelFormat.toBytes(residualModel)
+    // Header layout: bytes 0..3 = "YMDL", 4..7 = version(1), 8..11 = kind(3).
+    bytes[11].toInt() shouldBe ExpertModelFormat.KIND_MULTI_RESIDUAL_DEEPSETS
+    val nonResidualBytes = ExpertModelFormat.toBytes(nonResidualSameWeights)
+    nonResidualBytes[11].toInt() shouldBe ExpertModelFormat.KIND_MULTI_DEEPSETS
+    bytes.size shouldBe nonResidualBytes.size + 4
+
+    val decoded = ExpertModelFormat.multiplayerFromBytes(bytes)
+    decoded shouldBe residualModel
+    decoded.residualBaseGlobalIndex shouldBe residualIdx
+    ExpertModelFormat.toBytes(decoded).contentEquals(bytes).shouldBeTrue()
+    ExpertModelFormat.sha256Hex(ExpertModelFormat.toBytes(decoded)) shouldBe
+      ExpertModelFormat.sha256Hex(bytes)
+
+    // Reading KIND_MULTI_RESIDUAL_DEEPSETS via soloFromBytes must fail.
+    shouldThrow<IllegalArgumentException> { ExpertModelFormat.soloFromBytes(bytes) }
+
+    val selfFeat = FloatArray(selfDim) { (it - 2) * 0.25f }
+    val opp0 = FloatArray(oppDim) { 0.4f + it * 0.15f }
+    val opp1 = FloatArray(oppDim) { -0.3f + it * 0.2f }
+    val opp2 = FloatArray(oppDim) { 0.1f - it * 0.25f }
+    val globalFeat = floatArrayOf(0.5f, -0.2f, 0.3f, 0.72f)
+
+    val scratch = DeepSetsScratch(decoded)
+    val predA = decoded.predictUtility(selfFeat, arrayOf(opp0, opp1, opp2), 3, globalFeat, scratch)
+    val predB = decoded.predictUtility(selfFeat, arrayOf(opp2, opp0, opp1), 3, globalFeat, scratch)
+    (abs(predA - predB) <= 1e-6f).shouldBeTrue()
+
+    val e0 = naiveMlpForward(oppEncoder, opp0)
+    val e1 = naiveMlpForward(oppEncoder, opp1)
+    val e2 = naiveMlpForward(oppEncoder, opp2)
+    val meanEmb = FloatArray(embDim) { j -> (e0[j] + e1[j] + e2[j]) / 3f }
+    val maxEmb = FloatArray(embDim) { j -> maxOf(e0[j], maxOf(e1[j], e2[j])) }
+    val rawResidual = naiveMlpForward(valueHead, selfFeat + meanEmb + maxEmb + globalFeat)[0]
+    val expected =
+      Activation.SIGMOID.apply(
+        DeepSetsValueModel.probToResidualBaseLogit(globalFeat[residualIdx]) + rawResidual,
+      )
+    (abs(predA - expected) <= 1e-6f).shouldBeTrue()
+
+    // 3. Zero-initialized final layer outputs exact approxExpectedTopHeavy across [0, 1].
+    val zeroFinalHead =
+      MlpModel(
+        listOf(
+          randomDense(selfDim + 2 * embDim + globalDim, 8, Activation.SILU, rng),
+          DenseLayer(8, 1, FloatArray(8), FloatArray(1), Activation.LINEAR),
+        ),
+      )
+    val zeroResidualModel =
+      DeepSetsValueModel(
+        oppEncoder = oppEncoder,
+        valueHead = zeroFinalHead,
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        residualBaseGlobalIndex = residualIdx,
+      )
+    val zeroScratch = DeepSetsScratch(zeroResidualModel)
+    for (p in floatArrayOf(0.001f, 0.1f, 0.25f, 0.5f, 0.73f, 0.99f, 0.999f)) {
+      globalFeat[residualIdx] = p
+      val pred =
+        zeroResidualModel.predictUtility(selfFeat, arrayOf(opp0, opp1), 2, globalFeat, zeroScratch)
+      (abs(pred - p) <= 1e-6f).shouldBeTrue()
+    }
+    // Clamped extremes: 0f -> RESIDUAL_PROB_EPS, 1f -> 1f - RESIDUAL_PROB_EPS.
+    globalFeat[residualIdx] = 0f
+    val predZero =
+      zeroResidualModel.predictUtility(selfFeat, arrayOf(opp0, opp1), 2, globalFeat, zeroScratch)
+    (abs(predZero - DeepSetsValueModel.RESIDUAL_PROB_EPS) <= 1e-6f).shouldBeTrue()
+
+    globalFeat[residualIdx] = 1f
+    val predOne =
+      zeroResidualModel.predictUtility(selfFeat, arrayOf(opp0, opp1), 2, globalFeat, zeroScratch)
+    (abs(predOne - (1.0f - DeepSetsValueModel.RESIDUAL_PROB_EPS)) <= 1e-6f).shouldBeTrue()
+  }
+
+  @Test
+  fun residualDeepSetsRejectsInvalidIndexAndNonLinearFinalLayerBeforeAllocation() {
+    fun encodeBytes(block: DataOutputStream.() -> Unit): ByteArray =
+      ByteArrayOutputStream().apply { DataOutputStream(this).use { it.block() } }.toByteArray()
+
+    val oppEncoder =
+      MlpModel(listOf(DenseLayer(2, 2, FloatArray(4), FloatArray(2), Activation.SILU)))
+    val linearHead =
+      MlpModel(listOf(DenseLayer(8, 1, FloatArray(8), FloatArray(1), Activation.LINEAR)))
+    val sigmoidHead =
+      MlpModel(listOf(DenseLayer(8, 1, FloatArray(8), FloatArray(1), Activation.SIGMOID)))
+
+    // Constructor rejections: out-of-range residualBaseGlobalIndex & non-LINEAR final layer.
+    for (badIdx in intArrayOf(-2, 2, 10)) {
+      shouldThrow<IllegalArgumentException> {
+        DeepSetsValueModel(
+          oppEncoder = oppEncoder,
+          valueHead = linearHead,
+          selfDim = 2,
+          oppDim = 2,
+          globalDim = 2,
+          residualBaseGlobalIndex = badIdx,
+        )
+      }
+    }
+    for (badAct in listOf(Activation.SIGMOID, Activation.RELU, Activation.SILU, Activation.TANH)) {
+      val badHead = MlpModel(listOf(DenseLayer(8, 1, FloatArray(8), FloatArray(1), badAct)))
+      shouldThrow<IllegalArgumentException> {
+        DeepSetsValueModel(
+          oppEncoder = oppEncoder,
+          valueHead = badHead,
+          selfDim = 2,
+          oppDim = 2,
+          globalDim = 2,
+          residualBaseGlobalIndex = 1,
+        )
+      }
+    }
+    // Non-residual model still accepts SIGMOID final layer.
+    DeepSetsValueModel(
+        oppEncoder = oppEncoder,
+        valueHead = sigmoidHead,
+        selfDim = 2,
+        oppDim = 2,
+        globalDim = 2,
+        residualBaseGlobalIndex = -1,
+      )
+      .residualBaseGlobalIndex shouldBe -1
+
+    // Binary codec rejects invalid residualBaseGlobalIndex BEFORE reading oppEncoder (no payload).
+    for (badIdx in intArrayOf(-1, -5, 3, 99)) {
+      val badIdxBytes = encodeBytes {
+        writeBytes("YMDL")
+        writeInt(ExpertModelFormat.FORMAT_VERSION)
+        writeInt(ExpertModelFormat.KIND_MULTI_RESIDUAL_DEEPSETS)
+        writeInt(2) // selfDim
+        writeInt(2) // oppDim
+        writeInt(3) // globalDim
+        writeInt(badIdx)
+      }
+      val ex =
+        shouldThrow<IllegalArgumentException> {
+          ExpertModelFormat.multiplayerFromBytes(badIdxBytes)
+        }
+      ex.message.orEmpty() shouldContain "residualBaseGlobalIndex"
+    }
+
+    // Binary codec rejects non-LINEAR valueHead final layer BEFORE allocating final layer weights.
+    val nonLinearHeadBytes = encodeBytes {
+      writeBytes("YMDL")
+      writeInt(ExpertModelFormat.FORMAT_VERSION)
+      writeInt(ExpertModelFormat.KIND_MULTI_RESIDUAL_DEEPSETS)
+      writeInt(2) // selfDim
+      writeInt(2) // oppDim
+      writeInt(3) // globalDim
+      writeInt(2) // valid residualBaseGlobalIndex
+      // Valid oppEncoder: 2 -> 2
+      writeInt(1)
+      writeInt(2)
+      writeInt(2)
+      writeInt(Activation.SILU.id)
+      repeat(2 * 2 + 2) { writeFloat(0f) }
+      // valueHead: 1 layer 9 -> 1 with SIGMOID (no weight payload -> fails before allocation!)
+      writeInt(1)
+      writeInt(9)
+      writeInt(1)
+      writeInt(Activation.SIGMOID.id)
+    }
+    val actEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.multiplayerFromBytes(nonLinearHeadBytes)
+      }
+    actEx.message.orEmpty() shouldContain "LINEAR"
   }
 
   private class ChunkedZeroStream(private val segments: List<Any>) : InputStream() {

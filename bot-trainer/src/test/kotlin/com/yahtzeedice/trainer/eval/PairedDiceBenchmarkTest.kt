@@ -575,6 +575,44 @@ class PairedDiceBenchmarkTest {
     shouldThrow<IllegalArgumentException> {
       ExactDpSummary(optimalStartValue = Double.NaN, reachableStates = 1, solveMillis = 0L)
     }
+    // bestIteration == -1 is valid (t = 0 zero-residual baseline selected); -2 is rejected.
+    MultiplayerModelSummary(
+        sha256 = "0".repeat(64),
+        bytes = 100L,
+        parameterCount = 10,
+        oppEncoderHiddenDims = listOf(8),
+        headHiddenDims = listOf(8),
+        warmStartGames = 10,
+        rlIterations = 0,
+        gamesPerIteration = 10,
+        totalGamesSimulated = 10L,
+        tdLambda = 0.85,
+        seed = 1L,
+        bestIteration = -1,
+        warmStartBce = 0.5,
+        finalBce = 0.5,
+        trainMillis = 10L,
+      )
+      .bestIteration shouldBe -1
+    shouldThrow<IllegalArgumentException> {
+      MultiplayerModelSummary(
+        sha256 = "0".repeat(64),
+        bytes = 100L,
+        parameterCount = 10,
+        oppEncoderHiddenDims = listOf(8),
+        headHiddenDims = listOf(8),
+        warmStartGames = 10,
+        rlIterations = 0,
+        gamesPerIteration = 10,
+        totalGamesSimulated = 10L,
+        tdLambda = 0.85,
+        seed = 1L,
+        bestIteration = -2,
+        warmStartBce = 0.5,
+        finalBce = 0.5,
+        trainMillis = 10L,
+      )
+    }
     shouldThrow<IllegalArgumentException> {
       PairedMatchupMetrics(
         label = "bad tie rate",

@@ -2,6 +2,7 @@ package com.yahtzeedice.app.bot.expert
 
 import com.yahtzeedice.app.engine.YahtzeeRules
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.tanh
 
 /** Supported elementwise activations for pure-Kotlin [DenseLayer] inference. */
@@ -227,6 +228,10 @@ class MlpModel(val layers: List<DenseLayer>) {
  * Encodes each opponent through [oppEncoder], aggregates embeddings with both mean and elementwise
  * max pooling, concatenates `[selfFeatures, meanEmb, maxEmb, globalFeatures]`, and evaluates
  * [valueHead] to a scalar utility estimate.
+ *
+ * When [residualBaseGlobalIndex] `>= 0`, [valueHead] outputs a linear residual logit added to
+ * [probToResidualBaseLogit]`(globalFeatures[residualBaseGlobalIndex])` before applying
+ * [Activation.SIGMOID].
  */
 class DeepSetsValueModel(
   val oppEncoder: MlpModel,
@@ -234,6 +239,7 @@ class DeepSetsValueModel(
   val selfDim: Int,
   val oppDim: Int,
   val globalDim: Int,
+  val residualBaseGlobalIndex: Int = -1,
 ) {
   val embDim: Int = oppEncoder.outputDim
   val parameterCount: Int
@@ -251,6 +257,15 @@ class DeepSetsValueModel(
     }
     require(valueHead.outputDim == 1) {
       "valueHead.outputDim must be 1, got ${valueHead.outputDim}"
+    }
+    require(residualBaseGlobalIndex == -1 || residualBaseGlobalIndex in 0 until globalDim) {
+      "residualBaseGlobalIndex must be -1 or in 0 until globalDim ($globalDim), got $residualBaseGlobalIndex"
+    }
+    if (residualBaseGlobalIndex >= 0) {
+      val finalAct = valueHead.layers.last().activation
+      require(finalAct == Activation.LINEAR) {
+        "Residual DeepSetsValueModel requires LINEAR valueHead final activation, got $finalAct"
+      }
     }
     val totalParamsLong = oppEncoder.parameterCount.toLong() + valueHead.parameterCount.toLong()
     require(totalParamsLong <= Int.MAX_VALUE) {
@@ -333,7 +348,13 @@ class DeepSetsValueModel(
       endIndex = globalDim,
     )
 
-    return valueHead.predictScalar(headInput, scratch.headScratchA, scratch.headScratchB)
+    val headOut = valueHead.predictScalar(headInput, scratch.headScratchA, scratch.headScratchB)
+    return if (residualBaseGlobalIndex >= 0) {
+      val baseLogit = probToResidualBaseLogit(globalFeatures[residualBaseGlobalIndex])
+      Activation.SIGMOID.apply(baseLogit + headOut)
+    } else {
+      headOut
+    }
   }
 
   override fun equals(other: Any?): Boolean {
@@ -342,6 +363,7 @@ class DeepSetsValueModel(
     return selfDim == other.selfDim &&
       oppDim == other.oppDim &&
       globalDim == other.globalDim &&
+      residualBaseGlobalIndex == other.residualBaseGlobalIndex &&
       oppEncoder == other.oppEncoder &&
       valueHead == other.valueHead
   }
@@ -352,7 +374,22 @@ class DeepSetsValueModel(
     result = 31 * result + selfDim
     result = 31 * result + oppDim
     result = 31 * result + globalDim
+    result = 31 * result + residualBaseGlobalIndex
     return result
+  }
+
+  companion object {
+    const val RESIDUAL_PROB_EPS: Float = 1e-4f
+
+    /**
+     * Converts a base probability in `[0, 1]` to a strictly finite residual base logit in
+     * `[-9.21024f, +9.21024f]` by clamping to `[RESIDUAL_PROB_EPS, 1.0f - RESIDUAL_PROB_EPS]`.
+     */
+    fun probToResidualBaseLogit(prob: Float): Float {
+      require(prob.isFinite()) { "Residual base probability must be finite, got $prob" }
+      val p = prob.coerceIn(RESIDUAL_PROB_EPS, 1.0f - RESIDUAL_PROB_EPS).toDouble()
+      return ln(p / (1.0 - p)).toFloat()
+    }
   }
 }
 

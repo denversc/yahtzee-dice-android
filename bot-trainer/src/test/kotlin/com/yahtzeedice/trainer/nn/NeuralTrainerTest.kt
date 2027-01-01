@@ -2,6 +2,7 @@ package com.yahtzeedice.trainer.nn
 
 import com.yahtzeedice.app.bot.expert.Activation
 import com.yahtzeedice.app.bot.expert.DeepSetsScratch
+import com.yahtzeedice.app.bot.expert.DeepSetsValueModel
 import com.yahtzeedice.app.bot.expert.ExpertModelFormat
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -333,6 +334,250 @@ class NeuralTrainerTest {
       "DeepSets gradient check max normalized errors: " +
         "BCE(SIGMOID)=$bceErr, MSE(SIGMOID)=$mseSigmoidErr, MSE(LINEAR)=$mseLinearErr",
     )
+  }
+
+  @Test
+  fun numericalGradientCheckResidualDeepSetsAcrossVariableOpponentCountsAndLosses() {
+    val selfDim = 4
+    val oppDim = 3
+    val globalDim = 3
+    val embDim = 4
+    val residualIdx = 2
+
+    val dataRng = DeterministicRng(515151L)
+    val oppCounts = intArrayOf(1, 2, 3, 5)
+    val baseProbs = floatArrayOf(0.18f, 0.50f, 0.72f, 0.87f)
+    val targets = floatArrayOf(0f, 1f, 0.35f, 0.82f)
+    val weights = floatArrayOf(0.75f, 1.5f, 1.0f, 2.0f)
+
+    val samples =
+      List(oppCounts.size) { idx ->
+        val k = oppCounts[idx]
+        val selfFeat = FloatArray(selfDim) { (dataRng.nextGaussian() * 0.8).toFloat() }
+        val oppFeats =
+          Array(k) { oppIdx ->
+            FloatArray(oppDim) { d ->
+              ((oppIdx - 1.5) * 0.65 + (d - 1) * 0.35 + dataRng.nextGaussian() * 0.5).toFloat()
+            }
+          }
+        val globalFeat =
+          floatArrayOf(
+            (dataRng.nextGaussian() * 0.6).toFloat(),
+            (dataRng.nextGaussian() * 0.6).toFloat(),
+            baseProbs[idx],
+          )
+        DeepSetsSample(
+          selfFeatures = selfFeat,
+          oppFeatures = oppFeats,
+          oppCount = k,
+          globalFeatures = globalFeat,
+          target = targets[idx],
+          weight = weights[idx],
+        )
+      }
+
+    // 1. Finite-difference gradient check for residual DeepSets across BCE-with-logits, MSE, Huber.
+    val residualModel =
+      findMaxPoolTieFreeDeepSets(
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        oppHidden = intArrayOf(5),
+        embDim = embDim,
+        headHidden = intArrayOf(6),
+        hiddenAct = Activation.SILU,
+        outputAct = Activation.LINEAR,
+        residualBaseGlobalIndex = residualIdx,
+        samples = samples,
+        seedBase = 12_000L,
+      )
+    val bceErr = checkDeepSetsGradients(residualModel, samples, ScalarLoss.BceWithLogits)
+    val mseErr = checkDeepSetsGradients(residualModel, samples, ScalarLoss.Mse)
+    // Pick targets clearly inside/outside Huber delta = 0.25f to avoid the Huber transition kink.
+    val huberEvalBuf = DeepSetsGradBuffer(residualModel)
+    val huberSamples = samples.mapIndexed { idx, s ->
+      val pred =
+        residualModel.predictUtility(
+          s.selfFeatures,
+          s.oppFeatures,
+          s.oppCount,
+          s.globalFeatures,
+          huberEvalBuf,
+        )
+      val target =
+        when (idx) {
+          0 -> (pred + 0.08f).coerceIn(0f, 1f)
+          1 -> (pred - 0.10f).coerceIn(0f, 1f)
+          2 -> if (pred < 0.5f) 0.98f else 0.02f
+          else -> if (pred > 0.5f) 0.02f else 0.98f
+        }
+      DeepSetsSample(
+        selfFeatures = s.selfFeatures,
+        oppFeatures = s.oppFeatures,
+        oppCount = s.oppCount,
+        globalFeatures = s.globalFeatures,
+        target = target,
+        weight = s.weight,
+      )
+    }
+    val huberErr = checkDeepSetsGradients(residualModel, huberSamples, ScalarLoss.Huber(0.25f))
+
+    println(
+      "Residual DeepSets gradient check max normalized errors: " +
+        "BCE=$bceErr, MSE=$mseErr, Huber=$huberErr",
+    )
+    bceErr shouldBeLessThan 2e-3
+    mseErr shouldBeLessThan 2e-3
+    huberErr shouldBeLessThan 2e-3
+
+    // 2. Bit-for-bit export parity (toRawBits) with DeepSetsValueModel + .ymodel round-trip.
+    val exported = residualModel.toDeepSetsValueModel()
+    exported.residualBaseGlobalIndex shouldBe residualIdx
+    val decoded = ExpertModelFormat.multiplayerFromBytes(ExpertModelFormat.toBytes(exported))
+    decoded shouldBe exported
+    val reimported = TrainableDeepSets.fromDeepSetsValueModel(decoded)
+    reimported.residualBaseGlobalIndex shouldBe residualIdx
+
+    val botScratch = DeepSetsScratch(exported)
+    val trainBuf = DeepSetsGradBuffer(residualModel)
+    for (s in samples) {
+      val trainPred =
+        residualModel.predictUtility(
+          s.selfFeatures,
+          s.oppFeatures,
+          s.oppCount,
+          s.globalFeatures,
+          trainBuf,
+        )
+      val botPred =
+        exported.predictUtility(
+          s.selfFeatures,
+          s.oppFeatures,
+          s.oppCount,
+          s.globalFeatures,
+          botScratch,
+        )
+      val decodedPred =
+        decoded.predictUtility(
+          s.selfFeatures,
+          s.oppFeatures,
+          s.oppCount,
+          s.globalFeatures,
+          botScratch,
+        )
+      val reimportedPred =
+        reimported.predictUtility(s.selfFeatures, s.oppFeatures, s.oppCount, s.globalFeatures)
+
+      trainPred.toRawBits() shouldBe botPred.toRawBits()
+      decodedPred.toRawBits() shouldBe botPred.toRawBits()
+      reimportedPred.toRawBits() shouldBe botPred.toRawBits()
+    }
+
+    // 3. zeroInitFinalLayer=true starts with exact f_theta(s) == 0 while hidden layers are non-zero
+    // and trains cleanly across AdamW steps.
+    val zeroInitModel =
+      TrainableDeepSets.init(
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        oppEncoderHiddenDims = intArrayOf(5),
+        embDim = embDim,
+        valueHeadHiddenDims = intArrayOf(6),
+        hiddenActivation = Activation.SILU,
+        outputActivation = Activation.LINEAR,
+        residualBaseGlobalIndex = residualIdx,
+        zeroInitFinalLayer = true,
+        rng = DeterministicRng(77_777L),
+      )
+    val lastLayer = zeroInitModel.valueHead.layers.last()
+    lastLayer.weights.all { it == 0f }.shouldBeTrue()
+    lastLayer.biases.all { it == 0f }.shouldBeTrue()
+    zeroInitModel.oppEncoder.layers.first().weights.any { it != 0f }.shouldBeTrue()
+    zeroInitModel.valueHead.layers.first().weights.any { it != 0f }.shouldBeTrue()
+
+    val zeroBuf = DeepSetsGradBuffer(zeroInitModel)
+    val zeroExported = zeroInitModel.toDeepSetsValueModel()
+    val zeroBotScratch = DeepSetsScratch(zeroExported)
+    for (s in samples) {
+      val pred =
+        zeroInitModel.predictUtility(
+          s.selfFeatures,
+          s.oppFeatures,
+          s.oppCount,
+          s.globalFeatures,
+          zeroBuf,
+        )
+      val expectedBaseLogit =
+        DeepSetsValueModel.probToResidualBaseLogit(s.globalFeatures[residualIdx])
+      val expectedProb = Activation.SIGMOID.apply(expectedBaseLogit)
+      zeroBuf.lastLogit.toRawBits() shouldBe expectedBaseLogit.toRawBits()
+      pred.toRawBits() shouldBe expectedProb.toRawBits()
+      zeroExported
+        .predictUtility(s.selfFeatures, s.oppFeatures, s.oppCount, s.globalFeatures, zeroBotScratch)
+        .toRawBits() shouldBe pred.toRawBits()
+    }
+
+    val opt = AdamWOptimizer(weightDecay = 1e-4f, maxGradNorm = 2.0f)
+    val oppBefore = zeroInitModel.oppEncoder.layers.first().weights.copyOf()
+    val step1 =
+      zeroInitModel.trainMinibatch(
+        samples = samples,
+        loss = ScalarLoss.BceWithLogits,
+        optimizer = opt,
+        learningRate = 1e-2f,
+      )
+    val step2 =
+      zeroInitModel.trainMinibatch(
+        samples = samples,
+        loss = ScalarLoss.BceWithLogits,
+        optimizer = opt,
+        learningRate = 1e-2f,
+      )
+    (step1.gradNorm > 0f).shouldBeTrue()
+    (step2.gradNorm > 0f).shouldBeTrue()
+    lastLayer.weights.any { it != 0f }.shouldBeTrue()
+    zeroInitModel.oppEncoder.layers.first().weights.contentEquals(oppBefore).shouldBeFalse()
+
+    // 4. Validation rejections for invalid residualBaseGlobalIndex & non-LINEAR output activation.
+    shouldThrow<IllegalArgumentException> {
+      TrainableDeepSets.init(
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        oppEncoderHiddenDims = intArrayOf(4),
+        embDim = 4,
+        valueHeadHiddenDims = intArrayOf(4),
+        outputActivation = Activation.SIGMOID,
+        residualBaseGlobalIndex = 2,
+        rng = DeterministicRng(1L),
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      TrainableDeepSets.init(
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        oppEncoderHiddenDims = intArrayOf(4),
+        embDim = 4,
+        valueHeadHiddenDims = intArrayOf(4),
+        outputActivation = Activation.LINEAR,
+        residualBaseGlobalIndex = globalDim,
+        rng = DeterministicRng(1L),
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      TrainableDeepSets.init(
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+        oppEncoderHiddenDims = intArrayOf(4),
+        embDim = 4,
+        valueHeadHiddenDims = intArrayOf(4),
+        outputActivation = Activation.LINEAR,
+        residualBaseGlobalIndex = -2,
+        rng = DeterministicRng(1L),
+      )
+    }
   }
 
   @Test
@@ -1842,6 +2087,7 @@ class NeuralTrainerTest {
     outputAct: Activation,
     samples: List<DeepSetsSample>,
     seedBase: Long,
+    residualBaseGlobalIndex: Int = -1,
   ): TrainableDeepSets {
     for (attempt in 0 until 300) {
       val rng = DeterministicRng(seedBase + attempt)
@@ -1855,6 +2101,7 @@ class NeuralTrainerTest {
           valueHeadHiddenDims = headHidden,
           hiddenActivation = hiddenAct,
           outputActivation = outputAct,
+          residualBaseGlobalIndex = residualBaseGlobalIndex,
           rng = rng,
         )
       for (layer in model.allLayers) {
@@ -2023,7 +2270,22 @@ class NeuralTrainerTest {
         }
         val (preLast, postLast) =
           forwardMlpDoubleFromDouble(model.valueHead.layers, headWeightsD, headBiasesD, headIn)
-        val value = if (loss.usesRawLogit) preLast[0] else postLast[0]
+        val value =
+          if (model.residualBaseGlobalIndex >= 0) {
+            val baseLogit =
+              DeepSetsValueModel.probToResidualBaseLogit(
+                  s.globalFeatures[model.residualBaseGlobalIndex],
+                )
+                .toDouble()
+            val totalLogit = baseLogit + preLast[0]
+            if (loss.usesRawLogit) {
+              totalLogit
+            } else {
+              applyActivationDouble(Activation.SIGMOID, totalLogit)
+            }
+          } else {
+            if (loss.usesRawLogit) preLast[0] else postLast[0]
+          }
         total += s.weight.toDouble() * evalLossDouble(loss, value, s.target.toDouble())
       }
       return total

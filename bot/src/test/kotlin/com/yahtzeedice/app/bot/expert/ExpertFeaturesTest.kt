@@ -106,6 +106,7 @@ class ExpertFeaturesTest {
     MultiplayerFeatures.SELF_DIM shouldBe 29
     MultiplayerFeatures.OPP_DIM shouldBe 29
     MultiplayerFeatures.GLOBAL_DIM shouldBe 17
+    MultiplayerFeatures.GLOBAL_INDEX_APPROX_TOP_HEAVY shouldBe 16
 
     // Self features = 25 SoloFeatures + 3 total/remaining/projected ratios + remStd/45.
     val selfOut = FloatArray(MultiplayerFeatures.SELF_DIM)

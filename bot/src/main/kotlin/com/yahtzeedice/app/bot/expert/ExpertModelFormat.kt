@@ -16,10 +16,13 @@ import java.security.MessageDigest
  * Binary layout:
  * - Magic bytes: `'Y', 'M', 'D', 'L'` (4 bytes)
  * - Format version: `Int` (`1`)
- * - Model kind: `Int` ([KIND_SOLO_MLP] `= 1`, [KIND_MULTI_DEEPSETS] `= 2`)
+ * - Model kind: `Int` ([KIND_SOLO_MLP] `= 1`, [KIND_MULTI_DEEPSETS] `= 2`,
+ *   [KIND_MULTI_RESIDUAL_DEEPSETS] `= 3`)
  * - For [KIND_SOLO_MLP]: `mlpBlock`
  * - For [KIND_MULTI_DEEPSETS]: `selfDim: Int`, `oppDim: Int`, `globalDim: Int`, `oppEncoder:
  *   mlpBlock`, `valueHead: mlpBlock`
+ * - For [KIND_MULTI_RESIDUAL_DEEPSETS]: `selfDim: Int`, `oppDim: Int`, `globalDim: Int`,
+ *   `residualBaseGlobalIndex: Int`, `oppEncoder: mlpBlock`, `valueHead: mlpBlock`
  * - Where `mlpBlock` is `layerCount: Int` followed by `layerCount` layers of: `inDim: Int`,
  *   `outDim: Int`, `activationId: Int`, `weights[outDim * inDim]: Float`, `biases[outDim]: Float`.
  */
@@ -27,6 +30,7 @@ object ExpertModelFormat {
   const val FORMAT_VERSION: Int = 1
   const val KIND_SOLO_MLP: Int = 1
   const val KIND_MULTI_DEEPSETS: Int = 2
+  const val KIND_MULTI_RESIDUAL_DEEPSETS: Int = 3
 
   private val MAGIC_BYTES: ByteArray =
     byteArrayOf(
@@ -51,7 +55,10 @@ object ExpertModelFormat {
 
   fun readSolo(input: InputStream): MlpModel =
     readStrict(input) { dis ->
-      readAndValidateHeader(dis, expectedKind = KIND_SOLO_MLP)
+      val kind = readHeaderKind(dis)
+      require(kind == KIND_SOLO_MLP) {
+        "Unexpected .ymodel kind: $kind (expected $KIND_SOLO_MLP)"
+      }
       val model = readMlp(dis = dis, remainingParamBudget = MAX_TOTAL_PARAMS)
       ensureEndOfStream(dis)
       model
@@ -59,10 +66,14 @@ object ExpertModelFormat {
 
   fun writeMultiplayer(model: DeepSetsValueModel, out: OutputStream) {
     val dos = DataOutputStream(out)
-    writeHeader(dos, KIND_MULTI_DEEPSETS)
+    val isResidual = model.residualBaseGlobalIndex >= 0
+    writeHeader(dos, if (isResidual) KIND_MULTI_RESIDUAL_DEEPSETS else KIND_MULTI_DEEPSETS)
     dos.writeInt(model.selfDim)
     dos.writeInt(model.oppDim)
     dos.writeInt(model.globalDim)
+    if (isResidual) {
+      dos.writeInt(model.residualBaseGlobalIndex)
+    }
     writeMlp(dos, model.oppEncoder)
     writeMlp(dos, model.valueHead)
     dos.flush()
@@ -70,13 +81,26 @@ object ExpertModelFormat {
 
   fun readMultiplayer(input: InputStream): DeepSetsValueModel =
     readStrict(input) { dis ->
-      readAndValidateHeader(dis, expectedKind = KIND_MULTI_DEEPSETS)
+      val kind = readHeaderKind(dis)
+      require(kind == KIND_MULTI_DEEPSETS || kind == KIND_MULTI_RESIDUAL_DEEPSETS) {
+        "Unexpected .ymodel kind: $kind (expected $KIND_MULTI_DEEPSETS or $KIND_MULTI_RESIDUAL_DEEPSETS)"
+      }
       val selfDim = dis.readInt()
       val oppDim = dis.readInt()
       val globalDim = dis.readInt()
       require(selfDim in 1..MAX_LAYER_DIM) { "Invalid selfDim: $selfDim" }
       require(oppDim in 1..MAX_LAYER_DIM) { "Invalid oppDim: $oppDim" }
       require(globalDim in 1..MAX_LAYER_DIM) { "Invalid globalDim: $globalDim" }
+      val residualBaseGlobalIndex =
+        if (kind == KIND_MULTI_RESIDUAL_DEEPSETS) {
+          val idx = dis.readInt()
+          require(idx in 0 until globalDim) {
+            "Invalid residualBaseGlobalIndex: $idx (expected in 0 until $globalDim)"
+          }
+          idx
+        } else {
+          -1
+        }
       val oppEncoder =
         readMlp(
           dis = dis,
@@ -94,6 +118,7 @@ object ExpertModelFormat {
           remainingParamBudget = MAX_TOTAL_PARAMS - oppEncoder.parameterCount.toLong(),
           expectedInputDim = expectedHeadInLong.toInt(),
           expectedOutputDim = 1,
+          expectedOutputActivation = if (residualBaseGlobalIndex >= 0) Activation.LINEAR else null,
         )
       ensureEndOfStream(dis)
       DeepSetsValueModel(
@@ -102,6 +127,7 @@ object ExpertModelFormat {
         selfDim = selfDim,
         oppDim = oppDim,
         globalDim = globalDim,
+        residualBaseGlobalIndex = residualBaseGlobalIndex,
       )
     }
 
@@ -140,7 +166,7 @@ object ExpertModelFormat {
     dos.writeInt(kind)
   }
 
-  private fun readAndValidateHeader(dis: DataInputStream, expectedKind: Int) {
+  private fun readHeaderKind(dis: DataInputStream): Int {
     val magic = ByteArray(MAGIC_BYTES.size)
     dis.readFully(magic)
     require(magic.contentEquals(MAGIC_BYTES)) { "Invalid .ymodel magic header" }
@@ -148,10 +174,7 @@ object ExpertModelFormat {
     require(version == FORMAT_VERSION) {
       "Unsupported .ymodel format version: $version (expected $FORMAT_VERSION)"
     }
-    val kind = dis.readInt()
-    require(kind == expectedKind) {
-      "Unexpected .ymodel kind: $kind (expected $expectedKind)"
-    }
+    return dis.readInt()
   }
 
   private fun writeMlp(dos: DataOutputStream, model: MlpModel) {
@@ -174,6 +197,7 @@ object ExpertModelFormat {
     remainingParamBudget: Long,
     expectedInputDim: Int? = null,
     expectedOutputDim: Int? = null,
+    expectedOutputActivation: Activation? = null,
   ): MlpModel {
     val layerCount = dis.readInt()
     require(layerCount in 1..MAX_LAYERS) { "Invalid layerCount: $layerCount" }
@@ -212,6 +236,11 @@ object ExpertModelFormat {
         "Cumulative parameter count exceeds limit ($MAX_TOTAL_PARAMS) at layer $layerIdx"
       }
       val activation = Activation.fromId(activationId)
+      if (layerIdx == layerCount - 1 && expectedOutputActivation != null) {
+        require(activation == expectedOutputActivation) {
+          "Final layer $layerIdx activation ($activation) != expected activation ($expectedOutputActivation)"
+        }
+      }
       val weightCount = weightCountLong.toInt()
       val weights = FloatArray(weightCount)
       for (i in 0 until weightCount) {

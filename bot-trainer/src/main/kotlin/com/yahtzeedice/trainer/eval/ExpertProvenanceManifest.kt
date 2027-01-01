@@ -104,7 +104,7 @@ data class MultiplayerModelSummary(
     require(tdLambda.isFinite() && tdLambda in 0.0..1.0) {
       "tdLambda must be finite and in 0.0..1.0, got $tdLambda"
     }
-    require(bestIteration >= 0) { "bestIteration must be non-negative, got $bestIteration" }
+    require(bestIteration >= -1) { "bestIteration must be >= -1, got $bestIteration" }
     require(warmStartBce.isFinite() && warmStartBce >= 0.0) {
       "warmStartBce must be finite and non-negative, got $warmStartBce"
     }
