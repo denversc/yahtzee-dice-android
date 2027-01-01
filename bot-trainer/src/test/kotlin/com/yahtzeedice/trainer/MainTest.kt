@@ -2,39 +2,555 @@ package com.yahtzeedice.trainer
 
 import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotStrategies
+import com.yahtzeedice.app.bot.expert.ExpertModelFormat
+import com.yahtzeedice.app.bot.expert.MultiplayerFeatures
+import com.yahtzeedice.app.bot.expert.SoloFeatures
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.trainer.eval.ExpertProvenanceManifest
+import com.yahtzeedice.trainer.multiplayer.MultiplayerRlConfig
+import com.yahtzeedice.trainer.solo.SoloTrainingConfig
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.doubles.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.random.Random
 import org.junit.Test
 
 class MainTest {
 
   @Test
-  fun parseCommandRecognizesTrainAndEval() {
-    parseCommand(arrayOf("train")) shouldBe COMMAND_TRAIN
-    parseCommand(arrayOf("TRAIN", "--seed", "42")) shouldBe COMMAND_TRAIN
-    parseCommand(arrayOf("  train  ")) shouldBe COMMAND_TRAIN
-
-    parseCommand(arrayOf("eval")) shouldBe COMMAND_EVAL
-    parseCommand(arrayOf("Eval", "--games", "1000")) shouldBe COMMAND_EVAL
-  }
-
-  @Test
-  fun parseCommandFallsBackToUsage() {
-    parseCommand(emptyArray()) shouldBe COMMAND_USAGE
-    parseCommand(arrayOf("--help")) shouldBe COMMAND_USAGE
-    parseCommand(arrayOf("-h")) shouldBe COMMAND_USAGE
-    parseCommand(arrayOf("unknown")) shouldBe COMMAND_USAGE
+  fun parseCliArgsRecognizesHelpVariantsAndUsageText() {
+    parseCliArgs(emptyArray()) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("help")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("  HELP  ")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("--help")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("-h")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("train", "--help")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("train", "-h")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("eval", "--help")) shouldBe TrainerCliOptions.Help
+    parseCliArgs(arrayOf("eval", "-h")) shouldBe TrainerCliOptions.Help
 
     val usage = usageText()
     usage shouldContain COMMAND_TRAIN
     usage shouldContain COMMAND_EVAL
+    usage shouldContain "--preset"
+    usage shouldContain "--out-dir"
+    usage shouldContain "--verify-manifest"
+    usage shouldContain "--update-manifest"
+    usage shouldContain DEFAULT_SMOKE_OUT_DIR
+  }
+
+  @Test
+  fun parseCliArgsTrainDefaultsAndSmokeSafetyGuard() {
+    val thorough = parseCliArgs(arrayOf("train")) as TrainerCliOptions.Train
+    thorough.preset shouldBe TrainerPreset.THOROUGH
+    thorough.outDir shouldBe Path.of(DEFAULT_RESOURCE_DIR)
+    thorough.soloOnly.shouldBeFalse()
+    thorough.multiOnly.shouldBeFalse()
+    thorough.soloModelPath shouldBe null
+    thorough.workers shouldBe null
+    thorough.evalDeals shouldBe DEFAULT_THOROUGH_EVAL_DEALS
+    thorough.evalSoloGames shouldBe DEFAULT_THOROUGH_EVAL_SOLO_GAMES
+    thorough.evalSeed shouldBe DEFAULT_EVAL_SEED
+    thorough.skipEval.shouldBeFalse()
+
+    // Safety guard: --preset smoke without explicit --out-dir NEVER targets production resources.
+    val smokeDefault =
+      parseCliArgs(arrayOf("TRAIN", "--preset", "smoke")) as TrainerCliOptions.Train
+    smokeDefault.preset shouldBe TrainerPreset.SMOKE
+    smokeDefault.outDir shouldBe Path.of(DEFAULT_SMOKE_OUT_DIR)
+    (smokeDefault.outDir != Path.of(DEFAULT_RESOURCE_DIR)).shouldBeTrue()
+    smokeDefault.evalDeals shouldBe DEFAULT_SMOKE_EVAL_DEALS
+    smokeDefault.evalSoloGames shouldBe DEFAULT_SMOKE_EVAL_SOLO_GAMES
+
+    // Flag order independence: explicit --out-dir and --eval-deals before --preset smoke are kept.
+    val smokeExplicitBefore =
+      parseCliArgs(
+        arrayOf(
+          "train",
+          "--out-dir",
+          "custom/smoke-dir",
+          "--eval-deals",
+          "42",
+          "--preset=SMOKE",
+        ),
+      )
+        as TrainerCliOptions.Train
+    smokeExplicitBefore.preset shouldBe TrainerPreset.SMOKE
+    smokeExplicitBefore.outDir shouldBe Path.of("custom/smoke-dir")
+    smokeExplicitBefore.evalDeals shouldBe 42
+    smokeExplicitBefore.evalSoloGames shouldBe DEFAULT_SMOKE_EVAL_SOLO_GAMES
+  }
+
+  @Test
+  fun parseCliArgsTrainAndEvalOverridesAndConfigBuilders() {
+    val train =
+      parseCliArgs(
+        arrayOf(
+          "  train  ",
+          "--preset",
+          "thorough",
+          "--out-dir=out/custom",
+          "--workers",
+          "6",
+          "--solo-epochs",
+          "45",
+          "--solo-seed",
+          "-12345",
+          "--warm-start-games",
+          "5000",
+          "--rl-iters",
+          "10",
+          "--rl-games-per-iter=2500",
+          "--multi-seed",
+          "987654321",
+          "--eval-deals",
+          "250",
+          "--eval-solo-games",
+          "500",
+          "--eval-seed",
+          "777",
+          "--skip-eval",
+        ),
+      )
+        as TrainerCliOptions.Train
+
+    train.preset shouldBe TrainerPreset.THOROUGH
+    train.outDir shouldBe Path.of("out/custom")
+    train.workers shouldBe 6
+    train.soloEpochs shouldBe 45
+    train.soloSeed shouldBe -12345L
+    train.warmStartGames shouldBe 5_000
+    train.rlIters shouldBe 10
+    train.rlGamesPerIter shouldBe 2_500
+    train.multiSeed shouldBe 987654321L
+    train.evalDeals shouldBe 250
+    train.evalSoloGames shouldBe 500
+    train.evalSeed shouldBe 777L
+    train.skipEval.shouldBeTrue()
+
+    val soloConfig = buildSoloConfig(train)
+    soloConfig.hiddenDims shouldBe SoloTrainingConfig.THOROUGH.hiddenDims
+    soloConfig.epochs shouldBe 45
+    soloConfig.seed shouldBe -12345L
+    soloConfig.workerCount shouldBe 6
+
+    val multiConfig = buildMultiplayerConfig(train)
+    multiConfig.oppEncoderHiddenDims shouldBe MultiplayerRlConfig.THOROUGH.oppEncoderHiddenDims
+    multiConfig.headHiddenDims shouldBe MultiplayerRlConfig.THOROUGH.headHiddenDims
+    multiConfig.warmStartGames shouldBe 5_000
+    multiConfig.rlIterations shouldBe 10
+    multiConfig.gamesPerIteration shouldBe 2_500
+    multiConfig.seed shouldBe 987654321L
+    multiConfig.workerCount shouldBe 6
+
+    val multiOnly =
+      parseCliArgs(
+        arrayOf(
+          "train",
+          "--preset",
+          "smoke",
+          "--multi-only",
+          "--solo-model",
+          "saved/solo.ymodel",
+          "--rl-iters",
+          "0",
+        ),
+      )
+        as TrainerCliOptions.Train
+    multiOnly.multiOnly.shouldBeTrue()
+    multiOnly.soloModelPath shouldBe Path.of("saved/solo.ymodel")
+    multiOnly.rlIters shouldBe 0
+
+    val evalDefault = parseCliArgs(arrayOf("Eval")) as TrainerCliOptions.Eval
+    evalDefault.modelDir shouldBe Path.of(DEFAULT_RESOURCE_DIR)
+    evalDefault.deals shouldBe DEFAULT_THOROUGH_EVAL_DEALS
+    evalDefault.soloGames shouldBe DEFAULT_THOROUGH_EVAL_SOLO_GAMES
+    evalDefault.workers shouldBe null
+    evalDefault.seed shouldBe DEFAULT_EVAL_SEED
+    evalDefault.verifyManifest.shouldBeFalse()
+    evalDefault.updateManifest.shouldBeFalse()
+
+    val evalCustom =
+      parseCliArgs(
+        arrayOf(
+          "eval",
+          "--model-dir",
+          "custom/models",
+          "--deals=100",
+          "--solo-games",
+          "200",
+          "--workers",
+          "4",
+          "--seed",
+          "-99",
+          "--verify-manifest",
+          "--update-manifest",
+        ),
+      )
+        as TrainerCliOptions.Eval
+    evalCustom.modelDir shouldBe Path.of("custom/models")
+    evalCustom.deals shouldBe 100
+    evalCustom.soloGames shouldBe 200
+    evalCustom.workers shouldBe 4
+    evalCustom.seed shouldBe -99L
+    evalCustom.verifyManifest.shouldBeTrue()
+    evalCustom.updateManifest.shouldBeTrue()
+  }
+
+  @Test
+  fun parseCliArgsRejectsUnknownFlagsMissingValuesAndConflicts() {
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("unknown")) }.message shouldContain
+      "Unknown command"
+
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--bogus-flag")) }
+      .message shouldContain "Unknown option"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("eval", "--bogus-flag")) }
+      .message shouldContain "Unknown option"
+
+    // Missing values at end of args or followed by another flag.
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--out-dir")) }
+      .message shouldContain "Missing value"
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("train", "--out-dir", "--solo-only"))
+      }
+      .message shouldContain "Missing value"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("eval", "--deals")) }
+      .message shouldContain "Missing value"
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("eval", "--model-dir", "--verify-manifest"))
+      }
+      .message shouldContain "Missing value"
+
+    // Boolean flags reject inline values.
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--solo-only=true")) }
+      .message shouldContain "does not accept a value"
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("eval", "--verify-manifest=true"))
+      }
+      .message shouldContain "does not accept a value"
+
+    // Invalid preset / numeric values / bounds.
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--preset", "fast")) }
+      .message shouldContain "Invalid --preset"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--workers", "0")) }
+      .message shouldContain "--workers"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--solo-epochs", "0")) }
+      .message shouldContain "--solo-epochs"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--rl-iters", "-1")) }
+      .message shouldContain "--rl-iters"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--eval-deals", "0")) }
+      .message shouldContain "--eval-deals"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("train", "--solo-seed", "abc")) }
+      .message shouldContain "Invalid long"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("eval", "--deals", "0")) }
+      .message shouldContain "--deals"
+    shouldThrow<IllegalArgumentException> { parseCliArgs(arrayOf("eval", "--solo-games", "-5")) }
+      .message shouldContain "--solo-games"
+
+    // Conflicting flag combinations.
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("train", "--solo-only", "--multi-only"))
+      }
+      .message shouldContain "Cannot specify both"
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("train", "--solo-model", "solo.ymodel"))
+      }
+      .message shouldContain "--multi-only"
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("train", "--multi-only", "--solo-epochs", "5"))
+      }
+      .message shouldContain "--solo-epochs"
+    shouldThrow<IllegalArgumentException> {
+        parseCliArgs(arrayOf("train", "--solo-only", "--rl-iters", "2"))
+      }
+      .message shouldContain "--rl-iters"
+  }
+
+  @Test
+  fun endToEndSmokeTrainAndEvalVerifyAndUpdateManifestAndMultiOnlyFlow() {
+    val tempDir = Files.createTempDirectory("yahtzee-trainer-smoke-")
+    val multiOnlyDir = Files.createTempDirectory("yahtzee-trainer-multionly-")
+    try {
+      // 1. Full end-to-end smoke train via parsed CLI args.
+      val trainArgs =
+        arrayOf(
+          "train",
+          "--preset",
+          "smoke",
+          "--out-dir",
+          tempDir.toString(),
+          "--eval-deals",
+          "4",
+          "--eval-solo-games",
+          "8",
+        )
+      val trainOptions = parseCliArgs(trainArgs) as TrainerCliOptions.Train
+      val trainLogs = mutableListOf<String>()
+      val trainSummary = runTrain(trainOptions, logger = trainLogs::add)
+
+      val soloPath = tempDir.resolve(SOLO_MODEL_FILENAME)
+      val multiPath = tempDir.resolve(MULTI_MODEL_FILENAME)
+      val manifestPath = tempDir.resolve(MANIFEST_FILENAME)
+      Files.isRegularFile(soloPath).shouldBeTrue()
+      Files.isRegularFile(multiPath).shouldBeTrue()
+      Files.isRegularFile(manifestPath).shouldBeTrue()
+
+      // No stray atomic-write temp files left behind.
+      Files.list(tempDir).use { stream ->
+        val names = stream.map { it.fileName.toString() }.toList()
+        names.none { it.endsWith(".tmp") }.shouldBeTrue()
+      }
+
+      // Reload both .ymodel files via ExpertModelFormat and verify SHA-256 & byte lengths.
+      val soloBytes = Files.readAllBytes(soloPath)
+      val multiBytes = Files.readAllBytes(multiPath)
+      val reloadedSolo = ExpertModelFormat.soloFromBytes(soloBytes)
+      val reloadedMulti = ExpertModelFormat.multiplayerFromBytes(multiBytes)
+      reloadedSolo.inputDim shouldBe SoloFeatures.DIM
+      reloadedSolo.outputDim shouldBe 1
+      reloadedMulti.selfDim shouldBe MultiplayerFeatures.SELF_DIM
+      reloadedMulti.oppDim shouldBe MultiplayerFeatures.OPP_DIM
+      reloadedMulti.globalDim shouldBe MultiplayerFeatures.GLOBAL_DIM
+
+      val manifestJson = Files.readString(manifestPath, StandardCharsets.UTF_8)
+      manifestJson.endsWith("\n").shouldBeTrue()
+      manifestJson.endsWith("\n\n").shouldBeFalse()
+      val manifest = ExpertProvenanceManifest.decodeJson(manifestJson)
+
+      manifest shouldBe trainSummary.manifest.shouldNotBeNull()
+      manifest.soloModelPath shouldBe SOLO_RESOURCE_PATH
+      manifest.multiplayerModelPath shouldBe MULTI_RESOURCE_PATH
+      manifest.soloModel.sha256 shouldBe ExpertModelFormat.sha256Hex(soloBytes)
+      manifest.soloModel.bytes shouldBe soloBytes.size.toLong()
+      manifest.soloModel.parameterCount shouldBe reloadedSolo.parameterCount
+      manifest.multiplayerModel.sha256 shouldBe ExpertModelFormat.sha256Hex(multiBytes)
+      manifest.multiplayerModel.bytes shouldBe multiBytes.size.toLong()
+      manifest.multiplayerModel.parameterCount shouldBe reloadedMulti.parameterCount
+      manifest.exactDpBaseline.optimalStartValue shouldBeGreaterThan 245.0
+      manifest.benchmarks.soloStats.games shouldBe 8
+      manifest.benchmarks.twoPlayerVsAdvanced.pairedDeals shouldBe 4
+      manifest.benchmarks.sixPlayerMultiVsSolo.pairedDeals shouldBe 4
+
+      val joinedLogs = trainLogs.joinToString("\n")
+      joinedLogs shouldContain "### Expert Bot Benchmark Summary"
+      joinedLogs shouldContain "2P Expert vs Advanced (1v1)"
+      joinedLogs shouldContain "6P Multi vs Solo (1v5)"
+
+      // 2. runEval with --verify-manifest succeeds and matches train benchmarks bit-for-bit.
+      val evalOptions =
+        parseCliArgs(
+          arrayOf(
+            "eval",
+            "--model-dir",
+            tempDir.toString(),
+            "--deals",
+            "4",
+            "--solo-games",
+            "8",
+            "--seed",
+            DEFAULT_EVAL_SEED.toString(),
+            "--verify-manifest",
+          ),
+        )
+          as TrainerCliOptions.Eval
+      val evalSummary = runEval(evalOptions, logger = {})
+      evalSummary.manifestVerified.shouldBeTrue()
+      evalSummary.manifestUpdated.shouldBeFalse()
+      evalSummary.soloSha256 shouldBe manifest.soloModel.sha256
+      evalSummary.multiplayerSha256 shouldBe manifest.multiplayerModel.sha256
+      evalSummary.benchmarks shouldBe manifest.benchmarks
+
+      // 3. runEval with --update-manifest updates benchmarks in place while keeping model metadata.
+      val updateOptions =
+        parseCliArgs(
+          arrayOf(
+            "eval",
+            "--model-dir",
+            tempDir.toString(),
+            "--deals",
+            "2",
+            "--solo-games",
+            "4",
+            "--seed",
+            "99999",
+            "--verify-manifest",
+            "--update-manifest",
+          ),
+        )
+          as TrainerCliOptions.Eval
+      val updateSummary = runEval(updateOptions, logger = {})
+      updateSummary.manifestVerified.shouldBeTrue()
+      updateSummary.manifestUpdated.shouldBeTrue()
+      val updatedManifest =
+        ExpertProvenanceManifest.decodeJson(Files.readString(manifestPath, StandardCharsets.UTF_8))
+      updatedManifest.exactDpBaseline shouldBe manifest.exactDpBaseline
+      updatedManifest.soloModel shouldBe manifest.soloModel
+      updatedManifest.multiplayerModel shouldBe manifest.multiplayerModel
+      updatedManifest.benchmarks shouldBe updateSummary.benchmarks
+      updatedManifest.benchmarks.soloStats.games shouldBe 4
+      updatedManifest.benchmarks.twoPlayerVsAdvanced.pairedDeals shouldBe 2
+
+      // 4. --multi-only loads existing solo model, copies it to outDir, preserves solo metrics,
+      // runs Stage 2 RL, writes manifest, and verifies cleanly.
+      val multiOnlyOptions =
+        parseCliArgs(
+          arrayOf(
+            "train",
+            "--preset",
+            "smoke",
+            "--multi-only",
+            "--solo-model",
+            soloPath.toString(),
+            "--out-dir",
+            multiOnlyDir.toString(),
+            "--warm-start-games",
+            "20",
+            "--rl-iters",
+            "1",
+            "--rl-games-per-iter",
+            "20",
+            "--eval-deals",
+            "2",
+            "--eval-solo-games",
+            "4",
+          ),
+        )
+          as TrainerCliOptions.Train
+      val multiOnlySummary = runTrain(multiOnlyOptions, logger = {})
+      val multiOnlyManifest = multiOnlySummary.manifest.shouldNotBeNull()
+      multiOnlyManifest.soloModel.sha256 shouldBe manifest.soloModel.sha256
+      multiOnlyManifest.soloModel.epochs shouldBe manifest.soloModel.epochs
+      multiOnlyManifest.soloModel.bestEpoch shouldBe manifest.soloModel.bestEpoch
+      multiOnlyManifest.soloModel.exactPolicyScore.toBits() shouldBe
+        manifest.soloModel.exactPolicyScore.toBits()
+      multiOnlyManifest.soloModel.weightedRmsePoints.toBits() shouldBe
+        manifest.soloModel.weightedRmsePoints.toBits()
+      multiOnlyManifest.soloModel.uniformRmsePoints.toBits() shouldBe
+        manifest.soloModel.uniformRmsePoints.toBits()
+      multiOnlyManifest.multiplayerModel.rlIterations shouldBe 1
+
+      val verifyMultiOnly =
+        runEval(
+          TrainerCliOptions.Eval(
+            modelDir = multiOnlyDir,
+            deals = 2,
+            soloGames = 4,
+            verifyManifest = true,
+          ),
+          logger = {},
+        )
+      verifyMultiOnly.manifestVerified.shouldBeTrue()
+
+      // 5. Tampering with a recorded SHA-256 fails --verify-manifest cleanly.
+      val tampered =
+        updatedManifest.copy(
+          multiplayerModel =
+            updatedManifest.multiplayerModel.copy(
+              sha256 = "0".repeat(64),
+            ),
+        )
+      writeBytesAtomically(
+        manifestPath,
+        ExpertProvenanceManifest.encodeJson(tampered).toByteArray(StandardCharsets.UTF_8),
+      )
+      shouldThrow<IllegalStateException> {
+          runEval(
+            TrainerCliOptions.Eval(
+              modelDir = tempDir,
+              deals = 1,
+              soloGames = 2,
+              verifyManifest = true,
+            ),
+            logger = {},
+          )
+        }
+        .message shouldContain "SHA-256 mismatch"
+    } finally {
+      deleteRecursively(tempDir)
+      deleteRecursively(multiOnlyDir)
+    }
+  }
+
+  @Test
+  fun soloOnlyThenMultiOnlySkipEvalAndAbsentManifestUpdateFlow() {
+    val dir = Files.createTempDirectory("yahtzee-trainer-staged-")
+    try {
+      // 1. --solo-only writes only expert_solo.ymodel.
+      val soloOnlyOpts =
+        parseCliArgs(
+          arrayOf(
+            "train",
+            "--preset",
+            "smoke",
+            "--solo-only",
+            "--solo-epochs",
+            "1",
+            "--out-dir",
+            dir.toString(),
+          ),
+        )
+          as TrainerCliOptions.Train
+      val soloOnlySummary = runTrain(soloOnlyOpts, logger = {})
+      Files.isRegularFile(dir.resolve(SOLO_MODEL_FILENAME)).shouldBeTrue()
+      Files.exists(dir.resolve(MULTI_MODEL_FILENAME)).shouldBeFalse()
+      Files.exists(dir.resolve(MANIFEST_FILENAME)).shouldBeFalse()
+      soloOnlySummary.multiplayerModelPath shouldBe null
+      soloOnlySummary.manifestPath shouldBe null
+
+      // 2. --multi-only --skip-eval loads <out-dir>/expert_solo.ymodel and writes only multi model.
+      val multiSkipOpts =
+        parseCliArgs(
+          arrayOf(
+            "train",
+            "--preset",
+            "smoke",
+            "--multi-only",
+            "--skip-eval",
+            "--warm-start-games",
+            "20",
+            "--rl-iters",
+            "0",
+            "--out-dir",
+            dir.toString(),
+          ),
+        )
+          as TrainerCliOptions.Train
+      val multiSkipSummary = runTrain(multiSkipOpts, logger = {})
+      Files.isRegularFile(dir.resolve(MULTI_MODEL_FILENAME)).shouldBeTrue()
+      Files.exists(dir.resolve(MANIFEST_FILENAME)).shouldBeFalse()
+      multiSkipSummary.soloSummary.sha256 shouldBe soloOnlySummary.soloSummary.sha256
+      multiSkipSummary.soloSummary.epochs shouldBe 0
+      multiSkipSummary.benchmarks shouldBe null
+      multiSkipSummary.manifest shouldBe null
+
+      // 3. eval --update-manifest skips cleanly when expert_manifest.json is absent.
+      val evalNoManifest =
+        runEval(
+          TrainerCliOptions.Eval(
+            modelDir = dir,
+            deals = 1,
+            soloGames = 2,
+            updateManifest = true,
+          ),
+          logger = {},
+        )
+      evalNoManifest.manifestVerified.shouldBeFalse()
+      evalNoManifest.manifestUpdated.shouldBeFalse()
+      Files.exists(dir.resolve(MANIFEST_FILENAME)).shouldBeFalse()
+    } finally {
+      deleteRecursively(dir)
+    }
   }
 
   @Test
@@ -56,5 +572,12 @@ class MainTest {
     val strategy = BotStrategies.resolve(BotIntelligence.ADVANCED)
     val decision = strategy.decide(rolled, Random(2026))
     (decision is BotDecision.Score && decision.category == YahtzeeCategory.YAHTZEE).shouldBeTrue()
+  }
+
+  private fun deleteRecursively(root: Path) {
+    if (!Files.exists(root)) return
+    Files.walk(root).use { stream ->
+      stream.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+    }
   }
 }
