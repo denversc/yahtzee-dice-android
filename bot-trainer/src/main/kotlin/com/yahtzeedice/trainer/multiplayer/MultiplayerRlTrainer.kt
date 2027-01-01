@@ -32,34 +32,34 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Note on [oppEncoderHiddenDims]: the final element is the opponent embedding dimension (`embDim`);
  * preceding elements are hidden layer widths of `oppEncoder` (e.g., `listOf(64, 64)` builds a
- * 2-layer `26 -> 64 -> 64` encoder with `embDim = 64`).
+ * 2-layer `29 -> 64 -> 64` encoder with `embDim = 64`).
  */
 data class MultiplayerRlConfig(
   val oppEncoderHiddenDims: List<Int> = listOf(64, 64),
-  val headHiddenDims: List<Int> = listOf(128, 128),
+  val headHiddenDims: List<Int> = listOf(160, 160),
   val warmStartGames: Int = 60_000,
-  val warmStartEpochs: Int = 14,
+  val warmStartEpochs: Int = 16,
   val warmStartMaxLr: Float = 2e-3f,
-  val warmStartMinLr: Float = 2e-4f,
+  val warmStartMinLr: Float = 1e-4f,
   val rlIterations: Int = 20,
   val gamesPerIteration: Int = 14_000,
   val replayWindowIterations: Int = 4,
   val epochsPerIteration: Int = 3,
   val batchSize: Int = 1024,
-  val rlMaxLr: Float = 6e-4f,
-  val rlMinLr: Float = 5e-5f,
+  val rlMaxLr: Float = 4e-4f,
+  val rlMinLr: Float = 2e-5f,
   val weightDecay: Float = 1e-4f,
   val maxGradNorm: Float = 3.0f,
-  val tdLambda: Float = 0.7f,
-  val initialExplorationNoise: Float = 0.03f,
-  val finalExplorationNoise: Float = 0.005f,
-  val initialEpsilonRandom: Float = 0.04f,
-  val finalEpsilonRandom: Float = 0.005f,
+  val tdLambda: Float = 0.85f,
+  val initialExplorationNoise: Float = 0.02f,
+  val finalExplorationNoise: Float = 0.002f,
+  val initialEpsilonRandom: Float = 0.025f,
+  val finalEpsilonRandom: Float = 0.002f,
   val maxLeagueSize: Int = 8,
   val leagueAddEveryIters: Int = 3,
   val valEveryIters: Int = 2,
-  val valPairedGames2p: Int = 1_000,
-  val valPairedGames4p: Int = 500,
+  val valPairedGames2p: Int = 1_600,
+  val valPairedGames4p: Int = 600,
   val seed: Long = 20260202L,
   val workerCount: Int = defaultWorkerCount(),
 ) {
@@ -178,14 +178,20 @@ data class MultiplayerRlResult(
  * Stage 2 Multiplayer RL Trainer for the DeepSets utility network (`W_multi`).
  *
  * Runs:
- * 1. **Stage 2a Warm-Start**: pure Monte Carlo (`lambda = 1.0f`) over `V_solo` vs
- *    [MixedOpponentPool] games so `W_multi` starts well-calibrated across 2P..6P.
+ * 1. **Stage 2a Warm-Start**: pure Monte Carlo (`lambda = 1.0f`) mixing 50% clean `V_solo` and 50%
+ *    explored `V_solo` (`noiseStdPoints` in `{4f, 8f, 14f}`) vs [MixedOpponentPool] so `W_multi`
+ *    learns both accurate calibration and off-policy action contrast across 2P..6P.
  * 2. **Stage 2b RL Self-Play Loop**: iterative parallel deterministic simulation against the
- *    evolving `Mixed` opponent league with `TD(lambda)` targets computed from a frozen target
- *    network, rolling replay buffer, BCE-with-logits + AdamW updates, and paired-dice validation
- *    tracking the best checkpoint.
+ *    evolving `Mixed` opponent league (tracking both the explored learner seat and clean
+ *    `currentModel` opponent seats), `TD(lambda)` targets computed from a frozen target network,
+ *    rolling replay buffer, BCE-with-logits + AdamW updates, validated league gating, and
+ *    paired-dice validation tracking the best checkpoint.
  */
 object MultiplayerRlTrainer {
+  internal val WARMSTART_EXPLORE_NOISE_STDS: FloatArray = floatArrayOf(4f, 8f, 14f)
+  internal const val LEAGUE_MIN_VAL_2P_VS_SOLO: Double = 0.48
+  internal const val LEAGUE_FALLBACK_MIN_ITER: Int = 2
+
   private const val SALT_MODEL_INIT: Long = 0x1111_2222_3333_4444L
   private const val SALT_WARMSTART_SIM: Long = 0x2222_3333_4444_5555L
   private const val SALT_WARMSTART_SHUFFLE: Long = 0x3333_4444_5555_6666L
@@ -256,7 +262,7 @@ object MultiplayerRlTrainer {
       var totalGamesSimulated = 0L
 
       // -----------------------------------------------------------------------
-      // Stage 2a: Pure Monte Carlo Warm-Start (V_solo vs MixedOpponentPool)
+      // Stage 2a: Pure Monte Carlo Warm-Start (50% clean / 50% explored V_solo)
       // -----------------------------------------------------------------------
       val warmStartPool =
         MixedOpponentPool(
@@ -265,13 +271,22 @@ object MultiplayerRlTrainer {
           currentModel = null,
         )
       val cleanSoloPolicy = SeatPolicy.SoloExpectedScore(soloModel = soloModel, noiseStdPoints = 0f)
+      val exploredWarmStartPolicies =
+        Array(WARMSTART_EXPLORE_NOISE_STDS.size) { idx ->
+          SeatPolicy.SoloExpectedScore(
+            soloModel = soloModel,
+            noiseStdPoints = WARMSTART_EXPLORE_NOISE_STDS[idx],
+          )
+        }
       val warmStartSimSeed = mixSeed(config.seed, SALT_WARMSTART_SIM)
       val warmStartSamples =
         simulateBatchGames(
           gameCount = config.warmStartGames,
           baseSeed = warmStartSimSeed,
           pool = warmStartPool,
-          learnerPolicy = cleanSoloPolicy,
+          learnerPolicySelector = { rng ->
+            selectWarmStartLearnerPolicy(rng, cleanSoloPolicy, exploredWarmStartPolicies)
+          },
           soloModel = soloModel,
           targetModel = null,
           tdLambda = 1.0f,
@@ -355,10 +370,26 @@ object MultiplayerRlTrainer {
       var finalModel = warmStartModel
       var finalIterBce = warmStartFinalBce
 
+      val league = ArrayDeque<DeepSetsValueModel>(config.maxLeagueSize + 1)
+      var lastLeagueAddIter = -config.leagueAddEveryIters
+      if (
+        shouldAddCheckpointToLeague(
+          leagueSize = league.size,
+          maxLeagueSize = config.maxLeagueSize,
+          iter = 0,
+          lastLeagueAddIter = lastLeagueAddIter,
+          leagueAddEveryIters = config.leagueAddEveryIters,
+          val2pVsSolo = baselineVal.val2pVsSolo,
+        )
+      ) {
+        league.addLast(warmStartModel)
+        lastLeagueAddIter = 0
+      }
+
       logger(
         String.format(
           Locale.US,
-          "[Stage2a] games=%d samples=%d epochs=%d initBce=%.5f finalBce=%.5f val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f composite=%.4f elapsed=%.1fs",
+          "[Stage2a] games=%d samples=%d epochs=%d initBce=%.5f finalBce=%.5f val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f composite=%.4f league=%d elapsed=%.1fs",
           config.warmStartGames,
           warmStartSamples.size,
           config.warmStartEpochs,
@@ -368,6 +399,7 @@ object MultiplayerRlTrainer {
           baselineVal.val4pVsSolo,
           baselineVal.val2pVsAdv,
           baselineVal.compositeScore,
+          league.size,
           elapsedSeconds(startNanos),
         ),
       )
@@ -375,10 +407,6 @@ object MultiplayerRlTrainer {
       // -----------------------------------------------------------------------
       // Stage 2b: Self-Play / Mixed-League TD(lambda) RL Loop
       // -----------------------------------------------------------------------
-      val league = ArrayDeque<DeepSetsValueModel>(config.maxLeagueSize + 1)
-      if (config.maxLeagueSize > 0) {
-        league.addLast(warmStartModel)
-      }
 
       val replayWindow = ArrayDeque<List<DeepSetsSample>>(config.replayWindowIterations + 1)
       trainable.resetOptimizerState()
@@ -499,13 +527,6 @@ object MultiplayerRlTrainer {
         val updatedModel = trainable.toDeepSetsValueModel()
         finalModel = updatedModel
 
-        if (config.maxLeagueSize > 0 && iter % config.leagueAddEveryIters == 0) {
-          league.addLast(updatedModel)
-          while (league.size > config.maxLeagueSize) {
-            league.removeFirst()
-          }
-        }
-
         val shouldValidate = iter % config.valEveryIters == 0 || iter == config.rlIterations
         if (shouldValidate) {
           val valMetrics =
@@ -522,10 +543,26 @@ object MultiplayerRlTrainer {
             bestModel = updatedModel
             bestIteration = iter
           }
+          if (
+            shouldAddCheckpointToLeague(
+              leagueSize = league.size,
+              maxLeagueSize = config.maxLeagueSize,
+              iter = iter,
+              lastLeagueAddIter = lastLeagueAddIter,
+              leagueAddEveryIters = config.leagueAddEveryIters,
+              val2pVsSolo = valMetrics.val2pVsSolo,
+            )
+          ) {
+            league.addLast(updatedModel)
+            lastLeagueAddIter = iter
+            while (league.size > config.maxLeagueSize) {
+              league.removeFirst()
+            }
+          }
           logger(
             String.format(
               Locale.US,
-              "[Stage2b] iter=%d/%d games=%d replay=%d bce=%.5f lr=%.2e val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f best=%d elapsed=%.1fs",
+              "[Stage2b] iter=%d/%d games=%d replay=%d bce=%.5f lr=%.2e val2pVsSolo=%.4f val4pVsSolo=%.4f val2pVsAdv=%.4f best=%d league=%d elapsed=%.1fs",
               iter,
               config.rlIterations,
               config.gamesPerIteration,
@@ -536,6 +573,7 @@ object MultiplayerRlTrainer {
               valMetrics.val4pVsSolo,
               valMetrics.val2pVsAdv,
               bestIteration,
+              league.size,
               elapsedSeconds(startNanos),
             ),
           )
@@ -543,13 +581,14 @@ object MultiplayerRlTrainer {
           logger(
             String.format(
               Locale.US,
-              "[Stage2b] iter=%d/%d games=%d replay=%d bce=%.5f lr=%.2e val2pVsSolo=- val4pVsSolo=- val2pVsAdv=- elapsed=%.1fs",
+              "[Stage2b] iter=%d/%d games=%d replay=%d bce=%.5f lr=%.2e val2pVsSolo=- val4pVsSolo=- val2pVsAdv=- league=%d elapsed=%.1fs",
               iter,
               config.rlIterations,
               config.gamesPerIteration,
               replaySamples.size,
               iterEpochBce,
               iterLr,
+              league.size,
               elapsedSeconds(startNanos),
             ),
           )
@@ -576,9 +615,50 @@ object MultiplayerRlTrainer {
   }
 
   /**
+   * Selects a deterministic Stage 2a warm-start learner policy: 50% clean `V_solo` and 50% explored
+   * `V_solo` sampled uniformly from [exploredSoloPolicies].
+   */
+  internal fun selectWarmStartLearnerPolicy(
+    rng: DeterministicRng,
+    cleanSoloPolicy: SeatPolicy.SoloExpectedScore,
+    exploredSoloPolicies: Array<SeatPolicy.SoloExpectedScore>,
+  ): SeatPolicy =
+    if (rng.nextInt(2) == 0) {
+      cleanSoloPolicy
+    } else {
+      exploredSoloPolicies[rng.nextInt(exploredSoloPolicies.size)]
+    }
+
+  /**
+   * Returns `true` iff a validated checkpoint at [iter] with [val2pVsSolo] should be admitted to
+   * the self-play league.
+   *
+   * Prevents weak checkpoints (`val2pVsSolo < 0.48`) from polluting the league while ensuring the
+   * league is seeded by `iter >= 2` if no earlier checkpoint met the threshold.
+   */
+  internal fun shouldAddCheckpointToLeague(
+    leagueSize: Int,
+    maxLeagueSize: Int,
+    iter: Int,
+    lastLeagueAddIter: Int,
+    leagueAddEveryIters: Int,
+    val2pVsSolo: Double,
+  ): Boolean {
+    if (maxLeagueSize <= 0) return false
+    if (leagueSize == 0) {
+      return val2pVsSolo >= LEAGUE_MIN_VAL_2P_VS_SOLO || iter >= LEAGUE_FALLBACK_MIN_ITER
+    }
+    return (iter - lastLeagueAddIter >= leagueAddEveryIters) &&
+      val2pVsSolo >= LEAGUE_MIN_VAL_2P_VS_SOLO
+  }
+
+  /**
    * Simulates [gameCount] deterministic games in parallel across [workerCount] threads and returns
-   * all learner [DeepSetsSample]s in exact ascending `gameIndex` order (`0 until gameCount`),
-   * producing bit-for-bit identical output regardless of [workerCount].
+   * all tracked [DeepSetsSample]s in exact ascending `(gameIndex, seatIndex)` order, producing
+   * bit-for-bit identical output regardless of [workerCount].
+   *
+   * Tracks `learnerSeat` in every game plus any opponent seat whose [SeatPolicy.LearnerMultiplayer]
+   * wraps the exact [targetModel] instance (`multiModel === targetModel`).
    */
   internal fun simulateBatchGames(
     gameCount: Int,
@@ -592,26 +672,65 @@ object MultiplayerRlTrainer {
     executor: ExecutorService?,
     workerScratches: Array<MultiplayerSimScratch>,
     soloPredTable: FloatArray? = null,
+  ): List<DeepSetsSample> =
+    simulateBatchGames(
+      gameCount = gameCount,
+      baseSeed = baseSeed,
+      pool = pool,
+      learnerPolicySelector = { learnerPolicy },
+      soloModel = soloModel,
+      targetModel = targetModel,
+      tdLambda = tdLambda,
+      workerCount = workerCount,
+      executor = executor,
+      workerScratches = workerScratches,
+      soloPredTable = soloPredTable,
+    )
+
+  /**
+   * Simulates [gameCount] deterministic games in parallel across [workerCount] threads using
+   * [learnerPolicySelector] to pick the learner seat policy per game from its deterministic
+   * per-game `setupRng`.
+   */
+  internal fun simulateBatchGames(
+    gameCount: Int,
+    baseSeed: Long,
+    pool: MixedOpponentPool,
+    learnerPolicySelector: (DeterministicRng) -> SeatPolicy,
+    soloModel: MlpModel,
+    targetModel: DeepSetsValueModel?,
+    tdLambda: Float,
+    workerCount: Int,
+    executor: ExecutorService?,
+    workerScratches: Array<MultiplayerSimScratch>,
+    soloPredTable: FloatArray? = null,
   ): List<DeepSetsSample> {
     val effectiveWorkers = minOf(workerCount, gameCount).coerceAtLeast(1)
     val chunkLists = Array<ArrayList<DeepSetsSample>>(effectiveWorkers) { ArrayList() }
+    val expectedSamplesPerGame = if (targetModel != null) 26 else 13
 
     runParallel(effectiveWorkers, executor) { workerIdx ->
       val chunkStart = (workerIdx.toLong() * gameCount / effectiveWorkers).toInt()
       val chunkEnd = ((workerIdx + 1).toLong() * gameCount / effectiveWorkers).toInt()
       val simScratch = workerScratches[workerIdx]
-      val out = ArrayList<DeepSetsSample>((chunkEnd - chunkStart) * 13)
+      val out = ArrayList<DeepSetsSample>((chunkEnd - chunkStart) * expectedSamplesPerGame)
 
       for (g in chunkStart until chunkEnd) {
         val gameSeed = deriveIndexedSeed(baseSeed, g)
         val setupRng = DeterministicRng(gameSeed).derive(SALT_SEAT_SETUP)
         val playerCount = pool.samplePlayerCount(setupRng)
         val learnerSeat = setupRng.nextInt(playerCount)
+        val gameLearnerPolicy = learnerPolicySelector(setupRng)
         val policies =
           List(playerCount) { seat ->
-            if (seat == learnerSeat) learnerPolicy else pool.sampleOpponent(setupRng)
+            if (seat == learnerSeat) gameLearnerPolicy else pool.sampleOpponent(setupRng)
           }
-        val trackedSeats = BooleanArray(playerCount) { it == learnerSeat }
+        val trackedSeats =
+          BooleanArray(playerCount) { seat ->
+            seat == learnerSeat ||
+              (targetModel != null &&
+                (policies[seat] as? SeatPolicy.LearnerMultiplayer)?.multiModel === targetModel)
+          }
         val result =
           MultiplayerGameSimulator.simulateGame(
             gameSeed = gameSeed,
@@ -621,15 +740,16 @@ object MultiplayerRlTrainer {
             scratch = simScratch,
             soloPredTable = soloPredTable,
           )
-        val trajectory = result.trajectories[0]
-        val samples =
-          MultiplayerGameSimulator.buildTrainingSamples(
-            trajectory = trajectory,
-            targetModel = targetModel,
-            lambda = tdLambda,
-            scratch = simScratch,
-          )
-        out.addAll(samples)
+        for (tIdx in result.trajectories.indices) {
+          val samples =
+            MultiplayerGameSimulator.buildTrainingSamples(
+              trajectory = result.trajectories[tIdx],
+              targetModel = targetModel,
+              lambda = tdLambda,
+              scratch = simScratch,
+            )
+          out.addAll(samples)
+        }
       }
       chunkLists[workerIdx] = out
     }

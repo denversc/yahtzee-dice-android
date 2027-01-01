@@ -5,6 +5,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import kotlin.math.abs
+import kotlin.math.sqrt
 import org.junit.Test
 
 class ExpertFeaturesTest {
@@ -102,20 +103,22 @@ class ExpertFeaturesTest {
 
   @Test
   fun multiplayerFeaturesMatchExactSpecsAcrossPlayerCountsTiesAndCompletionStates() {
-    MultiplayerFeatures.SELF_DIM shouldBe 28
-    MultiplayerFeatures.OPP_DIM shouldBe 26
-    MultiplayerFeatures.GLOBAL_DIM shouldBe 14
+    MultiplayerFeatures.SELF_DIM shouldBe 29
+    MultiplayerFeatures.OPP_DIM shouldBe 29
+    MultiplayerFeatures.GLOBAL_DIM shouldBe 17
 
-    // Self features = 25 SoloFeatures + 3 total/remaining/projected ratios.
+    // Self features = 25 SoloFeatures + 3 total/remaining/projected ratios + remStd/45.
     val selfOut = FloatArray(MultiplayerFeatures.SELF_DIM)
     val soloOut = FloatArray(SoloFeatures.DIM)
     val myMask = (1 shl YahtzeeCategory.SIXES.ordinal) or (1 shl YahtzeeCategory.CHANCE.ordinal)
+    val myRemVar = YahtzeeDiceMath.remainingScoreVariance(myMask, 51)
     SoloFeatures.fill(myMask, 51, soloOut)
     MultiplayerFeatures.fillSelf(myMask, 51, 180, 50f, selfOut)
     for (i in 0 until SoloFeatures.DIM) selfOut[i] shouldBe soloOut[i]
     assertClose(selfOut[25], 180f / 300f)
     assertClose(selfOut[26], 50f / 250f)
     assertClose(selfOut[27], 230f / 300f)
+    assertClose(selfOut[28], sqrt(myRemVar) / 45f)
 
     // Opponent features: check incomplete opponent with more turns left vs complete tied opponent.
     val oppIncomplete =
@@ -134,6 +137,7 @@ class ExpertFeaturesTest {
       myNextTotal = 180,
       myNextProj = 230f,
       myNextTurnsLeft = 2,
+      myNextRemVar = myRemVar,
       out = oppOut,
     )
     oppOut[YahtzeeCategory.SIXES.ordinal] shouldBe 1f
@@ -153,6 +157,12 @@ class ExpertFeaturesTest {
     oppOut[23] shouldBe 1f // myNextTotal > opp.grandTotal
     oppOut[24] shouldBe 0f // not equal
     oppOut[25] shouldBe 1f // oppTurnsLeft (3) > myNextTurnsLeft (2)
+    val oppIncompleteVar = YahtzeeDiceMath.remainingScoreVariance(oppIncomplete.openMask, 45)
+    val expectedZIncomplete =
+      ((230f - 240f) / sqrt(myRemVar + oppIncompleteVar + 1.0f)).coerceIn(-5f, 5f)
+    assertClose(oppOut[26], sqrt(oppIncompleteVar) / 45f)
+    assertClose(oppOut[27], expectedZIncomplete / 5f)
+    assertClose(oppOut[28], Activation.SIGMOID.apply(1.702f * expectedZIncomplete))
 
     val oppCompleteTied =
       OpponentSnapshot(openMask = 0, cappedUpper = 63, grandTotal = 180, soloExpectedRemaining = 0f)
@@ -161,6 +171,7 @@ class ExpertFeaturesTest {
       myNextTotal = 180,
       myNextProj = 230f,
       myNextTurnsLeft = 2,
+      myNextRemVar = myRemVar,
       out = oppOut,
     )
     oppOut[14] shouldBe 1f
@@ -168,6 +179,10 @@ class ExpertFeaturesTest {
     oppOut[23] shouldBe 0f
     oppOut[24] shouldBe 1f // tied on current total
     oppOut[25] shouldBe 0f // oppTurnsLeft (0) <= myNextTurnsLeft (2)
+    oppOut[26] shouldBe 0f // complete opponent has 0 remaining std
+    val expectedZComplete = ((230f - 180f) / sqrt(myRemVar + 1.0f)).coerceIn(-5f, 5f)
+    assertClose(oppOut[27], expectedZComplete / 5f)
+    assertClose(oppOut[28], Activation.SIGMOID.apply(1.702f * expectedZComplete))
 
     // Global features in 4P with mixed ahead, tied, behind, complete, and incomplete opponents.
     val opps4P =
@@ -189,9 +204,11 @@ class ExpertFeaturesTest {
           cappedUpper = 50,
           grandTotal = 175,
           soloExpectedRemaining = 25f,
-        ), // behind total (175), tied proj (200? wait: 175+25=200)
+        ), // behind total (175), behind proj (200)
       )
     val globalOut = FloatArray(MultiplayerFeatures.GLOBAL_DIM)
+    val myRemVar1Turn =
+      YahtzeeDiceMath.remainingScoreVariance(1 shl YahtzeeCategory.CHANCE.ordinal, 63)
     // myNextTotal = 200, myNextProj = 220f, myNextTurnsLeft = 1
     // Totals: [240 (ahead), 200 (tied), 175 (behind)] -> rank = (1 + 0.5) / 3 = 0.5
     // Projs: [240 (ahead), 200 (behind), 200 (behind)] -> rank = 1 / 3
@@ -200,6 +217,7 @@ class ExpertFeaturesTest {
       myNextTotal = 200,
       myNextProj = 220f,
       myNextTurnsLeft = 1,
+      myNextRemVar = myRemVar1Turn,
       opponents = opps4P,
       oppCount = 3,
       out = globalOut,
@@ -218,8 +236,14 @@ class ExpertFeaturesTest {
     assertClose(globalOut[11], (220f - 200f) / 100f) // closest behind proj = 200
     assertClose(globalOut[12], 1.5f / 3f)
     assertClose(globalOut[13], 1f / 3f)
+    val p0 = expectedPairwiseWinProb(200, 220f, myRemVar1Turn, opps4P[0])
+    val p1 = expectedPairwiseWinProb(200, 220f, myRemVar1Turn, opps4P[1])
+    val p2 = expectedPairwiseWinProb(200, 220f, myRemVar1Turn, opps4P[2])
+    assertClose(globalOut[14], p0 * p1 * p2)
+    assertClose(globalOut[15], ((1f - p0) + (1f - p1) + (1f - p2)) / 3f)
+    assertClose(globalOut[16], naiveExpectedTopHeavy(4, floatArrayOf(p0, p1, p2)))
 
-    // 2P case where I lead outright (no opponent ahead -> [8] = 0f, [9] = 0f) and opp is complete.
+    // 2P case where I lead outright (no opponent ahead -> [8] = 0f, [9] = 0f) and both complete.
     val opps2P =
       arrayOf(
         OpponentSnapshot(
@@ -234,6 +258,7 @@ class ExpertFeaturesTest {
       myNextTotal = 230,
       myNextProj = 230f,
       myNextTurnsLeft = 0,
+      myNextRemVar = 0f,
       opponents = opps2P,
       oppCount = 1,
       out = globalOut,
@@ -249,6 +274,9 @@ class ExpertFeaturesTest {
     assertClose(globalOut[11], 20f / 100f)
     globalOut[12] shouldBe 0f // 1st place
     globalOut[13] shouldBe 0f // 1st place
+    globalOut[14] shouldBe 1f // exact terminal win prob
+    globalOut[15] shouldBe 0f
+    globalOut[16] shouldBe 1f
 
     // 6P case where I trail everyone (no opponent behind -> [10] = 0f, [11] = 0f, rank = 1f).
     val opps6P =
@@ -260,11 +288,17 @@ class ExpertFeaturesTest {
           soloExpectedRemaining = 200f,
         )
       }
+    val myRemVar12Turns =
+      YahtzeeDiceMath.remainingScoreVariance(
+        YahtzeeDiceMath.ALL_OPEN_MASK xor (1 shl YahtzeeCategory.ONES.ordinal),
+        3,
+      )
     MultiplayerFeatures.fillGlobal(
       playerCount = 6,
       myNextTotal = 20,
       myNextProj = 220f,
       myNextTurnsLeft = 12,
+      myNextRemVar = myRemVar12Turns,
       opponents = opps6P,
       oppCount = 5,
       out = globalOut,
@@ -278,6 +312,142 @@ class ExpertFeaturesTest {
     globalOut[11] shouldBe 0f // nobody proj behind
     globalOut[12] shouldBe 1f // last place
     globalOut[13] shouldBe 1f // last place
+    val probs6P =
+      FloatArray(5) { idx -> expectedPairwiseWinProb(20, 220f, myRemVar12Turns, opps6P[idx]) }
+    assertClose(globalOut[14], probs6P.fold(1f) { acc, p -> acc * p })
+    assertClose(globalOut[15], probs6P.sumOf { (1f - it).toDouble() }.toFloat() / 5f)
+    assertClose(globalOut[16], naiveExpectedTopHeavy(6, probs6P))
+  }
+
+  @Test
+  fun varianceGaussianWinProbAndPoissonBinomialFeaturesAreMonotonicExactAndPermutationInvariant() {
+    val oppOut = FloatArray(MultiplayerFeatures.OPP_DIM)
+    val globalOut = FloatArray(MultiplayerFeatures.GLOBAL_DIM)
+
+    // 1. Exact terminal step (1f / 0.5f / 0f) when myNextRemVar == 0f && oppRemVar == 0f.
+    val completeOpp200 =
+      OpponentSnapshot(openMask = 0, cappedUpper = 63, grandTotal = 200, soloExpectedRemaining = 0f)
+    MultiplayerFeatures.fillOpponent(completeOpp200, 201, 201f, 0, 0f, oppOut)
+    oppOut[26] shouldBe 0f
+    assertClose(oppOut[27], 1f / 5f)
+    oppOut[28] shouldBe 1f
+
+    MultiplayerFeatures.fillOpponent(completeOpp200, 200, 200f, 0, 0f, oppOut)
+    oppOut[27] shouldBe 0f
+    oppOut[28] shouldBe 0.5f
+
+    MultiplayerFeatures.fillOpponent(completeOpp200, 199, 199f, 0, 0f, oppOut)
+    assertClose(oppOut[27], -1f / 5f)
+    oppOut[28] shouldBe 0f
+
+    // 2P terminal tie -> approxFirstProb = 0.5, approxExpectedRankNorm = 0.5, TopHeavy = 0.5.
+    MultiplayerFeatures.fillGlobal(2, 200, 200f, 0, 0f, arrayOf(completeOpp200), 1, globalOut)
+    globalOut[14] shouldBe 0.5f
+    globalOut[15] shouldBe 0.5f
+    globalOut[16] shouldBe 0.5f
+
+    // 2. Mixed 3P endgame: I finished at 220 (myNextRemVar = 0), opp0 finished at 219 (p0 = 1f),
+    // opp1 still has CHANCE open at 195 + 23 = 218.
+    val oppDone219 =
+      OpponentSnapshot(openMask = 0, cappedUpper = 63, grandTotal = 219, soloExpectedRemaining = 0f)
+    val oppLive =
+      OpponentSnapshot(
+        openMask = 1 shl YahtzeeCategory.CHANCE.ordinal,
+        cappedUpper = 63,
+        grandTotal = 195,
+        soloExpectedRemaining = 23f,
+      )
+    MultiplayerFeatures.fillGlobal(
+      playerCount = 3,
+      myNextTotal = 220,
+      myNextProj = 220f,
+      myNextTurnsLeft = 0,
+      myNextRemVar = 0f,
+      opponents = arrayOf(oppDone219, oppLive),
+      oppCount = 2,
+      out = globalOut,
+    )
+    val pLive = expectedPairwiseWinProb(220, 220f, 0f, oppLive)
+    assertClose(globalOut[14], pLive) // 1.0 * pLive
+    assertClose(globalOut[15], (1f - pLive) / 2f) // (0 + (1 - pLive)) / 2
+    assertClose(globalOut[16], pLive * 1f + (1f - pLive) * (1f / 3f))
+
+    // 3. Strict monotonicity in myNextProj across early/mid-game 3P and 4P states.
+    val midMask =
+      (1 shl YahtzeeCategory.SIXES.ordinal) or
+        (1 shl YahtzeeCategory.LARGE_STRAIGHT.ordinal) or
+        (1 shl YahtzeeCategory.YAHTZEE.ordinal) or
+        (1 shl YahtzeeCategory.CHANCE.ordinal)
+    val midVar = YahtzeeDiceMath.remainingScoreVariance(midMask, 45)
+    val opps3P =
+      arrayOf(
+        OpponentSnapshot(midMask, 45, 130, 80f), // proj 210
+        OpponentSnapshot(
+          openMask =
+            (1 shl YahtzeeCategory.FOUR_OF_A_KIND.ordinal) or
+              (1 shl YahtzeeCategory.CHANCE.ordinal),
+          cappedUpper = 63,
+          grandTotal = 185,
+          soloExpectedRemaining = 40f,
+        ), // proj 225
+      )
+    val projGrid = floatArrayOf(150f, 185f, 210f, 225f, 250f, 290f)
+    var prevZ = Float.NEGATIVE_INFINITY
+    var prevPairP = -1f
+    var prevFirstP = -1f
+    var prevRankNorm = 2f
+    var prevTopHeavy = -1f
+    for (proj in projGrid) {
+      MultiplayerFeatures.fillOpponent(opps3P[0], 130, proj, 4, midVar, oppOut)
+      MultiplayerFeatures.fillGlobal(3, 130, proj, 4, midVar, opps3P, 2, globalOut)
+      (oppOut[27] > prevZ).shouldBeTrue()
+      (oppOut[28] > prevPairP).shouldBeTrue()
+      (globalOut[14] > prevFirstP).shouldBeTrue()
+      (globalOut[15] < prevRankNorm).shouldBeTrue()
+      (globalOut[16] > prevTopHeavy).shouldBeTrue()
+      prevZ = oppOut[27]
+      prevPairP = oppOut[28]
+      prevFirstP = globalOut[14]
+      prevRankNorm = globalOut[15]
+      prevTopHeavy = globalOut[16]
+    }
+
+    // Clamping at +/-5 sigma.
+    MultiplayerFeatures.fillOpponent(opps3P[0], 500, 1000f, 4, midVar, oppOut)
+    oppOut[27] shouldBe 1f
+    MultiplayerFeatures.fillOpponent(opps3P[0], 0, -500f, 4, midVar, oppOut)
+    oppOut[27] shouldBe -1f
+
+    // 4. Exact 4P Poisson-binomial verification and permutation invariance across all 6 orderings.
+    val opps4P =
+      arrayOf(
+        OpponentSnapshot(midMask, 45, 110, 80f), // proj 190
+        OpponentSnapshot(1 shl YahtzeeCategory.CHANCE.ordinal, 63, 200, 22f), // proj 222
+        OpponentSnapshot(YahtzeeDiceMath.ALL_OPEN_MASK, 0, 0, 245f), // proj 245
+      )
+    val expectedProbs4P =
+      FloatArray(3) { i -> expectedPairwiseWinProb(140, 220f, midVar, opps4P[i]) }
+    val expectedFirst4P = expectedProbs4P[0] * expectedProbs4P[1] * expectedProbs4P[2]
+    val expectedRank4P =
+      ((1f - expectedProbs4P[0]) + (1f - expectedProbs4P[1]) + (1f - expectedProbs4P[2])) / 3f
+    val expectedTopHeavy4P = naiveExpectedTopHeavy(4, expectedProbs4P)
+
+    val permutations =
+      arrayOf(
+        intArrayOf(0, 1, 2),
+        intArrayOf(0, 2, 1),
+        intArrayOf(1, 0, 2),
+        intArrayOf(1, 2, 0),
+        intArrayOf(2, 0, 1),
+        intArrayOf(2, 1, 0),
+      )
+    for (perm in permutations) {
+      val permuted = Array(3) { k -> opps4P[perm[k]] }
+      MultiplayerFeatures.fillGlobal(4, 140, 220f, 4, midVar, permuted, 3, globalOut)
+      assertClose(globalOut[14], expectedFirst4P)
+      assertClose(globalOut[15], expectedRank4P)
+      assertClose(globalOut[16], expectedTopHeavy4P)
+    }
   }
 
   @Test
@@ -308,6 +478,7 @@ class ExpertFeaturesTest {
       }
     }
 
+    val myRemVar = YahtzeeDiceMath.remainingScoreVariance(0x07, 18)
     for (playerCount in 2..6) {
       val oppCount = playerCount - 1
       val opps =
@@ -320,10 +491,19 @@ class ExpertFeaturesTest {
           )
         }
       for (opp in opps) {
-        MultiplayerFeatures.fillOpponent(opp, 140, 195f, 3, oppBuf)
+        MultiplayerFeatures.fillOpponent(opp, 140, 195f, 3, myRemVar, oppBuf)
         oppBuf.all { it.isFinite() }.shouldBeTrue()
       }
-      MultiplayerFeatures.fillGlobal(playerCount, 140, 195f, 3, opps, oppCount, globalBuf)
+      MultiplayerFeatures.fillGlobal(
+        playerCount,
+        140,
+        195f,
+        3,
+        myRemVar,
+        opps,
+        oppCount,
+        globalBuf,
+      )
       globalBuf.all { it.isFinite() }.shouldBeTrue()
     }
 
@@ -340,6 +520,68 @@ class ExpertFeaturesTest {
         soloExpectedRemaining = Float.NaN,
       )
     }
+    val dummyOpp = OpponentSnapshot(0, 0, 100, 0f)
+    shouldThrow<IllegalArgumentException> {
+      MultiplayerFeatures.fillOpponent(dummyOpp, 100, 100f, 0, -1f, oppBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      MultiplayerFeatures.fillOpponent(dummyOpp, 100, 100f, 0, Float.NaN, oppBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      MultiplayerFeatures.fillGlobal(2, 100, 100f, 0, -0.1f, arrayOf(dummyOpp), 1, globalBuf)
+    }
+    shouldThrow<IllegalArgumentException> {
+      MultiplayerFeatures.fillGlobal(
+        7,
+        100,
+        100f,
+        0,
+        0f,
+        Array(6) { dummyOpp },
+        6,
+        globalBuf,
+      )
+    }
+  }
+
+  private fun expectedPairwiseWinProb(
+    myNextTotal: Int,
+    myNextProj: Float,
+    myNextRemVar: Float,
+    opp: OpponentSnapshot,
+  ): Float {
+    val oppRemVar = YahtzeeDiceMath.remainingScoreVariance(opp.openMask, opp.cappedUpper)
+    if (myNextRemVar == 0f && oppRemVar == 0f) {
+      return when {
+        myNextTotal > opp.grandTotal -> 1f
+        myNextTotal == opp.grandTotal -> 0.5f
+        else -> 0f
+      }
+    }
+    val oppProj = opp.grandTotal + opp.soloExpectedRemaining
+    val z = ((myNextProj - oppProj) / sqrt(myNextRemVar + oppRemVar + 1.0f)).coerceIn(-5f, 5f)
+    return Activation.SIGMOID.apply(1.702f * z)
+  }
+
+  private fun naiveExpectedTopHeavy(playerCount: Int, winProbs: FloatArray): Float {
+    val oppCount = winProbs.size
+    val rewards = TopHeavyRewards.rankRewards(playerCount)
+    var expected = 0.0
+    val totalMasks = 1 shl oppCount
+    for (mask in 0 until totalMasks) {
+      var prob = 1.0
+      var losses = 0
+      for (j in 0 until oppCount) {
+        if ((mask and (1 shl j)) != 0) {
+          prob *= (1.0 - winProbs[j].toDouble())
+          losses += 1
+        } else {
+          prob *= winProbs[j].toDouble()
+        }
+      }
+      expected += prob * rewards[losses].toDouble()
+    }
+    return expected.toFloat()
   }
 
   private fun assertClose(actual: Float, expected: Float) {

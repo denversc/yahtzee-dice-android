@@ -1,5 +1,8 @@
 package com.yahtzeedice.app.bot.expert
 
+import com.yahtzeedice.app.engine.YahtzeeRules
+import kotlin.math.sqrt
+
 /**
  * 25-dimensional feature extractor for Stage 1 Solo value network (`V_solo(openMask,
  * cappedUpper)`).
@@ -85,13 +88,19 @@ data class OpponentSnapshot(
       "soloExpectedRemaining must be finite, got $soloExpectedRemaining"
     }
   }
+
+  /** Precomputed remaining-score variance for this opponent snapshot. */
+  val remainingScoreVariance: Float = YahtzeeDiceMath.remainingScoreVariance(openMask, cappedUpper)
+
+  /** Precomputed remaining-score standard deviation for this opponent snapshot. */
+  val remainingScoreStd: Float = sqrt(remainingScoreVariance)
 }
 
 /** Feature extractors for the Stage 2 DeepSets multiplayer utility network (`W_multi`). */
 object MultiplayerFeatures {
-  const val SELF_DIM: Int = 28
-  const val OPP_DIM: Int = 26
-  const val GLOBAL_DIM: Int = 14
+  const val SELF_DIM: Int = 29
+  const val OPP_DIM: Int = 29
+  const val GLOBAL_DIM: Int = 17
 
   private const val UPPER_CAP_F: Float = 63f
   private const val TOTAL_CATS_F: Float = 13f
@@ -99,6 +108,9 @@ object MultiplayerFeatures {
   private const val REMAINING_SCALE_F: Float = 250f
   private const val MARGIN_SCALE_F: Float = 100f
   private const val MAX_PLAYERS_F: Float = 6f
+  private const val REM_STD_SCALE_F: Float = 45f
+  private const val Z_SCORE_CLAMP_F: Float = 5f
+  private const val GAUSSIAN_SIGMOID_K: Float = 1.702f
 
   /** Fills `out[0 until SELF_DIM]` with normalized self afterstate features. */
   fun fillSelf(
@@ -119,6 +131,7 @@ object MultiplayerFeatures {
     out[25] = grandTotal / SCORE_SCALE_F
     out[26] = soloExpectedRemaining / REMAINING_SCALE_F
     out[27] = (grandTotal + soloExpectedRemaining) / SCORE_SCALE_F
+    out[28] = sqrt(YahtzeeDiceMath.remainingScoreVariance(openMask, cappedUpper)) / REM_STD_SCALE_F
   }
 
   /** Fills `out[0 until OPP_DIM]` with normalized features for [opp] relative to our afterstate. */
@@ -127,12 +140,16 @@ object MultiplayerFeatures {
     myNextTotal: Int,
     myNextProj: Float,
     myNextTurnsLeft: Int,
+    myNextRemVar: Float,
     out: FloatArray,
   ) {
     require(myNextTurnsLeft in 0..YahtzeeDiceMath.CATEGORY_COUNT) {
       "myNextTurnsLeft must be in 0..${YahtzeeDiceMath.CATEGORY_COUNT}, got $myNextTurnsLeft"
     }
     require(myNextProj.isFinite()) { "myNextProj must be finite, got $myNextProj" }
+    require(myNextRemVar.isFinite() && myNextRemVar >= 0f) {
+      "myNextRemVar must be finite and non-negative, got $myNextRemVar"
+    }
     require(out.size >= OPP_DIM) {
       "out length (${out.size}) < MultiplayerFeatures.OPP_DIM ($OPP_DIM)"
     }
@@ -145,6 +162,10 @@ object MultiplayerFeatures {
     val maxRemUpper = YahtzeeDiceMath.maxRemainingUpperTable[mask]
     val oppTurnsLeft = YahtzeeDiceMath.openCountTable[mask]
     val oppProj = opp.grandTotal + opp.soloExpectedRemaining
+    val oppRemVar = opp.remainingScoreVariance
+    val zScore = computeZScore(myNextProj, oppProj, myNextRemVar, oppRemVar)
+    val pairwiseWinProb =
+      computePairwiseWinProb(myNextTotal, opp.grandTotal, myNextRemVar, oppRemVar, zScore)
 
     out[13] = opp.cappedUpper / UPPER_CAP_F
     out[14] = if (opp.cappedUpper >= YahtzeeDiceMath.UPPER_BONUS_CAP) 1f else 0f
@@ -159,6 +180,9 @@ object MultiplayerFeatures {
     out[23] = if (myNextTotal > opp.grandTotal) 1f else 0f
     out[24] = if (myNextTotal == opp.grandTotal) 1f else 0f
     out[25] = if (oppTurnsLeft > myNextTurnsLeft) 1f else 0f
+    out[26] = opp.remainingScoreStd / REM_STD_SCALE_F
+    out[27] = zScore / Z_SCORE_CLAMP_F
+    out[28] = pairwiseWinProb
   }
 
   /** Fills `out[0 until GLOBAL_DIM]` with normalized global scoreboard and rank features. */
@@ -167,12 +191,13 @@ object MultiplayerFeatures {
     myNextTotal: Int,
     myNextProj: Float,
     myNextTurnsLeft: Int,
+    myNextRemVar: Float,
     opponents: Array<OpponentSnapshot>,
     oppCount: Int,
     out: FloatArray,
   ) {
-    require(playerCount >= TopHeavyRewards.MIN_PLAYERS) {
-      "playerCount must be at least ${TopHeavyRewards.MIN_PLAYERS}, got $playerCount"
+    require(playerCount in TopHeavyRewards.MIN_PLAYERS..YahtzeeRules.MAX_PLAYERS) {
+      "playerCount must be in ${TopHeavyRewards.MIN_PLAYERS}..${YahtzeeRules.MAX_PLAYERS}, got $playerCount"
     }
     require(oppCount == playerCount - 1) {
       "oppCount ($oppCount) must equal playerCount - 1 (${playerCount - 1})"
@@ -184,6 +209,9 @@ object MultiplayerFeatures {
       "myNextTurnsLeft must be in 0..${YahtzeeDiceMath.CATEGORY_COUNT}, got $myNextTurnsLeft"
     }
     require(myNextProj.isFinite()) { "myNextProj must be finite, got $myNextProj" }
+    require(myNextRemVar.isFinite() && myNextRemVar >= 0f) {
+      "myNextRemVar must be finite and non-negative, got $myNextRemVar"
+    }
     require(out.size >= GLOBAL_DIM) {
       "out length (${out.size}) < MultiplayerFeatures.GLOBAL_DIM ($GLOBAL_DIM)"
     }
@@ -204,6 +232,15 @@ object MultiplayerFeatures {
 
     var currentRankZeroBased = 0f
     var projRankZeroBased = 0f
+
+    // Exact Poisson-binomial DP over k = 0..5 opponents finishing ahead of us (zero allocations).
+    var dp0 = 1f
+    var dp1 = 0f
+    var dp2 = 0f
+    var dp3 = 0f
+    var dp4 = 0f
+    var dp5 = 0f
+    var sumOppBeatProb = 0f
 
     for (i in 0 until oppCount) {
       val opp = opponents[i]
@@ -246,7 +283,26 @@ object MultiplayerFeatures {
           closestBehindProj = oppProj
         }
       }
+
+      val oppRemVar = opp.remainingScoreVariance
+      val zScore = computeZScore(myNextProj, oppProj, myNextRemVar, oppRemVar)
+      val pWin = computePairwiseWinProb(myNextTotal, oppTotal, myNextRemVar, oppRemVar, zScore)
+      val qLose = 1f - pWin
+      sumOppBeatProb += qLose
+      dp5 = dp5 * pWin + dp4 * qLose
+      dp4 = dp4 * pWin + dp3 * qLose
+      dp3 = dp3 * pWin + dp2 * qLose
+      dp2 = dp2 * pWin + dp1 * qLose
+      dp1 = dp1 * pWin + dp0 * qLose
+      dp0 *= pWin
     }
+
+    var approxExpectedTopHeavy = dp0 * TopHeavyRewards.rankReward(playerCount, 0)
+    if (oppCount >= 1) approxExpectedTopHeavy += dp1 * TopHeavyRewards.rankReward(playerCount, 1)
+    if (oppCount >= 2) approxExpectedTopHeavy += dp2 * TopHeavyRewards.rankReward(playerCount, 2)
+    if (oppCount >= 3) approxExpectedTopHeavy += dp3 * TopHeavyRewards.rankReward(playerCount, 3)
+    if (oppCount >= 4) approxExpectedTopHeavy += dp4 * TopHeavyRewards.rankReward(playerCount, 4)
+    if (oppCount >= 5) approxExpectedTopHeavy += dp5 * TopHeavyRewards.rankReward(playerCount, 5)
 
     val denomRanks = (playerCount - 1).toFloat()
     out[0] = playerCount / MAX_PLAYERS_F
@@ -263,5 +319,36 @@ object MultiplayerFeatures {
     out[11] = if (hasBehindProj) (myNextProj - closestBehindProj) / MARGIN_SCALE_F else 0f
     out[12] = currentRankZeroBased / denomRanks
     out[13] = projRankZeroBased / denomRanks
+    out[14] = dp0
+    out[15] = sumOppBeatProb / denomRanks
+    out[16] = approxExpectedTopHeavy
   }
+
+  private fun computeZScore(
+    myNextProj: Float,
+    oppProj: Float,
+    myNextRemVar: Float,
+    oppRemVar: Float,
+  ): Float =
+    ((myNextProj - oppProj) / sqrt(myNextRemVar + oppRemVar + 1.0f)).coerceIn(
+      -Z_SCORE_CLAMP_F,
+      Z_SCORE_CLAMP_F,
+    )
+
+  private fun computePairwiseWinProb(
+    myNextTotal: Int,
+    oppTotal: Int,
+    myNextRemVar: Float,
+    oppRemVar: Float,
+    zScore: Float,
+  ): Float =
+    if (myNextRemVar == 0f && oppRemVar == 0f) {
+      when {
+        myNextTotal > oppTotal -> 1f
+        myNextTotal == oppTotal -> 0.5f
+        else -> 0f
+      }
+    } else {
+      Activation.SIGMOID.apply(GAUSSIAN_SIGMOID_K * zScore)
+    }
 }

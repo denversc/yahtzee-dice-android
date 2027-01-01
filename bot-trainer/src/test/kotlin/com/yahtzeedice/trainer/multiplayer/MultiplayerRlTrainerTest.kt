@@ -344,8 +344,9 @@ class MultiplayerRlTrainerTest {
           for (c in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
             round13Afterstate.selfFeatures[c] shouldBe 0f
           }
-          // Self soloExpectedRemaining (index 26) must be 0f when finished.
+          // Self soloExpectedRemaining (index 26) and remStd (index 28) must be 0f when finished.
           round13Afterstate.selfFeatures[26] shouldBe 0f
+          round13Afterstate.selfFeatures[28] shouldBe 0f
           // Global myNextTurnsLeft/13 (index 3) is 0f, allOpponentsComplete (index 4) is 0f.
           round13Afterstate.globalFeatures[3] shouldBe 0f
           round13Afterstate.globalFeatures[4] shouldBe 0f
@@ -753,7 +754,7 @@ class MultiplayerRlTrainerTest {
     run1.finalIterBce shouldBeGreaterThan 0.0
     run1.config shouldBe smokeConfig
 
-    // 3. Architecture matches SMOKE preset (oppEncoder: 26 -> 16 -> 16, head: 74 -> 32 -> 32 -> 1)
+    // 3. Architecture matches SMOKE preset (oppEncoder: 29 -> 16 -> 16, head: 78 -> 32 -> 32 -> 1)
     run1.bestModel.selfDim shouldBe MultiplayerFeatures.SELF_DIM
     run1.bestModel.oppDim shouldBe MultiplayerFeatures.OPP_DIM
     run1.bestModel.globalDim shouldBe MultiplayerFeatures.GLOBAL_DIM
@@ -873,6 +874,7 @@ class MultiplayerRlTrainerTest {
               soloScratch.mlpScratchB,
             )
           val myProj = myTotal + mySoloRem
+          val myRemVar = YahtzeeDiceMath.remainingScoreVariance(myMask, myUpper)
           val oppSnaps =
             engineState.players.indices
               .filter { it != seatIndex }
@@ -898,7 +900,14 @@ class MultiplayerRlTrainerTest {
           val oppFeats =
             Array(oppSnaps.size) { k ->
               FloatArray(MultiplayerFeatures.OPP_DIM).also { buf ->
-                MultiplayerFeatures.fillOpponent(oppSnaps[k], myTotal, myProj, myTurnsLeft, buf)
+                MultiplayerFeatures.fillOpponent(
+                  oppSnaps[k],
+                  myTotal,
+                  myProj,
+                  myTurnsLeft,
+                  myRemVar,
+                  buf,
+                )
               }
             }
           val globalFeat = FloatArray(MultiplayerFeatures.GLOBAL_DIM)
@@ -907,6 +916,7 @@ class MultiplayerRlTrainerTest {
             myTotal,
             myProj,
             myTurnsLeft,
+            myRemVar,
             oppSnaps,
             oppSnaps.size,
             globalFeat,
@@ -1134,16 +1144,239 @@ class MultiplayerRlTrainerTest {
     }
 
     val thorough = MultiplayerRlConfig.THOROUGH
+    thorough.oppEncoderHiddenDims shouldBe listOf(64, 64)
+    thorough.headHiddenDims shouldBe listOf(160, 160)
     thorough.warmStartGames shouldBe 60_000
-    thorough.warmStartEpochs shouldBe 14
+    thorough.warmStartEpochs shouldBe 16
+    thorough.warmStartMaxLr shouldBe 2e-3f
+    thorough.warmStartMinLr shouldBe 1e-4f
     thorough.rlIterations shouldBe 20
     thorough.gamesPerIteration shouldBe 14_000
     thorough.replayWindowIterations shouldBe 4
     thorough.epochsPerIteration shouldBe 3
+    thorough.batchSize shouldBe 1024
+    thorough.rlMaxLr shouldBe 4e-4f
+    thorough.rlMinLr shouldBe 2e-5f
+    thorough.weightDecay shouldBe 1e-4f
+    thorough.maxGradNorm shouldBe 3.0f
+    thorough.tdLambda shouldBe 0.85f
+    thorough.initialExplorationNoise shouldBe 0.02f
+    thorough.finalExplorationNoise shouldBe 0.002f
+    thorough.initialEpsilonRandom shouldBe 0.025f
+    thorough.finalEpsilonRandom shouldBe 0.002f
     thorough.valEveryIters shouldBe 2
-    thorough.valPairedGames2p shouldBe 1_000
-    thorough.valPairedGames4p shouldBe 500
+    thorough.valPairedGames2p shouldBe 1_600
+    thorough.valPairedGames4p shouldBe 600
     thorough.workerCount shouldBe Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
+  }
+
+  @Test
+  fun stage2aWarmStartSelectorMixesHalfCleanAndHalfExploredSolo() {
+    val soloModel = createTestSoloModel(seed = 3131L)
+    val cleanSolo = SeatPolicy.SoloExpectedScore(soloModel = soloModel, noiseStdPoints = 0f)
+    val explored =
+      Array(MultiplayerRlTrainer.WARMSTART_EXPLORE_NOISE_STDS.size) { idx ->
+        SeatPolicy.SoloExpectedScore(
+          soloModel = soloModel,
+          noiseStdPoints = MultiplayerRlTrainer.WARMSTART_EXPLORE_NOISE_STDS[idx],
+        )
+      }
+    val rng = DeterministicRng(777_123L)
+    val n = 20_000
+    var cleanCount = 0
+    val countsByStd = LinkedHashMap<Float, Int>()
+    for (i in 0 until n) {
+      val picked =
+        MultiplayerRlTrainer.selectWarmStartLearnerPolicy(rng, cleanSolo, explored)
+          as SeatPolicy.SoloExpectedScore
+      if (picked.noiseStdPoints == 0f) {
+        cleanCount += 1
+      } else {
+        countsByStd[picked.noiseStdPoints] = (countsByStd[picked.noiseStdPoints] ?: 0) + 1
+      }
+    }
+    (cleanCount.toDouble() / n) shouldBe (0.50 plusOrMinus 0.015)
+    countsByStd.keys shouldBe setOf(4f, 8f, 14f)
+    for (std in MultiplayerRlTrainer.WARMSTART_EXPLORE_NOISE_STDS) {
+      (countsByStd.getValue(std).toDouble() / n) shouldBe ((0.50 / 3.0) plusOrMinus 0.015)
+    }
+  }
+
+  @Test
+  fun simulateBatchGamesTracksAllCurrentModelSeatsInSelfPlayAndOnlyLearnerSeatInWarmStart() {
+    val soloModel = createTestSoloModel(seed = 4141L)
+    val currentModel = createTestMultiModel(seed = 4142L)
+    val leagueModel = createTestMultiModel(seed = 4143L)
+    val soloPredTable = precomputeSoloPredTable(soloModel, workerCount = 2)
+
+    val gameCount = 120
+    val warmPool = MixedOpponentPool(soloModel = soloModel)
+    val cleanSolo = SeatPolicy.SoloExpectedScore(soloModel = soloModel, noiseStdPoints = 0f)
+    val warmSamples =
+      MultiplayerRlTrainer.simulateBatchGames(
+        gameCount = gameCount,
+        baseSeed = 515_151L,
+        pool = warmPool,
+        learnerPolicy = cleanSolo,
+        soloModel = soloModel,
+        targetModel = null,
+        tdLambda = 1.0f,
+        workerCount = 2,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = soloPredTable,
+      )
+    // Single tracked seat per game -> 12 or 13 afterstates per game.
+    val warmSamplesPerGame = warmSamples.size.toDouble() / gameCount
+    warmSamplesPerGame.shouldBeBetween(12.0, 13.0, 0.0)
+
+    // Self-play with currentModel in MixedOpponentPool: tracks learnerSeat + every opponent seat
+    // running currentModel (35% of avg 2.4 opponent seats -> ~1.84 seats/game -> ~23 samples/game).
+    val rlPool =
+      MixedOpponentPool(
+        soloModel = soloModel,
+        leagueCheckpoints = listOf(leagueModel),
+        currentModel = currentModel,
+      )
+    val learnerPolicy =
+      SeatPolicy.LearnerMultiplayer(
+        multiModel = currentModel,
+        soloModel = soloModel,
+        explorationNoise = 0.01f,
+        epsilonRandomAction = 0.01f,
+      )
+    val rlSamples =
+      MultiplayerRlTrainer.simulateBatchGames(
+        gameCount = gameCount,
+        baseSeed = 515_151L,
+        pool = rlPool,
+        learnerPolicy = learnerPolicy,
+        soloModel = soloModel,
+        targetModel = currentModel,
+        tdLambda = 0.85f,
+        workerCount = 2,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = soloPredTable,
+      )
+    val rlSamplesPerGame = rlSamples.size.toDouble() / gameCount
+    (rlSamplesPerGame > 18.0).shouldBeTrue()
+    (rlSamplesPerGame < 29.0).shouldBeTrue()
+
+    // Also verify when targetModel != currentModel (different reference), only learnerSeat is
+    // tracked (proving past league checkpoints are never erroneously tracked).
+    val distinctTargetSamples =
+      MultiplayerRlTrainer.simulateBatchGames(
+        gameCount = gameCount,
+        baseSeed = 515_151L,
+        pool = rlPool,
+        learnerPolicy = learnerPolicy,
+        soloModel = soloModel,
+        targetModel = leagueModel,
+        tdLambda = 0.85f,
+        workerCount = 2,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = soloPredTable,
+      )
+    // leagueModel is sampled at 15% of opponent seats (~1.36 seats/game), strictly fewer than
+    // currentModel's 35% (~1.84 seats/game).
+    (distinctTargetSamples.size < rlSamples.size).shouldBeTrue()
+  }
+
+  @Test
+  fun cleanLeagueGatingRejectsWeakCheckpointsAndFallsBackAtIter2WhenEmpty() {
+    // Disabled league (maxLeagueSize == 0) always returns false.
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 0,
+        iter = 0,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.60,
+      )
+      .shouldBeFalse()
+
+    // Stage 2a warm-start (iter 0): rejected below 0.48, admitted at >= 0.48.
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = 0,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.4799,
+      )
+      .shouldBeFalse()
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = 0,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.48,
+      )
+      .shouldBeTrue()
+
+    // Empty league at iter 1: only admitted if >= 0.48.
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = 1,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.44,
+      )
+      .shouldBeFalse()
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = 1,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.49,
+      )
+      .shouldBeTrue()
+
+    // Empty league at iter >= 2: fallback admits even if < 0.48 so league is seeded.
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 0,
+        maxLeagueSize = 8,
+        iter = 2,
+        lastLeagueAddIter = -3,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.41,
+      )
+      .shouldBeTrue()
+
+    // Non-empty league: requires BOTH cadence (iter - lastLeagueAddIter >= leagueAddEveryIters)
+    // AND val2pVsSolo >= 0.48.
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 1,
+        maxLeagueSize = 8,
+        iter = 2,
+        lastLeagueAddIter = 0,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.55,
+      )
+      .shouldBeFalse()
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 1,
+        maxLeagueSize = 8,
+        iter = 4,
+        lastLeagueAddIter = 0,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.47,
+      )
+      .shouldBeFalse()
+    MultiplayerRlTrainer.shouldAddCheckpointToLeague(
+        leagueSize = 1,
+        maxLeagueSize = 8,
+        iter = 4,
+        lastLeagueAddIter = 0,
+        leagueAddEveryIters = 3,
+        val2pVsSolo = 0.48,
+      )
+      .shouldBeTrue()
   }
 
   @Test

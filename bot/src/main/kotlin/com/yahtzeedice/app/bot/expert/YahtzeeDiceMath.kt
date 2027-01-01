@@ -27,8 +27,26 @@ object YahtzeeDiceMath {
 
   private const val ORDERED_DICE_COUNT: Int = 7776 // 6^5
   private const val UPPER_MASK_BITS: Int = 0x3F
+  private const val UPPER_BONUS_VARIANCE: Float = 280.0f
+  private const val REMAINING_VARIANCE_SCALE: Float = 1.45f
   private val FACTORIALS: IntArray = intArrayOf(1, 1, 2, 6, 24, 120)
   private val POWERS_OF_SIX: IntArray = intArrayOf(1, 6, 36, 216, 1296, 7776)
+  private val CATEGORY_BASE_VARIANCE: FloatArray =
+    floatArrayOf(
+      1.5f, // ONES
+      5.0f, // TWOS
+      11.0f, // THREES
+      20.0f, // FOURS
+      31.0f, // FIVES
+      45.0f, // SIXES
+      36.0f, // THREE_OF_A_KIND
+      80.0f, // FOUR_OF_A_KIND
+      75.0f, // FULL_HOUSE
+      85.0f, // SMALL_STRAIGHT
+      210.0f, // LARGE_STRAIGHT
+      110.0f, // YAHTZEE
+      12.0f, // CHANCE
+    )
 
   /** All 252 sorted 5-dice multisets (`d0 <= d1 <= d2 <= d3 <= d4`, each in `1..6`). */
   val diceOutcomes: Array<IntArray>
@@ -74,6 +92,12 @@ object YahtzeeDiceMath {
    * given `cappedUpper`.
    */
   val maxRemainingTotalTable: IntArray
+
+  /**
+   * Precomputed sum of per-category base score variances across all open categories in `openMask`.
+   * Use [remainingScoreVariance] to include upper-bonus variance and full-game scaling.
+   */
+  val openCategoryVarianceTable: FloatArray
 
   private val orderedDiceToIndex: IntArray
   private val nonFullHoldsTable: Array<IntArray>
@@ -259,6 +283,7 @@ object YahtzeeDiceMath {
     maxRemainingUpperTable = IntArray(MASK_COUNT)
     closedUpperParTable = IntArray(MASK_COUNT)
     maxRemainingTotalTable = IntArray(MASK_COUNT)
+    openCategoryVarianceTable = FloatArray(MASK_COUNT)
 
     val maxCategoryScore = IntArray(CATEGORY_COUNT) { c -> achievableScoresByCategory[c].last() }
 
@@ -280,12 +305,15 @@ object YahtzeeDiceMath {
       closedUpperParTable[mask] = closedPar
 
       var maxTotal = 0
+      var openVariance = 0f
       for (c in 0 until CATEGORY_COUNT) {
         if ((mask and (1 shl c)) != 0) {
           maxTotal += maxCategoryScore[c]
+          openVariance += CATEGORY_BASE_VARIANCE[c]
         }
       }
       maxRemainingTotalTable[mask] = maxTotal
+      openCategoryVarianceTable[mask] = openVariance
     }
   }
 
@@ -448,6 +476,34 @@ object YahtzeeDiceMath {
         0
       }
     return maxRemainingTotalTable[openMask] + bonus
+  }
+
+  /**
+   * Approximate remaining-score variance from ([openMask], [cappedUpper]), returning exact `0.0f`
+   * when `openMask == 0`.
+   *
+   * Adds upper-bonus variance when the +35 upper bonus is still unclinched and reachable, scaled to
+   * match full-game Yahtzee score spread (~38-pt start-of-game standard deviation) while decaying
+   * smoothly to `0.0f` at game end.
+   */
+  fun remainingScoreVariance(openMask: Int, cappedUpper: Int): Float {
+    require(openMask in 0..ALL_OPEN_MASK) {
+      "openMask must be in 0..$ALL_OPEN_MASK, got $openMask"
+    }
+    require(cappedUpper in 0..UPPER_BONUS_CAP) {
+      "cappedUpper must be in 0..$UPPER_BONUS_CAP, got $cappedUpper"
+    }
+    if (openMask == 0) return 0.0f
+    val bonusVar =
+      if (
+        cappedUpper < UPPER_BONUS_CAP &&
+          cappedUpper + maxRemainingUpperTable[openMask] >= UPPER_BONUS_CAP
+      ) {
+        UPPER_BONUS_VARIANCE
+      } else {
+        0.0f
+      }
+    return (openCategoryVarianceTable[openMask] + bonusVar) * REMAINING_VARIANCE_SCALE
   }
 
   private fun generateMultisets(

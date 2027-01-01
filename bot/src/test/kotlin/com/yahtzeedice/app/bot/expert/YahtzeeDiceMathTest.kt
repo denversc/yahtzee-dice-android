@@ -272,6 +272,53 @@ class YahtzeeDiceMathTest {
     YahtzeeDiceMath.upperBonusDelta(55, YahtzeeCategory.SIXES.ordinal, 6) shouldBe 0
     YahtzeeDiceMath.upperBonusDelta(63, YahtzeeCategory.SIXES.ordinal, 18) shouldBe 0
     YahtzeeDiceMath.upperBonusDelta(55, YahtzeeCategory.CHANCE.ordinal, 25) shouldBe 0
+
+    // Remaining-score variance table & helper.
+    val eps = 1e-4f
+    YahtzeeDiceMath.openCategoryVarianceTable.size shouldBe YahtzeeDiceMath.MASK_COUNT
+    YahtzeeDiceMath.openCategoryVarianceTable[0] shouldBe 0f
+    (abs(YahtzeeDiceMath.openCategoryVarianceTable[YahtzeeDiceMath.ALL_OPEN_MASK] - 721.5f) <= eps)
+      .shouldBeTrue()
+    // Start of game: (721.5 + 280.0) * 1.45 = 1452.175 -> std dev ~ 38.11 pts.
+    (abs(YahtzeeDiceMath.remainingScoreVariance(YahtzeeDiceMath.ALL_OPEN_MASK, 0) - 1452.175f) <=
+        eps)
+      .shouldBeTrue()
+    // Upper bonus already clinched: 721.5 * 1.45 = 1046.175.
+    (abs(YahtzeeDiceMath.remainingScoreVariance(YahtzeeDiceMath.ALL_OPEN_MASK, 63) - 1046.175f) <=
+        eps)
+      .shouldBeTrue()
+    // Terminal openMask == 0 always has exact 0.0f variance.
+    YahtzeeDiceMath.remainingScoreVariance(0, 0) shouldBe 0.0f
+    YahtzeeDiceMath.remainingScoreVariance(0, 40) shouldBe 0.0f
+    YahtzeeDiceMath.remainingScoreVariance(0, 63) shouldBe 0.0f
+    // Reachable unclinched bonus adds +280; unreachable bonus does not.
+    (abs(YahtzeeDiceMath.remainingScoreVariance(sixesOnly, 40) - (45.0f + 280.0f) * 1.45f) <= eps)
+      .shouldBeTrue()
+    (abs(YahtzeeDiceMath.remainingScoreVariance(sixesOnly, 32) - 45.0f * 1.45f) <= eps)
+      .shouldBeTrue()
+    (abs(YahtzeeDiceMath.remainingScoreVariance(sixesOnly, 63) - 45.0f * 1.45f) <= eps)
+      .shouldBeTrue()
+    val expectedBaseVars =
+      floatArrayOf(
+        1.5f,
+        5.0f,
+        11.0f,
+        20.0f,
+        31.0f,
+        45.0f,
+        36.0f,
+        80.0f,
+        75.0f,
+        85.0f,
+        210.0f,
+        110.0f,
+        12.0f,
+      )
+    for (c in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+      YahtzeeDiceMath.openCategoryVarianceTable[1 shl c] shouldBe expectedBaseVars[c]
+    }
+    shouldThrow<IllegalArgumentException> { YahtzeeDiceMath.remainingScoreVariance(-1, 0) }
+    shouldThrow<IllegalArgumentException> { YahtzeeDiceMath.remainingScoreVariance(0, 64) }
   }
 
   @Test
@@ -296,6 +343,18 @@ class YahtzeeDiceMathTest {
       floatArrayOf(1f, 15f / 31f, 7f / 31f, 3f / 31f, 1f / 31f, 0f),
       eps,
     )
+
+    // Verify allocation-free rankReward(n, rank) matches rankRewards(n)[rank] across cached &
+    // uncached player counts.
+    for (n in 2..8) {
+      val vec = TopHeavyRewards.rankRewards(n)
+      for (r in 0 until n) {
+        (abs(TopHeavyRewards.rankReward(n, r) - vec[r]) <= eps).shouldBeTrue()
+      }
+    }
+    shouldThrow<IllegalArgumentException> { TopHeavyRewards.rankReward(1, 0) }
+    shouldThrow<IllegalArgumentException> { TopHeavyRewards.rankReward(4, -1) }
+    shouldThrow<IllegalArgumentException> { TopHeavyRewards.rankReward(4, 4) }
 
     // 2P tie -> [0.5, 0.5]
     assertFloatArrayClose(

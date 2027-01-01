@@ -977,6 +977,7 @@ object ExpertTurnEvaluator {
     scratch: MultiplayerEvalScratch,
   ): Float {
     val myNextProj = nextTotal + nextSoloRemaining
+    val myNextRemVar = YahtzeeDiceMath.remainingScoreVariance(nextMask, nextUpper)
     MultiplayerFeatures.fillSelf(
       openMask = nextMask,
       cappedUpper = nextUpper,
@@ -990,6 +991,7 @@ object ExpertTurnEvaluator {
         myNextTotal = nextTotal,
         myNextProj = myNextProj,
         myNextTurnsLeft = myNextTurnsLeft,
+        myNextRemVar = myNextRemVar,
         out = scratch.oppFeatures[i],
       )
     }
@@ -998,6 +1000,7 @@ object ExpertTurnEvaluator {
       myNextTotal = nextTotal,
       myNextProj = myNextProj,
       myNextTurnsLeft = myNextTurnsLeft,
+      myNextRemVar = myNextRemVar,
       opponents = opponents,
       oppCount = oppCount,
       out = scratch.globalFeatures,

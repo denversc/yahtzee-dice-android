@@ -36,6 +36,20 @@ object TopHeavyRewards {
     return cached?.copyOf() ?: buildRankRewards(playerCount)
   }
 
+  /** Allocation-free reward lookup for 0-based finish [rank] in `0 until playerCount`. */
+  fun rankReward(playerCount: Int, rank: Int): Float {
+    require(playerCount >= MIN_PLAYERS) {
+      "playerCount must be at least $MIN_PLAYERS, got $playerCount"
+    }
+    require(rank in 0 until playerCount) { "rank must be in 0 until $playerCount, got $rank" }
+    val cached = precomputedRankRewards.getOrNull(playerCount)
+    if (cached != null) return cached[rank]
+    val minRaw = ALPHA.pow(playerCount - 1)
+    val denom = 1.0 - minRaw
+    val raw = ALPHA.pow(rank)
+    return ((raw - minRaw) / denom).toFloat()
+  }
+
   /**
    * Computes exact `TopHeavy` terminal rewards for all players in [finalScores], splitting tied
    * rank rewards evenly across tied players.
