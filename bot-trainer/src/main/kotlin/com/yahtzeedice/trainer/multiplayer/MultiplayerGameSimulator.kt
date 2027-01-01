@@ -677,7 +677,6 @@ object MultiplayerGameSimulator {
             val myNextTotal = grandTotal[p]
             val myNextSoloRem = cachedSoloRem[p]
             val myNextProj = myNextTotal + myNextSoloRem
-            val myNextRemVar = YahtzeeDiceMath.remainingScoreVariance(openMask[p], cappedUpper[p])
 
             var oppIdx = 0
             for (j in 0 until playerCount) {
@@ -703,7 +702,6 @@ object MultiplayerGameSimulator {
                     myNextTotal = myNextTotal,
                     myNextProj = myNextProj,
                     myNextTurnsLeft = myNextTurnsLeft,
-                    myNextRemVar = myNextRemVar,
                     out = buf,
                   )
                 }
@@ -714,7 +712,6 @@ object MultiplayerGameSimulator {
               myNextTotal = myNextTotal,
               myNextProj = myNextProj,
               myNextTurnsLeft = myNextTurnsLeft,
-              myNextRemVar = myNextRemVar,
               opponents = oppSnapshotsBuf,
               oppCount = oppCount,
               out = globalFeat,

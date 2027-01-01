@@ -112,6 +112,17 @@ object MultiplayerFeatures {
   private const val REM_STD_SCALE_F: Float = 45f
   private const val Z_SCORE_CLAMP_F: Float = 5f
   private const val GAUSSIAN_SIGMOID_K: Float = 1.702f
+  private const val TURN_VARIANCE_PER_TURN: Float = 115.0f
+
+  /**
+   * Category-invariant remaining-score variance proxy for Gaussian win-probability estimation.
+   *
+   * Returns `0f` at game end (`turnsLeft <= 0`) and `1495f` (`std ≈ 38.66`) at Round 0 (`13` turns
+   * left), keeping `zScore`, `pairwiseWinProb`, and `approxExpectedTopHeavy` strictly monotonic in
+   * `myNextProj` across all open categories on the same turn while `selfFeatures[28]` and
+   * `oppFeatures[26]` continue to expose exact category-specific remaining standard deviation.
+   */
+  fun baseTurnVariance(turnsLeft: Int): Float = turnsLeft.coerceAtLeast(0) * TURN_VARIANCE_PER_TURN
 
   /** Fills `out[0 until SELF_DIM]` with normalized self afterstate features. */
   fun fillSelf(
@@ -141,16 +152,12 @@ object MultiplayerFeatures {
     myNextTotal: Int,
     myNextProj: Float,
     myNextTurnsLeft: Int,
-    myNextRemVar: Float,
     out: FloatArray,
   ) {
     require(myNextTurnsLeft in 0..YahtzeeDiceMath.CATEGORY_COUNT) {
       "myNextTurnsLeft must be in 0..${YahtzeeDiceMath.CATEGORY_COUNT}, got $myNextTurnsLeft"
     }
     require(myNextProj.isFinite()) { "myNextProj must be finite, got $myNextProj" }
-    require(myNextRemVar.isFinite() && myNextRemVar >= 0f) {
-      "myNextRemVar must be finite and non-negative, got $myNextRemVar"
-    }
     require(out.size >= OPP_DIM) {
       "out length (${out.size}) < MultiplayerFeatures.OPP_DIM ($OPP_DIM)"
     }
@@ -163,10 +170,11 @@ object MultiplayerFeatures {
     val maxRemUpper = YahtzeeDiceMath.maxRemainingUpperTable[mask]
     val oppTurnsLeft = YahtzeeDiceMath.openCountTable[mask]
     val oppProj = opp.grandTotal + opp.soloExpectedRemaining
-    val oppRemVar = opp.remainingScoreVariance
-    val zScore = computeZScore(myNextProj, oppProj, myNextRemVar, oppRemVar)
+    val myBaseVar = baseTurnVariance(myNextTurnsLeft)
+    val oppBaseVar = baseTurnVariance(oppTurnsLeft)
+    val zScore = computeZScore(myNextProj, oppProj, myBaseVar, oppBaseVar)
     val pairwiseWinProb =
-      computePairwiseWinProb(myNextTotal, opp.grandTotal, myNextRemVar, oppRemVar, zScore)
+      computePairwiseWinProb(myNextTotal, opp.grandTotal, myBaseVar, oppBaseVar, zScore)
 
     out[13] = opp.cappedUpper / UPPER_CAP_F
     out[14] = if (opp.cappedUpper >= YahtzeeDiceMath.UPPER_BONUS_CAP) 1f else 0f
@@ -192,7 +200,6 @@ object MultiplayerFeatures {
     myNextTotal: Int,
     myNextProj: Float,
     myNextTurnsLeft: Int,
-    myNextRemVar: Float,
     opponents: Array<OpponentSnapshot>,
     oppCount: Int,
     out: FloatArray,
@@ -210,9 +217,6 @@ object MultiplayerFeatures {
       "myNextTurnsLeft must be in 0..${YahtzeeDiceMath.CATEGORY_COUNT}, got $myNextTurnsLeft"
     }
     require(myNextProj.isFinite()) { "myNextProj must be finite, got $myNextProj" }
-    require(myNextRemVar.isFinite() && myNextRemVar >= 0f) {
-      "myNextRemVar must be finite and non-negative, got $myNextRemVar"
-    }
     require(out.size >= GLOBAL_DIM) {
       "out length (${out.size}) < MultiplayerFeatures.GLOBAL_DIM ($GLOBAL_DIM)"
     }
@@ -234,6 +238,8 @@ object MultiplayerFeatures {
     var currentRankZeroBased = 0f
     var projRankZeroBased = 0f
 
+    val myBaseVar = baseTurnVariance(myNextTurnsLeft)
+
     // Exact Poisson-binomial DP over k = 0..5 opponents finishing ahead of us (zero allocations).
     var dp0 = 1f
     var dp1 = 0f
@@ -245,7 +251,8 @@ object MultiplayerFeatures {
 
     for (i in 0 until oppCount) {
       val opp = opponents[i]
-      if (YahtzeeDiceMath.openCountTable[opp.openMask] == 0) {
+      val oppTurnsLeft = YahtzeeDiceMath.openCountTable[opp.openMask]
+      if (oppTurnsLeft == 0) {
         completedOppCount += 1
       }
 
@@ -285,9 +292,9 @@ object MultiplayerFeatures {
         }
       }
 
-      val oppRemVar = opp.remainingScoreVariance
-      val zScore = computeZScore(myNextProj, oppProj, myNextRemVar, oppRemVar)
-      val pWin = computePairwiseWinProb(myNextTotal, oppTotal, myNextRemVar, oppRemVar, zScore)
+      val oppBaseVar = baseTurnVariance(oppTurnsLeft)
+      val zScore = computeZScore(myNextProj, oppProj, myBaseVar, oppBaseVar)
+      val pWin = computePairwiseWinProb(myNextTotal, oppTotal, myBaseVar, oppBaseVar, zScore)
       val qLose = 1f - pWin
       sumOppBeatProb += qLose
       dp5 = dp5 * pWin + dp4 * qLose
@@ -328,10 +335,10 @@ object MultiplayerFeatures {
   private fun computeZScore(
     myNextProj: Float,
     oppProj: Float,
-    myNextRemVar: Float,
-    oppRemVar: Float,
+    myBaseVar: Float,
+    oppBaseVar: Float,
   ): Float =
-    ((myNextProj - oppProj) / sqrt(myNextRemVar + oppRemVar + 1.0f)).coerceIn(
+    ((myNextProj - oppProj) / sqrt(myBaseVar + oppBaseVar + 1.0f)).coerceIn(
       -Z_SCORE_CLAMP_F,
       Z_SCORE_CLAMP_F,
     )
@@ -339,11 +346,11 @@ object MultiplayerFeatures {
   private fun computePairwiseWinProb(
     myNextTotal: Int,
     oppTotal: Int,
-    myNextRemVar: Float,
-    oppRemVar: Float,
+    myBaseVar: Float,
+    oppBaseVar: Float,
     zScore: Float,
   ): Float =
-    if (myNextRemVar == 0f && oppRemVar == 0f) {
+    if (myBaseVar == 0f && oppBaseVar == 0f) {
       when {
         myNextTotal > oppTotal -> 1f
         myNextTotal == oppTotal -> 0.5f

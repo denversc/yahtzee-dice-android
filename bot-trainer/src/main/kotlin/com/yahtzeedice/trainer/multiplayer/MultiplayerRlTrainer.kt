@@ -57,9 +57,9 @@ data class MultiplayerRlConfig(
   val finalEpsilonRandom: Float = 0.002f,
   val maxLeagueSize: Int = 8,
   val leagueAddEveryIters: Int = 3,
-  val valEveryIters: Int = 2,
-  val valPairedGames2p: Int = 1_600,
-  val valPairedGames4p: Int = 600,
+  val valEveryIters: Int = 4,
+  val valPairedGames2p: Int = 2_400,
+  val valPairedGames4p: Int = 1_600,
   val seed: Long = 20260202L,
   val workerCount: Int = defaultWorkerCount(),
 ) {

@@ -888,7 +888,6 @@ class MultiplayerRlTrainerTest {
               soloScratch.mlpScratchB,
             )
           val myProj = myTotal + mySoloRem
-          val myRemVar = YahtzeeDiceMath.remainingScoreVariance(myMask, myUpper)
           val oppSnaps =
             engineState.players.indices
               .filter { it != seatIndex }
@@ -919,7 +918,6 @@ class MultiplayerRlTrainerTest {
                   myTotal,
                   myProj,
                   myTurnsLeft,
-                  myRemVar,
                   buf,
                 )
               }
@@ -930,7 +928,6 @@ class MultiplayerRlTrainerTest {
             myTotal,
             myProj,
             myTurnsLeft,
-            myRemVar,
             oppSnaps,
             oppSnaps.size,
             globalFeat,
@@ -1178,9 +1175,9 @@ class MultiplayerRlTrainerTest {
     thorough.finalExplorationNoise shouldBe 0.002f
     thorough.initialEpsilonRandom shouldBe 0.02f
     thorough.finalEpsilonRandom shouldBe 0.002f
-    thorough.valEveryIters shouldBe 2
-    thorough.valPairedGames2p shouldBe 1_600
-    thorough.valPairedGames4p shouldBe 600
+    thorough.valEveryIters shouldBe 4
+    thorough.valPairedGames2p shouldBe 2_400
+    thorough.valPairedGames4p shouldBe 1_600
     thorough.workerCount shouldBe Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
   }
 
