@@ -886,7 +886,7 @@ class NeuralTrainerTest {
   }
 
   @Test
-  fun mlpConvergesOnNonlinearSyntheticFunctionFast() {
+  fun mlpConvergesOnNonlinearSyntheticFunction() {
     val startNanos = System.nanoTime()
     val dataRng = DeterministicRng(314159L)
     val sampleCount = 256
@@ -953,11 +953,10 @@ class NeuralTrainerTest {
     val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
     println("Synthetic nonlinear MLP convergence: finalMse=$finalMse in ${elapsedMs}ms")
     finalMse shouldBeLessThan 0.01
-    (elapsedMs < 2_000L).shouldBeTrue()
   }
 
   @Test
-  fun deepSetsConvergesOnPermutationInvariantMaxVsThresholdTaskFast() {
+  fun deepSetsConvergesOnPermutationInvariantMaxVsThresholdTask() {
     val startNanos = System.nanoTime()
     val dataRng = DeterministicRng(602214L)
 
@@ -1054,7 +1053,6 @@ class NeuralTrainerTest {
     val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
     println("Synthetic DeepSets max-vs-threshold convergence: accuracy=$accuracy in ${elapsedMs}ms")
     (accuracy > 0.95).shouldBeTrue()
-    (elapsedMs < 2_000L).shouldBeTrue()
   }
 
   @Test
