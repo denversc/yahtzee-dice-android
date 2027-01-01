@@ -22,11 +22,13 @@ import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.net.URLClassLoader
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -745,5 +747,53 @@ class ExpertBotStrategyTest {
     } finally {
       executor.shutdownNow()
     }
+  }
+
+  @Test
+  fun initializingDefaultInstanceDoesNotTouchDiceMathOrExpertModels() {
+    val botClassesUrl = ExpertBotStrategy::class.java.protectionDomain.codeSource.location
+    val forbiddenPrefixes =
+      listOf(
+        YahtzeeDiceMath::class.java.name,
+        OpponentSnapshot::class.java.name,
+        SoloFeatures::class.java.name,
+        MultiplayerFeatures::class.java.name,
+        ExpertModelFormat::class.java.name,
+        ExpertTurnEvaluator::class.java.name,
+      )
+    val loadedBotClasses = mutableSetOf<String>()
+
+    val isolatedLoader =
+      object : URLClassLoader(arrayOf(botClassesUrl), ExpertBotStrategy::class.java.classLoader) {
+        override fun loadClass(name: String, resolve: Boolean): Class<*> {
+          if (name.startsWith("com.yahtzeedice.app.bot.")) {
+            loadedBotClasses.add(name)
+            for (forbidden in forbiddenPrefixes) {
+              if (name == forbidden || name.startsWith("$forbidden$")) {
+                throw AssertionError(
+                  "ExpertBotStrategy initialization must not touch $name synchronously",
+                )
+              }
+            }
+            val alreadyLoaded = findLoadedClass(name)
+            val clazz = alreadyLoaded ?: findClass(name)
+            if (resolve) {
+              resolveClass(clazz)
+            }
+            return clazz
+          }
+          return super.loadClass(name, resolve)
+        }
+      }
+
+    isolatedLoader.use { loader ->
+      val strategyClass = Class.forName(ExpertBotStrategy::class.java.name, true, loader)
+      val companion = strategyClass.getField("Companion").get(null).shouldNotBeNull()
+      val defaultInstance = companion.javaClass.getMethod("getDEFAULT").invoke(companion)
+      defaultInstance.shouldNotBeNull()
+      strategyClass.getDeclaredConstructor().newInstance().shouldNotBeNull()
+    }
+
+    (ExpertBotStrategy::class.java.name in loadedBotClasses).shouldBeTrue()
   }
 }

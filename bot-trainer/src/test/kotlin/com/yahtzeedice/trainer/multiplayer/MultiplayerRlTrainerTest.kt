@@ -39,6 +39,7 @@ import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.longs.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import org.junit.Test
 
@@ -1557,5 +1558,74 @@ class MultiplayerRlTrainerTest {
     tableVal.val4pVsSolo.toBits() shouldBe directVal.val4pVsSolo.toBits()
     tableVal.val2pVsAdv.toBits() shouldBe directVal.val2pVsAdv.toBits()
     tableVal.compositeScore.toBits() shouldBe directVal.compositeScore.toBits()
+  }
+
+  @Test
+  fun leagueAdmissionEnforcesMaxLeagueSizeAcrossStage2InitStage2aAndStage2b() {
+    val m0 = createTestMultiModel(seed = 10_001L)
+    val m1 = createTestMultiModel(seed = 10_002L)
+    val m2 = createTestMultiModel(seed = 10_003L)
+
+    // 1. Direct FIFO eviction checks across maxLeagueSize = 0, 1, 2.
+    val disabledLeague = ArrayDeque<DeepSetsValueModel>()
+    MultiplayerRlTrainer.addCheckpointToLeague(disabledLeague, m0, maxLeagueSize = 0)
+    disabledLeague.size shouldBe 0
+
+    val capOneLeague = ArrayDeque<DeepSetsValueModel>()
+    MultiplayerRlTrainer.addCheckpointToLeague(capOneLeague, m0, maxLeagueSize = 1)
+    capOneLeague.toList() shouldBe listOf(m0)
+    MultiplayerRlTrainer.addCheckpointToLeague(capOneLeague, m1, maxLeagueSize = 1)
+    capOneLeague.toList() shouldBe listOf(m1)
+    MultiplayerRlTrainer.addCheckpointToLeague(capOneLeague, m2, maxLeagueSize = 1)
+    capOneLeague.toList() shouldBe listOf(m2)
+
+    val capTwoLeague = ArrayDeque<DeepSetsValueModel>()
+    MultiplayerRlTrainer.addCheckpointToLeague(capTwoLeague, m0, maxLeagueSize = 2)
+    MultiplayerRlTrainer.addCheckpointToLeague(capTwoLeague, m1, maxLeagueSize = 2)
+    MultiplayerRlTrainer.addCheckpointToLeague(capTwoLeague, m2, maxLeagueSize = 2)
+    capTwoLeague.toList() shouldBe listOf(m1, m2)
+
+    // 2. End-to-end tiny train run with maxLeagueSize = 1, leagueAddEveryIters = 1 across
+    //    Stage 2-Init, Stage 2a, and Stage 2b: verify league size never exceeds maxLeagueSize.
+    val soloModel = createTestSoloModel(seed = 8080L)
+    val cappedConfig =
+      MultiplayerRlConfig.SMOKE.copy(
+        warmStartGames = 20,
+        warmStartEpochs = 1,
+        rlIterations = 2,
+        gamesPerIteration = 16,
+        epochsPerIteration = 1,
+        maxLeagueSize = 1,
+        leagueAddEveryIters = 1,
+        valEveryIters = 1,
+        valPairedGames2p = 10,
+        valPairedGames4p = 8,
+        seed = 20260202L,
+        workerCount = 2,
+      )
+    val logs = mutableListOf<String>()
+    val result = MultiplayerRlTrainer.train(soloModel, cappedConfig, logger = logs::add)
+    result.config.maxLeagueSize shouldBe 1
+
+    val leagueRegex = Regex("league=(\\d+)")
+    val val2pRegex = Regex("val2pVsSolo=([0-9.]+)")
+    val stage2InitLog = logs.single { it.startsWith("[Stage2-Init]") }
+    val stage2aLog = logs.single { it.startsWith("[Stage2a]") }
+    val stage2bLogs = logs.filter { it.startsWith("[Stage2b]") }
+    stage2bLogs shouldHaveSize cappedConfig.rlIterations
+
+    // Ensure Stage 2-Init admitted a checkpoint and Stage 2a qualified for admission too, so
+    // Stage 2a's eviction loop is actively exercised with maxLeagueSize = 1.
+    val initVal2p = val2pRegex.find(stage2InitLog).shouldNotBeNull().groupValues[1].toDouble()
+    val stage2aVal2p = val2pRegex.find(stage2aLog).shouldNotBeNull().groupValues[1].toDouble()
+    (initVal2p >= MultiplayerRlTrainer.LEAGUE_MIN_VAL_2P_VS_SOLO).shouldBeTrue()
+    (stage2aVal2p >= MultiplayerRlTrainer.LEAGUE_MIN_VAL_2P_VS_SOLO).shouldBeTrue()
+    leagueRegex.find(stage2InitLog).shouldNotBeNull().groupValues[1].toInt() shouldBe 1
+    leagueRegex.find(stage2aLog).shouldNotBeNull().groupValues[1].toInt() shouldBe 1
+
+    for (line in listOf(stage2InitLog, stage2aLog) + stage2bLogs) {
+      val loggedLeagueSize = leagueRegex.find(line).shouldNotBeNull().groupValues[1].toInt()
+      loggedLeagueSize shouldBeInRange 0..cappedConfig.maxLeagueSize
+    }
   }
 }

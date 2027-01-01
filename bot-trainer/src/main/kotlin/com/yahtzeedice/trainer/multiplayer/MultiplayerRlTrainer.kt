@@ -297,7 +297,7 @@ object MultiplayerRlTrainer {
           val2pVsSolo = initVal.val2pVsSolo,
         )
       ) {
-        league.addLast(initModel)
+        addCheckpointToLeague(league, initModel, config.maxLeagueSize)
         lastLeagueAddIter = -1
       }
 
@@ -436,7 +436,7 @@ object MultiplayerRlTrainer {
           val2pVsSolo = baselineVal.val2pVsSolo,
         )
       ) {
-        league.addLast(warmStartModel)
+        addCheckpointToLeague(league, warmStartModel, config.maxLeagueSize)
         lastLeagueAddIter = 0
       }
 
@@ -608,11 +608,8 @@ object MultiplayerRlTrainer {
               val2pVsSolo = valMetrics.val2pVsSolo,
             )
           ) {
-            league.addLast(updatedModel)
+            addCheckpointToLeague(league, updatedModel, config.maxLeagueSize)
             lastLeagueAddIter = iter
-            while (league.size > config.maxLeagueSize) {
-              league.removeFirst()
-            }
           }
           logger(
             String.format(
@@ -705,6 +702,22 @@ object MultiplayerRlTrainer {
     }
     return (iter - lastLeagueAddIter >= leagueAddEveryIters) &&
       val2pVsSolo >= LEAGUE_MIN_VAL_2P_VS_SOLO
+  }
+
+  /**
+   * Appends [checkpoint] to [league] and evicts oldest entries FIFO so `league.size` never exceeds
+   * [maxLeagueSize].
+   */
+  internal fun addCheckpointToLeague(
+    league: ArrayDeque<DeepSetsValueModel>,
+    checkpoint: DeepSetsValueModel,
+    maxLeagueSize: Int,
+  ) {
+    if (maxLeagueSize <= 0) return
+    league.addLast(checkpoint)
+    while (league.size > maxLeagueSize) {
+      league.removeFirst()
+    }
   }
 
   /**

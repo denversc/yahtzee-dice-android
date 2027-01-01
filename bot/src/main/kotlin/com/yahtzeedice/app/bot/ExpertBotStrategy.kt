@@ -120,6 +120,7 @@ internal constructor(
     if (!cacheHit) {
       local.invalidateCache()
       val oppCount = playerCount - 1
+      val opponentsBuf = local.getOrCreateOpponentsBuf()
       var oppIdx = 0
       for (p in 0 until playerCount) {
         if (p == currentPlayerIndex) continue
@@ -135,14 +136,14 @@ internal constructor(
             scratchA = scratch.soloScratchA,
             scratchB = scratch.soloScratchB,
           )
-        local.opponentsBuf[oppIdx] = OpponentSnapshot(oppMask, oppUpper, oppTotal, oppSoloRem)
+        opponentsBuf[oppIdx] = OpponentSnapshot(oppMask, oppUpper, oppTotal, oppSoloRem)
         oppIdx += 1
       }
       ExpertTurnEvaluator.multiplayerOutcomeTable(
         openMask = openMask,
         cappedUpper = local.probeCappedUppers[currentPlayerIndex],
         grandTotal = local.probeGrandTotals[currentPlayerIndex],
-        opponents = local.opponentsBuf,
+        opponents = opponentsBuf,
         oppCount = oppCount,
         soloModel = sModel,
         multiModel = mModel,
@@ -172,6 +173,7 @@ internal constructor(
   private class TurnScratchAndCache {
     private var soloScratch: SoloEvalScratch? = null
     private var multiScratch: MultiplayerEvalScratch? = null
+    private var opponentsBuf: Array<OpponentSnapshot>? = null
 
     private var cacheValid: Boolean = false
     private var cachedPlayerCount: Int = 0
@@ -184,8 +186,6 @@ internal constructor(
     val probeOpenMasks: IntArray = IntArray(YahtzeeRules.MAX_PLAYERS)
     val probeCappedUppers: IntArray = IntArray(YahtzeeRules.MAX_PLAYERS)
     val probeGrandTotals: IntArray = IntArray(YahtzeeRules.MAX_PLAYERS)
-    val opponentsBuf: Array<OpponentSnapshot> =
-      Array(YahtzeeRules.MAX_PLAYERS - 1) { EMPTY_OPPONENT_SNAPSHOT }
 
     var outcomeTableComputations: Long = 0L
       private set
@@ -203,6 +203,13 @@ internal constructor(
       val existing = multiScratch
       if (existing != null) return existing
       return MultiplayerEvalScratch(soloModel, multiModel).also { multiScratch = it }
+    }
+
+    fun getOrCreateOpponentsBuf(): Array<OpponentSnapshot> {
+      val existing = opponentsBuf
+      if (existing != null) return existing
+      val placeholder = OpponentSnapshot(0, 0, 0, 0f)
+      return Array(YahtzeeRules.MAX_PLAYERS - 1) { placeholder }.also { opponentsBuf = it }
     }
 
     fun matchesCache(
@@ -263,7 +270,6 @@ internal constructor(
     private const val MODEL_STREAM_BUFFER_BYTES: Int = 16 * 1024
     private val LFS_POINTER_PREFIX: ByteArray =
       "version https://git-lfs.github.com/spec/".toByteArray(Charsets.US_ASCII)
-    private val EMPTY_OPPONENT_SNAPSHOT: OpponentSnapshot = OpponentSnapshot(0, 0, 0, 0f)
 
     internal fun loadSoloModelFromStream(path: String, stream: InputStream?): MlpModel =
       loadModelFromStream(path, stream, ExpertModelFormat::readSolo)

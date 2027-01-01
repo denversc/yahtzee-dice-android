@@ -192,8 +192,18 @@ combined) under `bot/src/main/resources/com/yahtzeedice/app/bot/expert/`:
 ## Training Pipeline (`:bot-trainer`)
 
 Offline JVM training lives in `:bot-trainer` (never packaged into `:app` or `:bot`; depends on
-`:engine` and `:bot`, with deterministic SplitMix64-derived PRNG streams so results are bit-for-bit
-reproducible regardless of worker thread count):
+`:engine` and `:bot`) using deterministic SplitMix64-derived PRNG streams and fixed-order parallel
+reductions:
+
+- **Worker-count-invariant stages**: Exact DP solving, visit collection, exact solo policy
+  evaluation, multiplayer game rollouts/validation, and paired CRN benchmarks are bit-for-bit
+  identical regardless of `--workers`.
+- **Fixed-`--workers` training reproducibility**: Stage 1 and Stage 2 neural minibatch training is
+  bit-for-bit identical regardless of thread scheduling **for a fixed `--workers` count** (each
+  minibatch sums Float32 gradient chunks per worker in fixed index order `0 until effectiveWorkers`,
+  so changing `--workers` changes Float32 addition associativity by `~1e-5f` per step; pass a fixed
+  `--workers <N>`—default `availableProcessors().coerceIn(1, 64)`—to reproduce exact `.ymodel`
+  digests).
 
 | Stage                           | Component                 | Scope / Scale                                                                            | Key Metric / Output                                                                                  |
 | ------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -294,7 +304,8 @@ This is an intentional consequence of exact terminal win-probability optimizatio
 Run from the repository root:
 
 ```bash
-# Reproduce exact DP, Stage 1 solo, Stage 2 multiplayer RL, benchmarks, and manifest (16 GB heap)
+# Run exact DP, Stage 1 solo, Stage 2 multiplayer RL, benchmarks, and manifest (16 GB heap; pass
+# --workers <N> for bit-exact neural weight reproduction across machines with different CPU counts)
 ./gradlew :bot-trainer:trainExpert
 
 # Verify bundled .ymodel SHA-256 & byte sizes against expert_manifest.json and re-run benchmarks

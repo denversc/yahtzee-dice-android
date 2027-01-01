@@ -154,9 +154,11 @@ internal class BotTurnRunner(
           }
         if (snapshot.game.rollCount <= 0) continue
 
-        val strategy = strategyResolver.resolve(snapshot.intelligence, snapshot.profile)
         val decision =
-          withContext(decisionDispatcher) { strategy.decide(snapshot.game, decisionRandom) }
+          withContext(decisionDispatcher) {
+            val strategy = strategyResolver.resolve(snapshot.intelligence, snapshot.profile)
+            strategy.decide(snapshot.game, decisionRandom)
+          }
         val stillActive =
           synchronized(stateLock) { botRunnerJob === currentJob && host.shouldRunBotsLocked() }
         if (!stillActive) return

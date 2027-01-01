@@ -2,6 +2,7 @@ package com.yahtzeedice.trainer
 
 import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotStrategies
+import com.yahtzeedice.app.bot.ExpertBotStrategy
 import com.yahtzeedice.app.bot.expert.Activation
 import com.yahtzeedice.app.bot.expert.ExpertModelFormat
 import com.yahtzeedice.app.bot.expert.MultiplayerFeatures
@@ -30,6 +31,7 @@ import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -789,6 +791,61 @@ class MainTest {
     } finally {
       deleteRecursively(dir)
     }
+  }
+
+  @Test
+  fun packagedManifestMatchesCommittedWeightsAndSchema() {
+    val classLoader = MainTest::class.java.classLoader.shouldNotBeNull()
+
+    fun readRequiredResource(path: String): ByteArray =
+      classLoader.getResourceAsStream(path)?.use { it.readBytes() }
+        ?: error(
+          "Missing packaged resource '$path'. Ensure :bot resources are on the classpath and Git LFS weights are fetched.",
+        )
+
+    val soloBytes = readRequiredResource(ExpertBotStrategy.SOLO_MODEL_RESOURCE_PATH)
+    val multiBytes = readRequiredResource(ExpertBotStrategy.MULTI_MODEL_RESOURCE_PATH)
+    val manifestBytes = readRequiredResource(ExpertProvenanceManifest.DEFAULT_MANIFEST_PATH)
+
+    val manifest =
+      ExpertProvenanceManifest.decodeJson(manifestBytes.toString(StandardCharsets.UTF_8))
+    manifest.schemaVersion shouldBe ExpertProvenanceManifest.SCHEMA_VERSION
+    manifest.soloModelPath shouldBe ExpertBotStrategy.SOLO_MODEL_RESOURCE_PATH
+    manifest.multiplayerModelPath shouldBe ExpertBotStrategy.MULTI_MODEL_RESOURCE_PATH
+
+    val soloSha256 = ExpertModelFormat.sha256Hex(soloBytes)
+    val multiSha256 = ExpertModelFormat.sha256Hex(multiBytes)
+    verifyManifestMatchesWeights(
+      manifest = manifest,
+      soloSha256 = soloSha256,
+      soloBytes = soloBytes.size.toLong(),
+      multiSha256 = multiSha256,
+      multiBytes = multiBytes.size.toLong(),
+      manifestPath = Path.of(ExpertProvenanceManifest.DEFAULT_MANIFEST_PATH),
+    )
+
+    val soloModel = ExpertModelFormat.readSolo(ByteArrayInputStream(soloBytes))
+    soloModel.inputDim shouldBe SoloFeatures.DIM
+    soloModel.outputDim shouldBe 1
+    soloModel.parameterCount shouldBe manifest.soloModel.parameterCount
+    soloModel.layers.dropLast(1).map { it.outDim } shouldBe manifest.soloModel.hiddenDims
+    soloModel.layers.last().activation shouldBe Activation.LINEAR
+
+    val multiModel = ExpertModelFormat.readMultiplayer(ByteArrayInputStream(multiBytes))
+    multiModel.selfDim shouldBe MultiplayerFeatures.SELF_DIM
+    multiModel.oppDim shouldBe MultiplayerFeatures.OPP_DIM
+    multiModel.globalDim shouldBe MultiplayerFeatures.GLOBAL_DIM
+    multiModel.parameterCount shouldBe manifest.multiplayerModel.parameterCount
+    multiModel.oppEncoder.inputDim shouldBe MultiplayerFeatures.OPP_DIM
+    multiModel.oppEncoder.layers.map { it.outDim } shouldBe
+      manifest.multiplayerModel.oppEncoderHiddenDims
+    multiModel.valueHead.inputDim shouldBe
+      (MultiplayerFeatures.SELF_DIM + 2 * multiModel.embDim + MultiplayerFeatures.GLOBAL_DIM)
+    multiModel.valueHead.outputDim shouldBe 1
+    multiModel.valueHead.layers.dropLast(1).map { it.outDim } shouldBe
+      manifest.multiplayerModel.headHiddenDims
+    multiModel.residualBaseGlobalIndex shouldBe MultiplayerFeatures.GLOBAL_INDEX_APPROX_TOP_HEAVY
+    multiModel.valueHead.layers.last().activation shouldBe Activation.LINEAR
   }
 
   @Test

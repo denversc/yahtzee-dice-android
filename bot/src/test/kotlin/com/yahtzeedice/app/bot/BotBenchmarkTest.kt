@@ -15,7 +15,11 @@ import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import java.util.Locale
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.random.Random
 import org.junit.Test
@@ -84,6 +88,9 @@ class BotBenchmarkTest {
     val turnsCompleted = IntArray(players.size)
 
     while (state.phase == GamePhase.PLAYING) {
+      if (Thread.currentThread().isInterrupted) {
+        throw InterruptedException("bot-benchmark interrupted")
+      }
       val seat = state.currentPlayerIndex
       val turn = turnsCompleted[seat]
       val turnRng = Random(streams.decisionSeeds[seat * TURNS_PER_GAME + turn])
@@ -130,35 +137,84 @@ class BotBenchmarkTest {
     seedRandom: Random,
     runGame: (gameIndex: Int, gameRandom: Random) -> T,
   ): List<T> {
+    if (gameCount <= 0) return emptyList()
     val gameSeeds = LongArray(gameCount) { seedRandom.nextLong() }
     val workerCount =
       Runtime.getRuntime().availableProcessors().coerceIn(1, 32).coerceAtMost(gameCount)
     if (workerCount == 1) {
       return List(gameCount) { idx -> runGame(idx, Random(gameSeeds[idx])) }
     }
-    val executor = Executors.newFixedThreadPool(workerCount)
+    val nextThreadId = AtomicInteger(1)
+    val executor =
+      Executors.newFixedThreadPool(workerCount) { runnable ->
+        Thread(runnable, "bot-benchmark-worker-${nextThreadId.getAndIncrement()}").apply {
+          isDaemon = true
+        }
+      }
+    val futures = ArrayList<Future<List<T>>>(workerCount)
     try {
       val chunkSize = (gameCount + workerCount - 1) / workerCount
-      val futures =
-        (0 until workerCount).mapNotNull { worker ->
-          val start = worker * chunkSize
-          val end = minOf(gameCount, start + chunkSize)
-          if (start >= end) {
-            null
-          } else {
+      for (worker in 0 until workerCount) {
+        val start = worker * chunkSize
+        val end = minOf(gameCount, start + chunkSize)
+        if (start < end) {
+          futures.add(
             executor.submit(
               Callable {
-                List(end - start) { offset ->
-                  val idx = start + offset
-                  runGame(idx, Random(gameSeeds[idx]))
+                val results = ArrayList<T>(end - start)
+                for (idx in start until end) {
+                  if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedException("bot-benchmark worker interrupted")
+                  }
+                  results.add(runGame(idx, Random(gameSeeds[idx])))
                 }
+                results
               },
-            )
-          }
+            ),
+          )
         }
-      return futures.flatMap { it.get() }
+      }
+      val combined = ArrayList<T>(gameCount)
+      for (future in futures) {
+        try {
+          combined.addAll(future.get())
+        } catch (e: ExecutionException) {
+          val cause = e.cause
+          when (cause) {
+            is RuntimeException -> throw cause
+            is Error -> throw cause
+            else -> throw RuntimeException(cause ?: e)
+          }
+        } catch (e: InterruptedException) {
+          Thread.currentThread().interrupt()
+          throw RuntimeException("bot-benchmark interrupted while awaiting worker results", e)
+        }
+      }
+      return combined
+    } catch (t: Throwable) {
+      for (future in futures) {
+        future.cancel(true)
+      }
+      throw t
     } finally {
       executor.shutdownNow()
+      var wasInterrupted = Thread.interrupted()
+      try {
+        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!executor.isTerminated) {
+          val remainingNanos = deadlineNanos - System.nanoTime()
+          if (remainingNanos <= 0L) break
+          try {
+            if (executor.awaitTermination(remainingNanos, TimeUnit.NANOSECONDS)) break
+          } catch (_: InterruptedException) {
+            wasInterrupted = true
+          }
+        }
+      } finally {
+        if (wasInterrupted) {
+          Thread.currentThread().interrupt()
+        }
+      }
     }
   }
 
