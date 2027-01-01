@@ -4,14 +4,14 @@ import com.yahtzeedice.app.engine.BotIntelligence
 
 /**
  * Tier-specific seat profile carried alongside a bot player's [BotIntelligence] tier (for example,
- * an [IntermediateTemperament] for a [BotIntelligence.INTERMEDIATE] seat).
+ * a [BotTemperament] for [BotIntelligence.INTERMEDIATE] or [BotIntelligence.ADVANCED] seats).
  *
  * Kept tier-agnostic at the API boundary so `:app` can persist, assign, and pass profiles without
  * coupling to tier-specific implementations.
  */
 sealed interface BotProfile {
-  /** Risk-temperament profile for a [BotIntelligence.INTERMEDIATE] seat. */
-  data class Intermediate(val temperament: IntermediateTemperament) : BotProfile
+  /** Risk-temperament profile for temperament-backed bot seats (`INTERMEDIATE`, `ADVANCED`). */
+  data class Temperament(val temperament: BotTemperament) : BotProfile
 }
 
 /**

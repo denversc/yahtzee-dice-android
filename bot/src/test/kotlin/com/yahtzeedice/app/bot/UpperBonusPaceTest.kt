@@ -7,7 +7,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import org.junit.Test
 
-class IntermediateUpperBonusPaceTest {
+class UpperBonusPaceTest {
 
   @Test
   fun freshScorecardStartsAtZeroParWithFullReachability() {

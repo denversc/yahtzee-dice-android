@@ -10,19 +10,20 @@ Yahtzee rules in this app use standard 13-category scoring with the `+35` Upper 
 (without `+100` Yahtzee Bonus or Joker rules, where the theoretical 13-box optimum is `~246–248`).
 **Intermediate** is Tier 3 of the 5-tier bot intelligence ladder:
 
-| Tier | Name             | Setup Subtitle                               | Avg Score (Measured / Target)         | Play-Style Identity                                                                                                                                     | Implementation Approach                                                               |
-| ---- | ---------------- | -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_            | Pure random holds and category picks                                                                                                                    | Implemented (`MonkeyBotStrategy`)                                                     |
-| 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_          | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard          | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))           |
-| 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_    | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score | Implemented (`IntermediateBotStrategy`, pure logic)                                   |
-| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~235–240` (`Strong`, target)         | Seasoned tabletop veteran: sharper odds weighing across every turn, bolder plays (e.g., breaking made Full Houses), deeper tradeoffs                    | Future (pure logic; routes to `MonkeyBotStrategy` via `KeepMonkey` until implemented) |
-| 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~245–248` _(13-box optimum, target)_ | Full 13-round mastery                                                                                                                                   | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)   |
+| Tier | Name             | Setup Subtitle                               | Avg Score (Measured / Target)          | Play-Style Identity                                                                                                                                                          | Implementation Approach                                                                 |
+| ---- | ---------------- | -------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_             | Pure random holds and category picks                                                                                                                                         | Implemented (`MonkeyBotStrategy`)                                                       |
+| 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_           | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard                               | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))             |
+| 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_     | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score                      | Implemented (`IntermediateBotStrategy`, pure logic)                                     |
+| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~231.4–232.0` _(`BALANCED`: `232.0`)_ | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic; see [bot-advanced.md](bot-advanced.md)) |
+| 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~246–248` _(13-box optimum, target)_  | Full 13-round mastery                                                                                                                                                        | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)     |
 
 ### Design Philosophy
 
 - **Calibrated strength (`Around200`, `~201–204` avg)**: Clearly stronger than Beginner (`165.1`
   avg) by `+36.2` to `+38.9` points, matching a realistic regular adult player while leaving a wide,
-  tangible `+32–37` point step up to **Advanced** (`~235–240`) and **Expert** (`~246–248`). See
+  tangible `+29.9`-point step up to **Advanced** (`232.0` `BALANCED`; see
+  [bot-advanced.md](bot-advanced.md)) and **Expert** (`~246–248`). See
   [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) for exact
   `BotBenchmarkTest` measurements across all four hidden temperaments and multiplayer tables.
 - **Full-game awareness**: Unlike Beginner's casual single-turn play, Intermediate tracks pace
@@ -41,7 +42,7 @@ On each decision step (`rollCount` in `1..3`):
 1. **Turn Context & Strategic Assessment**: Validates `BotTurnContext`, evaluates Upper Bonus pace
    and reachability (`UpperBonusPace.analyze`, `PaceAware`), and—during the final 4–5 rounds (Rounds
    10–13 for `BALANCED`/`BONUS_MINDED`, Rounds 9–13 for `AGGRESSIVE`/`CONSERVATIVE`)—evaluates the
-   multiplayer scoreboard posture (`IntermediateScoreboardAnalyzer.analyze`, `LateGame` `BothWays`
+   multiplayer scoreboard posture (`BotScoreboardAnalyzer.analyze`, `LateGame` `BothWays`
    `Realistic`).
 2. **Roll 3**: Always commits a score via `IntermediateScoringPolicy.chooseCategory` using
    `GreedyRoll3` raw-point scoring (`ChaseLowerOverUpper`), `RelaxChanceFloor` `SafetyNet`
@@ -59,9 +60,9 @@ On each decision step (`rollCount` in `1..3`):
    (`GappedStraights`, `PreferHighSingles`, `UpperOverTwoPair`, kicker boosts, and low-quad splits)
    are deferred to **Advanced**. If every die would be held (`null`), falls back to committing a
    score immediately.
-5. **Enriched Annotation**: Layers Intermediate's 5 semantic cues and `BotDecisionPacing`
-   (`EnrichedSuspense`) over `BotDecisionAnnotator` with `HandPriority` precedence for
-   `BotTurnRunner` and `BotStatusCard`.
+5. **Enriched Annotation**: Delegates to shared `BotEnrichedAnnotator` to layer Intermediate's 5
+   semantic cues and `BotDecisionPacing` (`EnrichedSuspense`) over `BotDecisionAnnotator` with
+   `HandPriority` precedence for `BotTurnRunner` and `BotStatusCard`.
 
 ## Upper Bonus Strategy (`PaceAware`)
 
@@ -132,7 +133,7 @@ Intermediate inherits Beginner's `Sticky` hold-mask behavior through `BotHoldMas
 Breaking a completed `Full House` (such as holding `6-6-6` from `6-6-6-2-2` to hunt
 `Four of a Kind`, `Yahtzee`, or a massive `Sixes` total) is intentionally **excluded** from normal
 play (`NEUTRAL`) and defensive play (`PROTECT_LEAD`), preserving a crisp strategic boundary below
-**Advanced** (`~235–240` `Strong`).
+**Advanced** (`~231.4–232.0`; see [bot-advanced.md](bot-advanced.md)).
 
 - **Sole `COMEBACK_SWING` exception**: Intermediate refuses the early stop on a made `Full House`
   only in `COMEBACK_SWING` when `{FULL_HOUSE, YAHTZEE}` are the final 2 open boxes (`open.size == 2`
@@ -185,8 +186,7 @@ Intermediate distinguishes deliberate damage-control moves from unavoidable zero
 ### Opponent Finish Projections (`Realistic`)
 
 To compare standings accurately even mid-round (when players have taken different numbers of turns),
-`IntermediateScoreboardAnalyzer` projects every player's typical finish and realistic upside
-ceiling:
+`BotScoreboardAnalyzer` projects every player's typical finish and realistic upside ceiling:
 
 - **Finished opponents**: Uses their exact locked `grandTotal`.
 - **Typical finish (`projectTypicalFinish`)**: Projects
@@ -251,9 +251,9 @@ opponents and applies its temperament's tie attitude when an exact tie is offere
 ## Hidden Risk Temperaments (`Temperaments`, `PerGamePersisted`)
 
 To keep multi-bot Intermediate tables varied without altering the `Solid` strength band, each
-Intermediate seat receives one of four subtle hidden temperaments (`IntermediateTemperament`), tuned
-via `IntermediateTemperamentProfile` (where positive `comebackMarginBias` and
-`protectLeadMarginBias` values mean entering that mode _more readily_):
+Intermediate seat receives one of four subtle hidden temperaments (`BotTemperament`, shared with
+**Advanced**), tuned for Intermediate via `BotTemperamentProfile.forIntermediate` (where positive
+`comebackMarginBias` and `protectLeadMarginBias` values mean entering that mode _more readily_):
 
 | Temperament    | Late-Game Window | Margin Bias (Comeback / Protect) | `Chance` Voluntary Min | Upper Weight | Final-Turn Tie Attitude                                                      |
 | -------------- | ---------------- | -------------------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------- |
@@ -265,18 +265,15 @@ via `IntermediateTemperamentProfile` (where positive `comebackMarginBias` and
 - **Light close-call tie variety**: Uses `random` to add subtle variety on close positive calls
   (`NEAR_TIE_BAND = 2.0f`) while keeping all four temperaments squarely inside the `~201–204`
   `Around200` band (within `±2.0` pts of `BALANCED`).
-- **Hidden & persisted via `BotProfile.Intermediate`**:
-  - `BotProfile` now holds `BotProfile.Intermediate` exclusively (since `BotProfile.Beginner` was
-    retired under `SimplifyToBalanced`; legacy Beginner tokens in `"bot_personalities"` decode
-    safely to `null` via `BotStrategies.decodeProfile`).
-  - Temperaments remain invisible in Setup and Game UI (zero clutter).
+- **Hidden & persisted via `BotProfile.Temperament`**:
+  - `BotProfile.Temperament` is shared across both `INTERMEDIATE` and `ADVANCED` seats and remains
+    invisible in Setup and Game UI (zero clutter).
   - On each new game and `Play Again`, `BotStrategies.assignProfiles` deals unique temperaments
-    without replacement across Intermediate seats (wrapping cleanly if more than 4 Intermediate bots
-    sit at the same table).
+    without replacement independently per temperament-backed tier (`INTERMEDIATE` and `ADVANCED`),
+    wrapping cleanly if more than 4 seats of a tier sit at the same table.
   - Stored in `:app`'s `GameSession.botProfiles` via `BotStrategies.encodeProfile` /
-    `BotStrategies.decodeProfile` and serialized under the existing JSON key `"bot_personalities"`
-    in `GameStateCodec` (`@SerialName("bot_personalities") val botProfiles`)—requiring zero
-    persistence schema changes and keeping `:engine` untouched.
+    `BotStrategies.decodeProfile` and serialized under the JSON key `"bot_profiles"` in
+    `GameStateCodec` (`@SerialName("bot_profiles") val botProfiles`), keeping `:engine` untouched.
 
 ## Telegraph Commentary & Suspense Pacing (`Enriched`, `HandPriority`, `EnrichedSuspense`)
 
@@ -359,7 +356,9 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematic
   often (`4.0%–7.6%` vs. `0.3%`), and preserves `Chance` (`+3.9` avg on `BALANCED`, verified
   `> +2.0` across all temperaments).
 - Sitting cleanly at `~201–204` gives well-spaced progression across the entire 5-tier ladder:
-  `97 → 165 (+68) → 202 (+37) → ~235–240 (+33–38) → ~246–248`.
+  `97 → 165 (+68) → 202 (+37) → 232 (+30) → ~246–248` (see
+  [bot-advanced.md](bot-advanced.md#calibrated-monte-carlo-benchmarks) for **Advanced** solo and
+  Advanced-vs.-Intermediate head-to-head benchmarks).
 
 ### Multiplayer Head-to-Head Matchups
 
@@ -375,11 +374,10 @@ All five tiers appear on the Setup screen via `BotTierPresentation` with their f
 In `BotStrategies.resolve`:
 
 - `BotIntelligence.MONKEY` → `MonkeyBotStrategy`
-- `BotIntelligence.BEGINNER` → `BeginnerBotStrategy` _(unified singleton; `BotProfile.Beginner`
-  retired under `SimplifyToBalanced`)_
+- `BotIntelligence.BEGINNER` → `BeginnerBotStrategy` _(unified singleton; no `BotProfile`)_
 - `BotIntelligence.INTERMEDIATE` → `IntermediateBotStrategy` _(configured with optional
-  `BotProfile.Intermediate`—currently the sole `BotProfile` variant)_
-- `BotIntelligence.ADVANCED` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Advanced is
-  implemented)_
+  `BotProfile.Temperament`)_
+- `BotIntelligence.ADVANCED` → `AdvancedBotStrategy` _(configured with optional
+  `BotProfile.Temperament`; see [bot-advanced.md](bot-advanced.md))_
 - `BotIntelligence.EXPERT` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Expert is
   implemented)_

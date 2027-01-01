@@ -124,7 +124,7 @@ class IntermediateBotStrategyTest {
 
     // BONUS_MINDED still nudges toward hitting 3x par on Sixes (18 + 2.0 > 19) when Three of a
     // Kind is close, and drops that bias once the Upper Bonus is clinched or unreachable.
-    val bonusMinded = IntermediateBotStrategy(IntermediateTemperament.BONUS_MINDED)
+    val bonusMinded = IntermediateBotStrategy(BotTemperament.BONUS_MINDED)
     bonusMinded.decide(
       soloStateWithScores(
         scores = mapOf(YahtzeeCategory.FULL_HOUSE to 25),
@@ -615,7 +615,7 @@ class IntermediateBotStrategyTest {
         dice = listOf(6, 6, 6, 2, 2),
         rollCount = 1,
       )
-    val assessment = IntermediateScoreboardAnalyzer.analyze(state)
+    val assessment = BotScoreboardAnalyzer.analyze(state)
     assessment.mode shouldBe ScoreboardMode.COMEBACK_SWING
     assessment.targetRank shouldBe 5
     assessment.pointsNeededToTieTarget shouldBe 45
@@ -723,7 +723,7 @@ class IntermediateBotStrategyTest {
         dice = listOf(2, 3, 4, 5, 5),
         rollCount = 1,
       )
-    IntermediateScoreboardAnalyzer.analyze(state).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(state).mode shouldBe ScoreboardMode.NEUTRAL
 
     // Plays normally: rolls 5th die for Large Straight instead of locking Small Straight early!
     IntermediateBotStrategy.DEFAULT.decide(state, Random(1)) shouldBe
@@ -753,7 +753,7 @@ class IntermediateBotStrategyTest {
       )
 
     // CONSERVATIVE locks the tie (ProtectLead).
-    IntermediateBotStrategy(IntermediateTemperament.CONSERVATIVE)
+    IntermediateBotStrategy(BotTemperament.CONSERVATIVE)
       .decide(
         riskyTieState,
         Random(1),
@@ -765,7 +765,7 @@ class IntermediateBotStrategyTest {
       )
 
     // BALANCED & BONUS_MINDED also lock the risky tie (no zero-downside / high-odds upgrade).
-    for (temp in listOf(IntermediateTemperament.BALANCED, IntermediateTemperament.BONUS_MINDED)) {
+    for (temp in listOf(BotTemperament.BALANCED, BotTemperament.BONUS_MINDED)) {
       IntermediateBotStrategy(temp).decide(riskyTieState, Random(1)) shouldBe
         BotDecision.Score(
           category = YahtzeeCategory.CHANCE,
@@ -776,7 +776,7 @@ class IntermediateBotStrategyTest {
 
     // AGGRESSIVE pushes for an outright +1 win (ComebackSwing)!
     val aggressiveRisky =
-      IntermediateBotStrategy(IntermediateTemperament.AGGRESSIVE)
+      IntermediateBotStrategy(BotTemperament.AGGRESSIVE)
         .decide(riskyTieState, Random(1))
         .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
     aggressiveRisky.intent shouldBe BotIntent.ComebackSwing
@@ -799,7 +799,7 @@ class IntermediateBotStrategyTest {
       )
 
     // CONSERVATIVE still locks the guaranteed tie.
-    IntermediateBotStrategy(IntermediateTemperament.CONSERVATIVE)
+    IntermediateBotStrategy(BotTemperament.CONSERVATIVE)
       .decide(
         safeQuadTieState,
         Random(1),
@@ -813,9 +813,9 @@ class IntermediateBotStrategyTest {
     // BALANCED, BONUS_MINDED, and AGGRESSIVE all roll the 5th die for 30 (cannot lose tie!).
     for (temp in
       listOf(
-        IntermediateTemperament.BALANCED,
-        IntermediateTemperament.BONUS_MINDED,
-        IntermediateTemperament.AGGRESSIVE,
+        BotTemperament.BALANCED,
+        BotTemperament.BONUS_MINDED,
+        BotTemperament.AGGRESSIVE,
       )) {
       IntermediateBotStrategy(temp).decide(safeQuadTieState, Random(1)) shouldBe
         BotDecision.HoldAndRoll(
@@ -839,7 +839,7 @@ class IntermediateBotStrategyTest {
         dice = listOf(5, 5, 5, 5, 1),
         rollCount = 1,
       )
-    IntermediateBotStrategy(IntermediateTemperament.CONSERVATIVE)
+    IntermediateBotStrategy(BotTemperament.CONSERVATIVE)
       .decide(
         safeFourKindTieState,
         Random(1),
@@ -849,7 +849,7 @@ class IntermediateBotStrategyTest {
         pacing = BotDecisionPacing.MODERATE,
         intent = BotIntent.ProtectLead,
       )
-    IntermediateBotStrategy(IntermediateTemperament.BALANCED)
+    IntermediateBotStrategy(BotTemperament.BALANCED)
       .decide(
         safeFourKindTieState,
         Random(1),
@@ -883,7 +883,7 @@ class IntermediateBotStrategyTest {
         dice = listOf(5, 4, 2, 1, 1), // sum = 13 (193 > 192 projected, but way too weak!)
         rollCount = 1,
       )
-    IntermediateScoreboardAnalyzer.analyze(state).mode shouldBe ScoreboardMode.PROTECT_LEAD
+    BotScoreboardAnalyzer.analyze(state).mode shouldBe ScoreboardMode.PROTECT_LEAD
 
     // Must keep rolling instead of locking in a weak 13 in Chance!
     IntermediateBotStrategy.DEFAULT.decide(state, Random(1))

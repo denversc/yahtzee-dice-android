@@ -18,20 +18,34 @@ internal enum class FinalTurnTieAttitude {
 }
 
 /**
- * Subtle, skill-neutral policy tuning parameters for an [IntermediateTemperament].
+ * Late-game scoreboard threshold configuration consumed by [BotScoreboardAnalyzer].
  *
  * Positive [comebackMarginBias] and [protectLeadMarginBias] values make the bot enter
  * [ScoreboardMode.COMEBACK_SWING] or [ScoreboardMode.PROTECT_LEAD] more readily; negative values
  * raise the bar before shifting out of [ScoreboardMode.NEUTRAL].
  */
-internal data class IntermediateTemperamentProfile(
+internal interface BotScoreboardConfig {
+  val lateGameActivationTurns: Int
+  val comebackMarginBias: Int
+  val protectLeadMarginBias: Int
+  val finalTurnTieAttitude: FinalTurnTieAttitude
+}
+
+/**
+ * Subtle, skill-neutral policy tuning parameters for a [BotTemperament].
+ *
+ * Implements [BotScoreboardConfig] for shared late-game scoreboard evaluation while providing
+ * tier-specific factories (such as [forIntermediate]).
+ */
+internal data class BotTemperamentProfile(
   val upperBonusWeight: Float = 1.0f,
   val chanceVoluntaryThreshold: Int = 19,
-  val lateGameActivationTurns: Int = 4,
-  val comebackMarginBias: Int = 0,
-  val protectLeadMarginBias: Int = 0,
-  val finalTurnTieAttitude: FinalTurnTieAttitude = FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY,
-) {
+  override val lateGameActivationTurns: Int = 4,
+  override val comebackMarginBias: Int = 0,
+  override val protectLeadMarginBias: Int = 0,
+  override val finalTurnTieAttitude: FinalTurnTieAttitude =
+    FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY,
+) : BotScoreboardConfig {
   init {
     require(upperBonusWeight > 0f) { "upperBonusWeight must be positive, got $upperBonusWeight" }
     require(chanceVoluntaryThreshold in 5..30) {
@@ -43,10 +57,10 @@ internal data class IntermediateTemperamentProfile(
   }
 
   companion object {
-    private val BALANCED_PROFILE = IntermediateTemperamentProfile()
+    private val INTERMEDIATE_BALANCED_PROFILE = BotTemperamentProfile()
 
-    private val AGGRESSIVE_PROFILE =
-      IntermediateTemperamentProfile(
+    private val INTERMEDIATE_AGGRESSIVE_PROFILE =
+      BotTemperamentProfile(
         upperBonusWeight = 1.0f,
         chanceVoluntaryThreshold = 20,
         lateGameActivationTurns = 5,
@@ -55,8 +69,8 @@ internal data class IntermediateTemperamentProfile(
         finalTurnTieAttitude = FinalTurnTieAttitude.PUSH_FOR_WIN,
       )
 
-    private val CONSERVATIVE_PROFILE =
-      IntermediateTemperamentProfile(
+    private val INTERMEDIATE_CONSERVATIVE_PROFILE =
+      BotTemperamentProfile(
         upperBonusWeight = 1.0f,
         chanceVoluntaryThreshold = 18,
         lateGameActivationTurns = 5,
@@ -65,8 +79,8 @@ internal data class IntermediateTemperamentProfile(
         finalTurnTieAttitude = FinalTurnTieAttitude.LOCK_TIE,
       )
 
-    private val BONUS_MINDED_PROFILE =
-      IntermediateTemperamentProfile(
+    private val INTERMEDIATE_BONUS_MINDED_PROFILE =
+      BotTemperamentProfile(
         upperBonusWeight = 1.25f,
         chanceVoluntaryThreshold = 19,
         lateGameActivationTurns = 4,
@@ -75,12 +89,12 @@ internal data class IntermediateTemperamentProfile(
         finalTurnTieAttitude = FinalTurnTieAttitude.HIGH_ODDS_UPGRADE_ONLY,
       )
 
-    fun forTemperament(temperament: IntermediateTemperament): IntermediateTemperamentProfile =
+    fun forIntermediate(temperament: BotTemperament): BotTemperamentProfile =
       when (temperament) {
-        IntermediateTemperament.BALANCED -> BALANCED_PROFILE
-        IntermediateTemperament.AGGRESSIVE -> AGGRESSIVE_PROFILE
-        IntermediateTemperament.CONSERVATIVE -> CONSERVATIVE_PROFILE
-        IntermediateTemperament.BONUS_MINDED -> BONUS_MINDED_PROFILE
+        BotTemperament.BALANCED -> INTERMEDIATE_BALANCED_PROFILE
+        BotTemperament.AGGRESSIVE -> INTERMEDIATE_AGGRESSIVE_PROFILE
+        BotTemperament.CONSERVATIVE -> INTERMEDIATE_CONSERVATIVE_PROFILE
+        BotTemperament.BONUS_MINDED -> INTERMEDIATE_BONUS_MINDED_PROFILE
       }
   }
 }

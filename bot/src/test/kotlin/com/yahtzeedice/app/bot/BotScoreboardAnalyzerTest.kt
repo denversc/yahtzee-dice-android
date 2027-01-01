@@ -13,16 +13,12 @@ import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import org.junit.Test
 
-class IntermediateScoreboardAnalyzerTest {
+class BotScoreboardAnalyzerTest {
 
-  private val balanced =
-    IntermediateTemperamentProfile.forTemperament(IntermediateTemperament.BALANCED)
-  private val aggressive =
-    IntermediateTemperamentProfile.forTemperament(IntermediateTemperament.AGGRESSIVE)
-  private val conservative =
-    IntermediateTemperamentProfile.forTemperament(IntermediateTemperament.CONSERVATIVE)
-  private val bonusMinded =
-    IntermediateTemperamentProfile.forTemperament(IntermediateTemperament.BONUS_MINDED)
+  private val balanced = BotTemperamentProfile.forIntermediate(BotTemperament.BALANCED)
+  private val aggressive = BotTemperamentProfile.forIntermediate(BotTemperament.AGGRESSIVE)
+  private val conservative = BotTemperamentProfile.forIntermediate(BotTemperament.CONSERVATIVE)
+  private val bonusMinded = BotTemperamentProfile.forIntermediate(BotTemperament.BONUS_MINDED)
 
   @Test
   fun soloGameAlwaysStaysNeutralEvenOnFinalTurn() {
@@ -35,11 +31,11 @@ class IntermediateScoreboardAnalyzerTest {
       )
     val state = gameState(players = listOf(myCard), currentPlayerIndex = 0)
 
-    for (temperament in IntermediateTemperament.entries) {
+    for (temperament in BotTemperament.entries) {
       val assessment =
-        IntermediateScoreboardAnalyzer.analyze(
+        BotScoreboardAnalyzer.analyze(
           state,
-          IntermediateTemperamentProfile.forTemperament(temperament),
+          BotTemperamentProfile.forIntermediate(temperament),
         )
       assessment.mode shouldBe ScoreboardMode.NEUTRAL
       assessment.turnsRemaining shouldBe 1
@@ -71,11 +67,11 @@ class IntermediateScoreboardAnalyzerTest {
         )
       val state = gameState(players = listOf(trailingMe, leadingOpp), currentPlayerIndex = 0)
 
-      for (temperament in IntermediateTemperament.entries) {
+      for (temperament in BotTemperament.entries) {
         val assessment =
-          IntermediateScoreboardAnalyzer.analyze(
+          BotScoreboardAnalyzer.analyze(
             state,
-            IntermediateTemperamentProfile.forTemperament(temperament),
+            BotTemperamentProfile.forIntermediate(temperament),
           )
         assessment.mode shouldBe ScoreboardMode.NEUTRAL
         assessment.turnsRemaining shouldBe 13 - filledCount
@@ -112,14 +108,12 @@ class IntermediateScoreboardAnalyzerTest {
       )
     val trailingState = gameState(players = listOf(myCard, opponentAhead), currentPlayerIndex = 0)
 
-    IntermediateScoreboardAnalyzer.analyze(trailingState, aggressive).mode shouldBe
+    BotScoreboardAnalyzer.analyze(trailingState, aggressive).mode shouldBe
       ScoreboardMode.COMEBACK_SWING
-    IntermediateScoreboardAnalyzer.analyze(trailingState, conservative).mode shouldBe
+    BotScoreboardAnalyzer.analyze(trailingState, conservative).mode shouldBe
       ScoreboardMode.COMEBACK_SWING
-    IntermediateScoreboardAnalyzer.analyze(trailingState, balanced).mode shouldBe
-      ScoreboardMode.NEUTRAL
-    IntermediateScoreboardAnalyzer.analyze(trailingState, bonusMinded).mode shouldBe
-      ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(trailingState, balanced).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(trailingState, bonusMinded).mode shouldBe ScoreboardMode.NEUTRAL
 
     // Leading by 5 points on Round 9: Aggressive and Conservative activate PROTECT_LEAD.
     val opponentBehind =
@@ -131,14 +125,12 @@ class IntermediateScoreboardAnalyzerTest {
       )
     val leadingState = gameState(players = listOf(myCard, opponentBehind), currentPlayerIndex = 0)
 
-    IntermediateScoreboardAnalyzer.analyze(leadingState, aggressive).mode shouldBe
+    BotScoreboardAnalyzer.analyze(leadingState, aggressive).mode shouldBe
       ScoreboardMode.PROTECT_LEAD
-    IntermediateScoreboardAnalyzer.analyze(leadingState, conservative).mode shouldBe
+    BotScoreboardAnalyzer.analyze(leadingState, conservative).mode shouldBe
       ScoreboardMode.PROTECT_LEAD
-    IntermediateScoreboardAnalyzer.analyze(leadingState, balanced).mode shouldBe
-      ScoreboardMode.NEUTRAL
-    IntermediateScoreboardAnalyzer.analyze(leadingState, bonusMinded).mode shouldBe
-      ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(leadingState, balanced).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(leadingState, bonusMinded).mode shouldBe ScoreboardMode.NEUTRAL
   }
 
   @Test
@@ -153,8 +145,8 @@ class IntermediateScoreboardAnalyzerTest {
         totalWithoutBonus = 130,
         clinchedBonus = false,
       )
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(myCard) shouldBe 164
-    IntermediateScoreboardAnalyzer.projectUpsideCeiling(myCard) shouldBe 196
+    BotScoreboardAnalyzer.projectTypicalFinish(myCard) shouldBe 164
+    BotScoreboardAnalyzer.projectUpsideCeiling(myCard) shouldBe 196
 
     // Opponents finished or projected at: 1st=250, 2nd=230, 3rd=215, 4th=202 (all > 196),
     // and 5th=184 (reachable: 164 < 184 <= 196).
@@ -165,7 +157,7 @@ class IntermediateScoreboardAnalyzerTest {
     val p5 = completedCard("P5", grandTotal = 184)
 
     val state = gameState(players = listOf(p1, p2, p3, p4, p5, myCard), currentPlayerIndex = 5)
-    val assessment = IntermediateScoreboardAnalyzer.analyze(state, balanced)
+    val assessment = BotScoreboardAnalyzer.analyze(state, balanced)
 
     assessment.mode shouldBe ScoreboardMode.COMEBACK_SWING
     assessment.turnsRemaining shouldBe 2
@@ -183,7 +175,7 @@ class IntermediateScoreboardAnalyzerTest {
     val reachableP4 = completedCard("P4", grandTotal = 194)
     val stateWithReachable4th =
       gameState(players = listOf(p1, p2, p3, reachableP4, p5, myCard), currentPlayerIndex = 5)
-    val higherTarget = IntermediateScoreboardAnalyzer.analyze(stateWithReachable4th, balanced)
+    val higherTarget = BotScoreboardAnalyzer.analyze(stateWithReachable4th, balanced)
 
     higherTarget.mode shouldBe ScoreboardMode.COMEBACK_SWING
     higherTarget.targetRank shouldBe 4
@@ -195,8 +187,8 @@ class IntermediateScoreboardAnalyzerTest {
   @Test
   fun round13UsesExactFinishedOpponentScoresAndExactSingleBoxCeiling() {
     val finishedOpponent = completedCard("Opponent", grandTotal = 200)
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(finishedOpponent) shouldBe 200
-    IntermediateScoreboardAnalyzer.projectUpsideCeiling(finishedOpponent) shouldBe 200
+    BotScoreboardAnalyzer.projectTypicalFinish(finishedOpponent) shouldBe 200
+    BotScoreboardAnalyzer.projectUpsideCeiling(finishedOpponent) shouldBe 200
 
     // Case A: LARGE_STRAIGHT open (typ 14, exactMax 40), current 172 -> proj 186, ceil 212 >= 200.
     val canPassWithLarge =
@@ -207,7 +199,7 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val passAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(finishedOpponent, canPassWithLarge), currentPlayerIndex = 1),
         balanced,
       )
@@ -228,7 +220,7 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val deadAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(
           players = listOf(finishedOpponent, cannotCatchWithFullHouse),
           currentPlayerIndex = 1,
@@ -248,7 +240,7 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val tieAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(finishedOpponent, canTieWithFullHouse), currentPlayerIndex = 1),
         balanced,
       )
@@ -269,7 +261,7 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val smallGapAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(smallGapOpponent, smallStraightFinal), currentPlayerIndex = 1),
         conservative,
       )
@@ -299,10 +291,10 @@ class IntermediateScoreboardAnalyzerTest {
         type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
       )
     // Exact ceiling: 150 + 30 (five sixes) + 35 (Upper Bonus) = 215.
-    IntermediateScoreboardAnalyzer.projectUpsideCeiling(sixesClinchCard) shouldBe 215
+    BotScoreboardAnalyzer.projectUpsideCeiling(sixesClinchCard) shouldBe 215
     val bossOpponent = completedCard("Boss", grandTotal = 210)
     val clinchAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(bossOpponent, sixesClinchCard), currentPlayerIndex = 1),
         balanced,
       )
@@ -327,7 +319,7 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val protectAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(myCard, closeChallenger), currentPlayerIndex = 0),
         balanced,
       )
@@ -343,7 +335,7 @@ class IntermediateScoreboardAnalyzerTest {
         totalWithoutBonus = 155, // proj 191
         clinchedBonus = false,
       )
-    IntermediateScoreboardAnalyzer.analyze(
+    BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(myCard, tiedChallenger), currentPlayerIndex = 0),
         balanced,
       )
@@ -352,7 +344,7 @@ class IntermediateScoreboardAnalyzerTest {
     // Distant challenger (30 points behind) -> NEUTRAL.
     val distantChallenger = completedCard("FarBehind", grandTotal = 161)
     val safeAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(myCard, distantChallenger), currentPlayerIndex = 0),
         balanced,
       )
@@ -368,7 +360,7 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val alreadyBeaten = completedCard("Beaten", grandTotal = 174)
-    IntermediateScoreboardAnalyzer.analyze(
+    BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(alreadyBeaten, finalTurnOnes), currentPlayerIndex = 1),
         conservative,
       )
@@ -376,7 +368,7 @@ class IntermediateScoreboardAnalyzerTest {
 
     // Round 13: finished opponent locked at exact 175 (tied with myCurrentScore) -> still live!
     val tiedFinished = completedCard("TiedFinished", grandTotal = 175)
-    IntermediateScoreboardAnalyzer.analyze(
+    BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(tiedFinished, finalTurnOnes), currentPlayerIndex = 1),
         balanced,
       )
@@ -397,7 +389,7 @@ class IntermediateScoreboardAnalyzerTest {
     val p4 = completedCard("P4", grandTotal = 135)
 
     val assessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(p1, p2, myCard, p4), currentPlayerIndex = 2),
         balanced,
       )
@@ -416,7 +408,7 @@ class IntermediateScoreboardAnalyzerTest {
         totalWithoutBonus = 188,
         clinchedBonus = false,
       )
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(seat0AlreadyPlayed) shouldBe 190
+    BotScoreboardAnalyzer.projectTypicalFinish(seat0AlreadyPlayed) shouldBe 190
 
     // Seat 1 (us) has 2 open boxes (SIXES + CHANCE) and upperSubtotal = 48 (bonus projected +27).
     // Raw current score is only 150 (38 behind Seat 0!), yet projected finish is 150 + 17 + 20 + 27
@@ -440,11 +432,11 @@ class IntermediateScoreboardAnalyzerTest {
           ),
         type = PlayerType.Bot(BotIntelligence.INTERMEDIATE),
       )
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(seat1Me) shouldBe 214
+    BotScoreboardAnalyzer.projectTypicalFinish(seat1Me) shouldBe 214
 
     // Against Seat 0 alone, we do NOT panic despite trailing 150 vs 188 in raw current score.
     val twoPlayerAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(seat0AlreadyPlayed, seat1Me), currentPlayerIndex = 1),
         balanced,
       )
@@ -460,10 +452,10 @@ class IntermediateScoreboardAnalyzerTest {
         totalWithoutBonus = 170,
         clinchedBonus = false,
       )
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(seat2Unplayed) shouldBe 206
+    BotScoreboardAnalyzer.projectTypicalFinish(seat2Unplayed) shouldBe 206
 
     val threePlayerAssessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(
           players = listOf(seat0AlreadyPlayed, seat1Me, seat2Unplayed),
           currentPlayerIndex = 1,
@@ -481,31 +473,28 @@ class IntermediateScoreboardAnalyzerTest {
     // typ = 18 + 16 + 20 = 54 -> myProjectedFinish = 136 + 54 = 190.
     val myCard =
       cardWithOpen(name = "Me", open = myOpen, totalWithoutBonus = 136, clinchedBonus = false)
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(myCard) shouldBe 190
+    BotScoreboardAnalyzer.projectTypicalFinish(myCard) shouldBe 190
 
     // Deficit of 4 (194 vs 190): Aggressive (threshold 3) swings; Balanced (6) & Conservative (8)
     // stay neutral.
     val aheadBy4 = completedCard("Leader4", grandTotal = 194)
     val stateTrailing4 = gameState(players = listOf(myCard, aheadBy4), currentPlayerIndex = 0)
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing4, aggressive).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateTrailing4, aggressive).mode shouldBe
       ScoreboardMode.COMEBACK_SWING
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing4, balanced).mode shouldBe
-      ScoreboardMode.NEUTRAL
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing4, conservative).mode shouldBe
-      ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateTrailing4, balanced).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateTrailing4, conservative).mode shouldBe ScoreboardMode.NEUTRAL
 
     // Deficit of 7 (197 vs 190): Aggressive, Balanced, Bonus-Minded swing; Conservative (8) stays
     // neutral.
     val aheadBy7 = completedCard("Leader7", grandTotal = 197)
     val stateTrailing7 = gameState(players = listOf(myCard, aheadBy7), currentPlayerIndex = 0)
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing7, aggressive).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateTrailing7, aggressive).mode shouldBe
       ScoreboardMode.COMEBACK_SWING
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing7, balanced).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateTrailing7, balanced).mode shouldBe
       ScoreboardMode.COMEBACK_SWING
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing7, bonusMinded).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateTrailing7, bonusMinded).mode shouldBe
       ScoreboardMode.COMEBACK_SWING
-    IntermediateScoreboardAnalyzer.analyze(stateTrailing7, conservative).mode shouldBe
-      ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateTrailing7, conservative).mode shouldBe ScoreboardMode.NEUTRAL
 
     // Lead of 13 over live challenger (190 vs 177): Balanced (15) & Conservative (20) protect;
     // Aggressive (11) stays neutral.
@@ -517,11 +506,10 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val stateLeading13 = gameState(players = listOf(myCard, behindBy13), currentPlayerIndex = 0)
-    IntermediateScoreboardAnalyzer.analyze(stateLeading13, aggressive).mode shouldBe
-      ScoreboardMode.NEUTRAL
-    IntermediateScoreboardAnalyzer.analyze(stateLeading13, balanced).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateLeading13, aggressive).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateLeading13, balanced).mode shouldBe
       ScoreboardMode.PROTECT_LEAD
-    IntermediateScoreboardAnalyzer.analyze(stateLeading13, conservative).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateLeading13, conservative).mode shouldBe
       ScoreboardMode.PROTECT_LEAD
 
     // Lead of 18 (190 vs 172): only Conservative (20) protects; Balanced/BonusMinded/Aggressive
@@ -534,14 +522,11 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val stateLeading18 = gameState(players = listOf(myCard, behindBy18), currentPlayerIndex = 0)
-    IntermediateScoreboardAnalyzer.analyze(stateLeading18, conservative).mode shouldBe
+    BotScoreboardAnalyzer.analyze(stateLeading18, conservative).mode shouldBe
       ScoreboardMode.PROTECT_LEAD
-    IntermediateScoreboardAnalyzer.analyze(stateLeading18, balanced).mode shouldBe
-      ScoreboardMode.NEUTRAL
-    IntermediateScoreboardAnalyzer.analyze(stateLeading18, bonusMinded).mode shouldBe
-      ScoreboardMode.NEUTRAL
-    IntermediateScoreboardAnalyzer.analyze(stateLeading18, aggressive).mode shouldBe
-      ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateLeading18, balanced).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateLeading18, bonusMinded).mode shouldBe ScoreboardMode.NEUTRAL
+    BotScoreboardAnalyzer.analyze(stateLeading18, aggressive).mode shouldBe ScoreboardMode.NEUTRAL
   }
 
   @Test
@@ -558,7 +543,7 @@ class IntermediateScoreboardAnalyzerTest {
     val p2b = completedCard("P2B", grandTotal = 200)
 
     val assessment =
-      IntermediateScoreboardAnalyzer.analyze(
+      BotScoreboardAnalyzer.analyze(
         gameState(players = listOf(p1, p2a, p2b, myCard), currentPlayerIndex = 3),
         balanced,
       )
@@ -590,8 +575,8 @@ class IntermediateScoreboardAnalyzerTest {
           ),
       )
     clinchedCard.grandTotal shouldBe 193
-    IntermediateScoreboardAnalyzer.projectTypicalFinish(clinchedCard) shouldBe 213 // 193 + 20
-    IntermediateScoreboardAnalyzer.projectUpsideCeiling(clinchedCard) shouldBe 223 // 193 + 30
+    BotScoreboardAnalyzer.projectTypicalFinish(clinchedCard) shouldBe 213 // 193 + 20
+    BotScoreboardAnalyzer.projectUpsideCeiling(clinchedCard) shouldBe 223 // 193 + 30
 
     // 2. Smooth monotonic Upper Bonus projection as subtotal approaches 63 with only Sixes open.
     var previousProjected = Int.MIN_VALUE
@@ -615,8 +600,8 @@ class IntermediateScoreboardAnalyzerTest {
               YahtzeeCategory.CHANCE to 15,
             ),
         )
-      val typical = IntermediateScoreboardAnalyzer.projectTypicalFinish(card)
-      val ceiling = IntermediateScoreboardAnalyzer.projectUpsideCeiling(card)
+      val typical = BotScoreboardAnalyzer.projectTypicalFinish(card)
+      val ceiling = BotScoreboardAnalyzer.projectUpsideCeiling(card)
       typical shouldBeGreaterThanOrEqualTo previousProjected
       typical shouldBeGreaterThanOrEqualTo card.grandTotal
       ceiling shouldBeGreaterThanOrEqualTo typical
@@ -638,10 +623,29 @@ class IntermediateScoreboardAnalyzerTest {
         clinchedBonus = false,
       )
     val undampedHotTotal = 100 + 50 + 40 + 26 + 30 // 246
-    val ceiling = IntermediateScoreboardAnalyzer.projectUpsideCeiling(fourLongshotsCard)
-    val typical = IntermediateScoreboardAnalyzer.projectTypicalFinish(fourLongshotsCard)
+    val ceiling = BotScoreboardAnalyzer.projectUpsideCeiling(fourLongshotsCard)
+    val typical = BotScoreboardAnalyzer.projectTypicalFinish(fourLongshotsCard)
     ceiling shouldBeLessThan undampedHotTotal
     ceiling shouldBeGreaterThanOrEqualTo typical
+  }
+
+  @Test
+  fun analyzeAcceptsCustomBotScoreboardConfigImplementations() {
+    val myOpen = setOf(YahtzeeCategory.FULL_HOUSE, YahtzeeCategory.CHANCE)
+    val myCard =
+      cardWithOpen(name = "Me", open = myOpen, totalWithoutBonus = 150, clinchedBonus = false)
+    val aheadBy4 = completedCard("Leader", grandTotal = 190) // myProjectedFinish = 186
+    val state = gameState(players = listOf(myCard, aheadBy4), currentPlayerIndex = 0)
+
+    val customConfig =
+      object : BotScoreboardConfig {
+        override val lateGameActivationTurns: Int = 2
+        override val comebackMarginBias: Int = 3
+        override val protectLeadMarginBias: Int = 0
+        override val finalTurnTieAttitude: FinalTurnTieAttitude = FinalTurnTieAttitude.PUSH_FOR_WIN
+      }
+
+    BotScoreboardAnalyzer.analyze(state, customConfig).mode shouldBe ScoreboardMode.COMEBACK_SWING
   }
 
   private fun gameState(

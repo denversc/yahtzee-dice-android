@@ -120,6 +120,18 @@ internal object BotDecisionAnnotator {
           (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) ->
           BotDecisionPacing.ROUTINE to BotIntent.ChaseStraight
 
+        // Two distinct faces in a tight straight window when only straight scoring applies (e.g.
+        // holding [5, 6] as a straight seed with Chance, 5s/6s, and 3oK/4oK closed).
+        heldDice.size == 2 &&
+          heldCounts.size == 2 &&
+          isStraightWindow(heldCounts.keys, maxSpan = 2) &&
+          (YahtzeeCategory.SMALL_STRAIGHT in open || YahtzeeCategory.LARGE_STRAIGHT in open) &&
+          YahtzeeCategory.CHANCE !in open &&
+          YahtzeeCategory.THREE_OF_A_KIND !in open &&
+          YahtzeeCategory.FOUR_OF_A_KIND !in open &&
+          heldCounts.keys.none { YahtzeeCategory.forFace(it) in open } ->
+          BotDecisionPacing.ROUTINE to BotIntent.ChaseStraight
+
         // Unmatched high dice (5s & 6s): Chance chase if Chance is open, else generic high dice.
         heldDice.all { it >= 5 } -> BotDecisionPacing.ROUTINE to highDiceIntent(open)
 

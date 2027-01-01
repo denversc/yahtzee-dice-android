@@ -63,6 +63,12 @@ sealed interface BotIntent {
   data object ComebackSwing : BotIntent
 
   data object ProtectLead : BotIntent
+
+  data class BreakFullHouse(val face: Int) : BotIntent {
+    init {
+      require(face in 1..6) { "Die face must be in 1..6, got $face" }
+    }
+  }
 }
 
 /** Action chosen by a [BotStrategy] after a roll has landed. */

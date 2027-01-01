@@ -437,6 +437,30 @@ internal object BotIntentPhrases {
       "Locking down the spot",
     )
 
+  private val BREAK_FULL_HOUSE_TEMPLATES: List<String> =
+    listOf(
+      "Breaking Full House!",
+      "Passing on 25 for {face}",
+      "Bold play—skipping Full House",
+      "Risking Full House for more!",
+      "Breaking up 25 for {face}!",
+      "Turning down Full House",
+      "Full House? Aiming higher!",
+      "Holding {face} over Full House",
+      "Passing up 25 points!",
+      "Going bigger than Full House",
+      "Pushing {face} past 25!",
+      "Ditching the Full House!",
+      "Skipping 25 for bigger odds",
+      "Keeping {face}—aiming higher",
+      "Breaking 25 for upside!",
+      "Betting on {face} over 25",
+      "Too much upside in {face}!",
+      "Walking away from Full House",
+      "Chasing more than 25!",
+      "Trading Full House for {face}",
+    )
+
   fun forIntent(intent: BotIntent): List<String> =
     when (intent) {
       BotIntent.ChaseYahtzee -> CHASE_YAHTZEE
@@ -469,5 +493,9 @@ internal object BotIntentPhrases {
       }
       BotIntent.ComebackSwing -> COMEBACK_SWING
       BotIntent.ProtectLead -> PROTECT_LEAD
+      is BotIntent.BreakFullHouse -> {
+        val faceName = YahtzeeCategory.forFace(intent.face).displayName
+        BREAK_FULL_HOUSE_TEMPLATES.map { it.replace("{face}", faceName) }
+      }
     }
 }

@@ -308,7 +308,7 @@ private data class GameSessionDto(
   @SerialName("state") val state: GameStateDto? = null,
   @SerialName("last_scored_cells") val lastScoredCells: JsonElement? = null,
   @SerialName("last_players") val lastPlayers: List<SetupPlayerDto> = emptyList(),
-  @SerialName("bot_personalities") val botProfiles: JsonElement? = null,
+  @SerialName("bot_profiles") val botProfiles: JsonElement? = null,
   @SerialName("is_setup_open") val isSetupOpen: Boolean = false,
   @SerialName("draft_setup_players") val draftSetupPlayers: List<SetupPlayerDto>? = null,
 )

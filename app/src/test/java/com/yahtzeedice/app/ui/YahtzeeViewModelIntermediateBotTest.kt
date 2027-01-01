@@ -2,7 +2,7 @@ package com.yahtzeedice.app.ui
 
 import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotProfile
-import com.yahtzeedice.app.bot.IntermediateTemperament
+import com.yahtzeedice.app.bot.BotTemperament
 import com.yahtzeedice.app.data.AppSettings
 import com.yahtzeedice.app.data.BotSettings
 import com.yahtzeedice.app.data.GameSession
@@ -53,13 +53,11 @@ class YahtzeeViewModelIntermediateBotTest {
       viewModel.startGameFromSetup()
       advanceUntilIdle()
 
-      val allTemperamentProfiles =
-        IntermediateTemperament.entries.map(BotProfile::Intermediate).toSet()
+      val allTemperamentProfiles = BotTemperament.entries.map(BotProfile::Temperament).toSet()
       val dealtAtStart = persistence.savedSessions.last().botProfiles
       dealtAtStart.keys shouldBe (0 until YahtzeeRules.MAX_PLAYERS).toSet()
-      (0 until IntermediateTemperament.entries.size)
-        .map { dealtAtStart.getValue(it) }
-        .toSet() shouldBe allTemperamentProfiles
+      (0 until BotTemperament.entries.size).map { dealtAtStart.getValue(it) }.toSet() shouldBe
+        allTemperamentProfiles
       dealtAtStart.values.toSet() shouldBe allTemperamentProfiles
       dealtAtStart.getValue(4) shouldNotBe dealtAtStart.getValue(5)
 
@@ -68,7 +66,7 @@ class YahtzeeViewModelIntermediateBotTest {
       advanceUntilIdle()
       val dealtAfterPlayAgain = persistence.savedSessions.last().botProfiles
       dealtAfterPlayAgain.keys shouldBe (0 until YahtzeeRules.MAX_PLAYERS).toSet()
-      (0 until IntermediateTemperament.entries.size)
+      (0 until BotTemperament.entries.size)
         .map { dealtAfterPlayAgain.getValue(it) }
         .toSet() shouldBe allTemperamentProfiles
       dealtAfterPlayAgain.values.toSet() shouldBe allTemperamentProfiles
@@ -131,7 +129,7 @@ class YahtzeeViewModelIntermediateBotTest {
           currentPlayerIndex = 0,
           rollCount = 0,
         )
-      val conservativeProfile = BotProfile.Intermediate(IntermediateTemperament.CONSERVATIVE)
+      val conservativeProfile = BotProfile.Temperament(BotTemperament.CONSERVATIVE)
       val conservativeRolls = ArrayDeque(listOf(6, 6, 6, 6, 2))
       val restoredPersistence =
         FakeGamePersistence(
@@ -169,7 +167,7 @@ class YahtzeeViewModelIntermediateBotTest {
       val balancedVm =
         createBotViewModel(
           game = restoredGame,
-          botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+          botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
           settings = AppSettings(rollAnimationEnabled = false),
           botTurnTiming = timing,
           decisionDispatcher = mainDispatcherRule.dispatcher,
@@ -222,7 +220,7 @@ class YahtzeeViewModelIntermediateBotTest {
       val animatedVm =
         createBotViewModel(
           game = state,
-          botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+          botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
           settings =
             AppSettings(
               rollAnimationEnabled = true,
@@ -265,7 +263,7 @@ class YahtzeeViewModelIntermediateBotTest {
       val snappyVm =
         createBotViewModel(
           game = state,
-          botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+          botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
           settings =
             AppSettings(
               rollAnimationEnabled = false,
@@ -324,7 +322,7 @@ class YahtzeeViewModelIntermediateBotTest {
     val cheapDumpVm =
       createBotViewModel(
         game = cheapDumpState,
-        botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+        botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
         settings =
           AppSettings(
             rollAnimationEnabled = true,
@@ -393,7 +391,7 @@ class YahtzeeViewModelIntermediateBotTest {
     val strategicScratchVm =
       createBotViewModel(
         game = strategicScratchState,
-        botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+        botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
         settings =
           AppSettings(
             rollAnimationEnabled = true,
@@ -464,7 +462,7 @@ class YahtzeeViewModelIntermediateBotTest {
     val viewModel =
       createBotViewModel(
         game = botGame,
-        botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+        botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
         settings =
           AppSettings(
             rollAnimationEnabled = true,
@@ -582,7 +580,7 @@ class YahtzeeViewModelIntermediateBotTest {
     val viewModel =
       createBotViewModel(
         game = state,
-        botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+        botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
         settings =
           AppSettings(
             rollAnimationEnabled = true,
@@ -685,7 +683,7 @@ class YahtzeeViewModelIntermediateBotTest {
     val viewModel =
       createBotViewModel(
         game = state,
-        botProfiles = mapOf(0 to BotProfile.Intermediate(IntermediateTemperament.BALANCED)),
+        botProfiles = mapOf(0 to BotProfile.Temperament(BotTemperament.BALANCED)),
         settings =
           AppSettings(
             rollAnimationEnabled = true,
@@ -751,42 +749,41 @@ class YahtzeeViewModelIntermediateBotTest {
   }
 
   @Test
-  fun intermediateAndAdvancedAllBotGamePlaysToCompletionWithoutAssigningAdvancedProfile() =
-    runTest {
-      val dieRng = Random(2026)
-      val persistence = FakeGamePersistence()
-      val viewModel =
-        YahtzeeViewModel(
-          persistence = persistence,
-          botTurnTiming = FAST_BOT_TURN_TIMING,
-          botRandom = Random(2026),
-          botDecisionRandom = Random(6202),
-          decisionDispatcher = mainDispatcherRule.dispatcher,
-          nextDie = { dieRng.nextInt(1, 7) },
-        )
-      advanceUntilIdle()
+  fun intermediateAndAdvancedAllBotGamePlaysToCompletionAndAssignsProfilesToBothTiers() = runTest {
+    val dieRng = Random(2026)
+    val persistence = FakeGamePersistence()
+    val viewModel =
+      YahtzeeViewModel(
+        persistence = persistence,
+        botTurnTiming = FAST_BOT_TURN_TIMING,
+        botRandom = Random(2026),
+        botDecisionRandom = Random(6202),
+        decisionDispatcher = mainDispatcherRule.dispatcher,
+        nextDie = { dieRng.nextInt(1, 7) },
+      )
+    advanceUntilIdle()
 
-      viewModel.setOrderRandomized(false)
-      viewModel.removeSetupPlayer(0)
-      viewModel.addSetupBot(BotIntelligence.INTERMEDIATE)
-      viewModel.addSetupBot(BotIntelligence.ADVANCED)
-      viewModel.updateSettings { it.copy(rollAnimationEnabled = false) }
-      viewModel.setBotExecutionActive(true)
-      viewModel.startGameFromSetup()
-      advanceUntilIdle()
+    viewModel.setOrderRandomized(false)
+    viewModel.removeSetupPlayer(0)
+    viewModel.addSetupBot(BotIntelligence.INTERMEDIATE)
+    viewModel.addSetupBot(BotIntelligence.ADVANCED)
+    viewModel.updateSettings { it.copy(rollAnimationEnabled = false) }
+    viewModel.setBotExecutionActive(true)
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
 
-      val finished = viewModel.uiState.value
-      finished.game.phase shouldBe GamePhase.GAME_OVER
-      finished.game.players.map { it.type } shouldBe
-        listOf(
-          PlayerType.Bot(BotIntelligence.INTERMEDIATE),
-          PlayerType.Bot(BotIntelligence.ADVANCED),
-        )
-      finished.game.players.all { it.isComplete } shouldBe true
+    val finished = viewModel.uiState.value
+    finished.game.phase shouldBe GamePhase.GAME_OVER
+    finished.game.players.map { it.type } shouldBe
+      listOf(
+        PlayerType.Bot(BotIntelligence.INTERMEDIATE),
+        PlayerType.Bot(BotIntelligence.ADVANCED),
+      )
+    finished.game.players.all { it.isComplete } shouldBe true
 
-      val persistedProfiles = persistence.savedSessions.last().botProfiles
-      persistedProfiles.keys shouldBe setOf(0)
-      (persistedProfiles[0] is BotProfile.Intermediate) shouldBe true
-      persistedProfiles[1] shouldBe null
-    }
+    val persistedProfiles = persistence.savedSessions.last().botProfiles
+    persistedProfiles.keys shouldBe setOf(0, 1)
+    (persistedProfiles[0] is BotProfile.Temperament) shouldBe true
+    (persistedProfiles[1] is BotProfile.Temperament) shouldBe true
+  }
 }
