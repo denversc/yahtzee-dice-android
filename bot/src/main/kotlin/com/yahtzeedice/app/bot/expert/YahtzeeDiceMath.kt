@@ -68,9 +68,6 @@ object YahtzeeDiceMath {
   /** Precomputed `sum_{f closed} 3 * f` for each `openMask in 0..8191`. */
   val closedUpperParTable: IntArray
 
-  /** Precomputed `sum_{f open} 3 * f` for each `openMask in 0..8191`. */
-  val openUpperParTable: IntArray
-
   /**
    * Precomputed sum of maximum achievable category scores across all open categories in `openMask`
    * (excluding the +35 upper bonus). Use [maxRemainingTotal] to include +35 when reachable from a
@@ -261,7 +258,6 @@ object YahtzeeDiceMath {
     openUpperCountTable = IntArray(MASK_COUNT)
     maxRemainingUpperTable = IntArray(MASK_COUNT)
     closedUpperParTable = IntArray(MASK_COUNT)
-    openUpperParTable = IntArray(MASK_COUNT)
     maxRemainingTotalTable = IntArray(MASK_COUNT)
 
     val maxCategoryScore = IntArray(CATEGORY_COUNT) { c -> achievableScoresByCategory[c].last() }
@@ -272,19 +268,16 @@ object YahtzeeDiceMath {
 
       var maxRemUpper = 0
       var closedPar = 0
-      var openPar = 0
       for (face in 1..FACE_COUNT) {
         val bit = 1 shl (face - 1)
         if ((mask and bit) != 0) {
           maxRemUpper += DICE_COUNT * face
-          openPar += 3 * face
         } else {
           closedPar += 3 * face
         }
       }
       maxRemainingUpperTable[mask] = maxRemUpper
       closedUpperParTable[mask] = closedPar
-      openUpperParTable[mask] = openPar
 
       var maxTotal = 0
       for (c in 0 until CATEGORY_COUNT) {

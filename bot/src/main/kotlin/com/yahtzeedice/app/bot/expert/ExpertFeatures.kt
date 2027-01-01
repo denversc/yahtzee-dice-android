@@ -37,7 +37,6 @@ object SoloFeatures {
     val openLowerCount = openCount - openUpperCount
     val maxRemainingUpper = YahtzeeDiceMath.maxRemainingUpperTable[openMask]
     val closedUpperPar = YahtzeeDiceMath.closedUpperParTable[openMask]
-    val openUpperPar = YahtzeeDiceMath.openUpperParTable[openMask]
     val pointsNeeded = (YahtzeeDiceMath.UPPER_BONUS_CAP - cappedUpper).coerceAtLeast(0)
     val bonusClinched = cappedUpper >= YahtzeeDiceMath.UPPER_BONUS_CAP
     val bonusReachable = cappedUpper + maxRemainingUpper >= YahtzeeDiceMath.UPPER_BONUS_CAP
@@ -51,7 +50,12 @@ object SoloFeatures {
     out[19] = maxRemainingUpper / MAX_UPPER_SUM_F
     out[20] = if (bonusReachable) 1f else 0f
     out[21] = (cappedUpper - closedUpperPar) / PAR_SCALE_F
-    out[22] = (cappedUpper + openUpperPar - YahtzeeDiceMath.UPPER_BONUS_CAP) / PAR_SCALE_F
+    out[22] =
+      if (!bonusClinched && maxRemainingUpper > 0) {
+        (pointsNeeded.toFloat() / maxRemainingUpper.toFloat()).coerceAtMost(2.0f)
+      } else {
+        0.0f
+      }
     out[23] = if (!bonusClinched && bonusReachable) 1f else 0f
     out[24] =
       if (openUpperCount > 0) {

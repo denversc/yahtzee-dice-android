@@ -20,6 +20,10 @@ class ExpertTurnScratch {
 
 /** Reusable scratch buffers for zero-allocation Solo MLP turn evaluation. */
 class SoloEvalScratch(soloModel: MlpModel) {
+  init {
+    validateSoloModelSchema(soloModel)
+  }
+
   val turnScratch: ExpertTurnScratch = ExpertTurnScratch()
   val featureBuf: FloatArray = FloatArray(SoloFeatures.DIM)
   val mlpScratchA: FloatArray = FloatArray(soloModel.maxLayerWidth)
@@ -28,6 +32,11 @@ class SoloEvalScratch(soloModel: MlpModel) {
 
 /** Reusable scratch buffers for zero-allocation Multiplayer DeepSets turn evaluation. */
 class MultiplayerEvalScratch(soloModel: MlpModel, multiModel: DeepSetsValueModel) {
+  init {
+    validateSoloModelSchema(soloModel)
+    validateMultiplayerModelSchema(multiModel)
+  }
+
   val turnScratch: ExpertTurnScratch = ExpertTurnScratch()
   val soloFeatureBuf: FloatArray = FloatArray(SoloFeatures.DIM)
   val soloScratchA: FloatArray = FloatArray(soloModel.maxLayerWidth)
@@ -37,6 +46,22 @@ class MultiplayerEvalScratch(soloModel: MlpModel, multiModel: DeepSetsValueModel
     Array(YahtzeeRules.MAX_PLAYERS - 1) { FloatArray(MultiplayerFeatures.OPP_DIM) }
   val globalFeatures: FloatArray = FloatArray(MultiplayerFeatures.GLOBAL_DIM)
   val deepSetsScratch: DeepSetsScratch = DeepSetsScratch(multiModel)
+}
+
+private fun validateSoloModelSchema(soloModel: MlpModel) {
+  require(soloModel.inputDim == SoloFeatures.DIM && soloModel.outputDim == 1) {
+    "soloModel schema must be (${SoloFeatures.DIM} -> 1), got (${soloModel.inputDim} -> ${soloModel.outputDim})"
+  }
+}
+
+private fun validateMultiplayerModelSchema(multiModel: DeepSetsValueModel) {
+  require(
+    multiModel.selfDim == MultiplayerFeatures.SELF_DIM &&
+      multiModel.oppDim == MultiplayerFeatures.OPP_DIM &&
+      multiModel.globalDim == MultiplayerFeatures.GLOBAL_DIM,
+  ) {
+    "multiModel schema must be (selfDim=${MultiplayerFeatures.SELF_DIM}, oppDim=${MultiplayerFeatures.OPP_DIM}, globalDim=${MultiplayerFeatures.GLOBAL_DIM}), got (selfDim=${multiModel.selfDim}, oppDim=${multiModel.oppDim}, globalDim=${multiModel.globalDim})"
+  }
 }
 
 /**
@@ -64,6 +89,7 @@ object ExpertTurnEvaluator {
     scratchA: FloatArray,
     scratchB: FloatArray,
   ): Float {
+    validateSoloModelSchema(soloModel)
     if (openMask == 0) return 0f
     SoloFeatures.fill(openMask, cappedUpper, featureBuf)
     return soloModel.predictScalar(featureBuf, scratchA, scratchB) * SoloFeatures.VALUE_SCALE
@@ -135,8 +161,9 @@ object ExpertTurnEvaluator {
     cappedUpper: Int,
     soloModel: MlpModel,
     scratch: SoloEvalScratch,
-  ): FloatArray =
-    soloOutcomeTable(
+  ): FloatArray {
+    validateSoloModelSchema(soloModel)
+    return soloOutcomeTable(
       openMask = openMask,
       cappedUpper = cappedUpper,
       outcomeValues = scratch.turnScratch.outcomeValues,
@@ -150,6 +177,7 @@ object ExpertTurnEvaluator {
         scratchB = scratch.mlpScratchB,
       )
     }
+  }
 
   /**
    * Populates [outcomeValues] for a Multiplayer turn using exact [TopHeavyRewards] when on the
@@ -286,6 +314,8 @@ object ExpertTurnEvaluator {
     multiModel: DeepSetsValueModel,
     scratch: MultiplayerEvalScratch,
   ): FloatArray {
+    validateSoloModelSchema(soloModel)
+    validateMultiplayerModelSchema(multiModel)
     val playerCount = oppCount + 1
     return multiplayerOutcomeTable(
       openMask = openMask,
@@ -566,6 +596,7 @@ object ExpertTurnEvaluator {
     scratch: SoloEvalScratch,
     random: Random = Random.Default,
   ): BotDecision {
+    validateSoloModelSchema(soloModel)
     val outcomeValues = soloOutcomeTable(openMask, cappedUpper, soloModel, scratch)
     return decideFromOutcomeTable(
       dice = dice,
@@ -595,6 +626,8 @@ object ExpertTurnEvaluator {
     scratch: MultiplayerEvalScratch,
     random: Random = Random.Default,
   ): BotDecision {
+    validateSoloModelSchema(soloModel)
+    validateMultiplayerModelSchema(multiModel)
     val outcomeValues =
       multiplayerOutcomeTable(
         openMask = openMask,

@@ -38,7 +38,8 @@ object ExpertModelFormat {
 
   private const val MAX_LAYERS: Int = 64
   private const val MAX_LAYER_DIM: Int = 4096
-  private const val MAX_WEIGHTS_PER_LAYER: Long = 16_777_216L
+  private const val MAX_WEIGHTS_PER_LAYER: Long = 1_048_576L
+  private const val MAX_TOTAL_PARAMS: Long = 4_000_000L
   private val HEX_CHARS: CharArray = "0123456789abcdef".toCharArray()
 
   fun writeSolo(model: MlpModel, out: OutputStream) {
@@ -51,7 +52,7 @@ object ExpertModelFormat {
   fun readSolo(input: InputStream): MlpModel =
     readStrict(input) { dis ->
       readAndValidateHeader(dis, expectedKind = KIND_SOLO_MLP)
-      val model = readMlp(dis)
+      val model = readMlp(dis = dis, remainingParamBudget = MAX_TOTAL_PARAMS)
       ensureEndOfStream(dis)
       model
     }
@@ -76,8 +77,24 @@ object ExpertModelFormat {
       require(selfDim in 1..MAX_LAYER_DIM) { "Invalid selfDim: $selfDim" }
       require(oppDim in 1..MAX_LAYER_DIM) { "Invalid oppDim: $oppDim" }
       require(globalDim in 1..MAX_LAYER_DIM) { "Invalid globalDim: $globalDim" }
-      val oppEncoder = readMlp(dis)
-      val valueHead = readMlp(dis)
+      val oppEncoder =
+        readMlp(
+          dis = dis,
+          remainingParamBudget = MAX_TOTAL_PARAMS,
+          expectedInputDim = oppDim,
+        )
+      val expectedHeadInLong =
+        selfDim.toLong() + 2L * oppEncoder.outputDim.toLong() + globalDim.toLong()
+      require(expectedHeadInLong in 1L..MAX_LAYER_DIM.toLong()) {
+        "Expected valueHead inputDim ($expectedHeadInLong) exceeds limit ($MAX_LAYER_DIM)"
+      }
+      val valueHead =
+        readMlp(
+          dis = dis,
+          remainingParamBudget = MAX_TOTAL_PARAMS - oppEncoder.parameterCount.toLong(),
+          expectedInputDim = expectedHeadInLong.toInt(),
+          expectedOutputDim = 1,
+        )
       ensureEndOfStream(dis)
       DeepSetsValueModel(
         oppEncoder = oppEncoder,
@@ -152,19 +169,47 @@ object ExpertModelFormat {
     }
   }
 
-  private fun readMlp(dis: DataInputStream): MlpModel {
+  private fun readMlp(
+    dis: DataInputStream,
+    remainingParamBudget: Long,
+    expectedInputDim: Int? = null,
+    expectedOutputDim: Int? = null,
+  ): MlpModel {
     val layerCount = dis.readInt()
     require(layerCount in 1..MAX_LAYERS) { "Invalid layerCount: $layerCount" }
     val layers = ArrayList<DenseLayer>(layerCount)
+    var prevOutDim = -1
+    var usedParams = 0L
     for (layerIdx in 0 until layerCount) {
       val inDim = dis.readInt()
       val outDim = dis.readInt()
       val activationId = dis.readInt()
       require(inDim in 1..MAX_LAYER_DIM) { "Invalid inDim at layer $layerIdx: $inDim" }
       require(outDim in 1..MAX_LAYER_DIM) { "Invalid outDim at layer $layerIdx: $outDim" }
+      if (layerIdx == 0) {
+        if (expectedInputDim != null) {
+          require(inDim == expectedInputDim) {
+            "Layer 0 inDim ($inDim) != expected inputDim ($expectedInputDim)"
+          }
+        }
+      } else {
+        require(inDim == prevOutDim) {
+          "Layer $layerIdx inDim ($inDim) != previous layer outDim ($prevOutDim)"
+        }
+      }
+      if (layerIdx == layerCount - 1 && expectedOutputDim != null) {
+        require(outDim == expectedOutputDim) {
+          "Final layer $layerIdx outDim ($outDim) != expected outputDim ($expectedOutputDim)"
+        }
+      }
       val weightCountLong = outDim.toLong() * inDim.toLong()
       require(weightCountLong in 1L..MAX_WEIGHTS_PER_LAYER) {
-        "Weight count $weightCountLong exceeds limit at layer $layerIdx"
+        "Weight count $weightCountLong exceeds limit ($MAX_WEIGHTS_PER_LAYER) at layer $layerIdx"
+      }
+      val layerParamsLong = weightCountLong + outDim.toLong()
+      val nextUsedParams = usedParams + layerParamsLong
+      require(nextUsedParams <= remainingParamBudget) {
+        "Cumulative parameter count exceeds limit ($MAX_TOTAL_PARAMS) at layer $layerIdx"
       }
       val activation = Activation.fromId(activationId)
       val weightCount = weightCountLong.toInt()
@@ -181,6 +226,8 @@ object ExpertModelFormat {
         biases[i] = b
       }
       layers.add(DenseLayer(inDim, outDim, weights, biases, activation))
+      prevOutDim = outDim
+      usedParams = nextUsedParams
     }
     return MlpModel(layers)
   }

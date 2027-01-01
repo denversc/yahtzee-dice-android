@@ -223,15 +223,15 @@ class YahtzeeDiceMathTest {
     YahtzeeDiceMath.openUpperCountTable[YahtzeeDiceMath.ALL_OPEN_MASK] shouldBe 6
     YahtzeeDiceMath.maxRemainingUpperTable[YahtzeeDiceMath.ALL_OPEN_MASK] shouldBe 105
     YahtzeeDiceMath.closedUpperParTable[YahtzeeDiceMath.ALL_OPEN_MASK] shouldBe 0
-    YahtzeeDiceMath.openUpperParTable[YahtzeeDiceMath.ALL_OPEN_MASK] shouldBe 63
+    YahtzeeDiceMath.closedUpperParTable[0] shouldBe 63
     YahtzeeDiceMath.maxRemainingTotalTable[YahtzeeDiceMath.ALL_OPEN_MASK] shouldBe 340
     YahtzeeDiceMath.maxRemainingTotal(YahtzeeDiceMath.ALL_OPEN_MASK, 0) shouldBe 375
     YahtzeeDiceMath.maxRemainingTotal(YahtzeeDiceMath.ALL_OPEN_MASK, 63) shouldBe 340
 
-    // Par tables sum to 63 for every mask.
+    // Closed upper par for any mask and its upper-section complement always sum to 63.
     for (mask in 0 until YahtzeeDiceMath.MASK_COUNT) {
-      YahtzeeDiceMath.closedUpperParTable[mask] + YahtzeeDiceMath.openUpperParTable[mask] shouldBe
-        63
+      YahtzeeDiceMath.closedUpperParTable[mask] +
+        YahtzeeDiceMath.closedUpperParTable[mask xor 0x3F] shouldBe 63
     }
 
     // Partial card with high upper subtotal caps at 63.
@@ -252,9 +252,8 @@ class YahtzeeDiceMathTest {
     YahtzeeDiceMath.openUpperCountTable[partialMask] shouldBe 3
     // Open upper: 1, 2, 3 -> maxRemainingUpper = 5*(1+2+3) = 30.
     YahtzeeDiceMath.maxRemainingUpperTable[partialMask] shouldBe 30
-    // Closed upper par: 3*(4+5+6) = 45; open upper par: 3*(1+2+3) = 18.
+    // Closed upper par: 3*(4+5+6) = 45.
     YahtzeeDiceMath.closedUpperParTable[partialMask] shouldBe 45
-    YahtzeeDiceMath.openUpperParTable[partialMask] shouldBe 18
 
     // Only SIXES open: test upper bonus reachability and delta.
     val sixesOnly = 1 shl YahtzeeCategory.SIXES.ordinal

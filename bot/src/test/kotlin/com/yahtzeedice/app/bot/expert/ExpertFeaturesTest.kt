@@ -30,7 +30,7 @@ class ExpertFeaturesTest {
     assertClose(out[19], 1f) // 105 / 105 maxRemainingUpper
     out[20] shouldBe 1f // bonus reachable
     assertClose(out[21], 0f) // (0 - 0) / 30
-    assertClose(out[22], 0f) // (0 + 63 - 63) / 30
+    assertClose(out[22], 63f / 105f) // pointsNeeded / maxRemainingUpper = 63 / 105
     out[23] shouldBe 1f // bonus alive & unclinched
     assertClose(out[24], (63f / 6f) / 20f) // 10.5 / 20
 
@@ -46,7 +46,7 @@ class ExpertFeaturesTest {
     assertClose(out[19], 0f)
     out[20] shouldBe 1f // 63 + 0 >= 63
     assertClose(out[21], 0f) // (63 - 63) / 30
-    assertClose(out[22], 0f) // (63 + 0 - 63) / 30
+    assertClose(out[22], 0f) // bonus clinched -> 0 pressure
     out[23] shouldBe 0f // already clinched, so not alive-unclinched
     assertClose(out[24], 0f) // openUpperCount == 0
 
@@ -64,7 +64,7 @@ class ExpertFeaturesTest {
     assertClose(out[19], 5f / 105f)
     out[20] shouldBe 0f // bonus unreachable
     assertClose(out[21], (40f - 60f) / 30f) // closed upper par = 3*(2+3+4+5+6) = 60
-    assertClose(out[22], (40f + 3f - 63f) / 30f) // open upper par = 3*1 = 3
+    assertClose(out[22], 2.0f) // (23 / 5).coerceAtMost(2.0f)
     out[23] shouldBe 0f // bonus dead
     assertClose(out[24], (23f / 1f) / 20f)
 
@@ -75,8 +75,29 @@ class ExpertFeaturesTest {
     out[20] shouldBe 1f
     out[23] shouldBe 1f
     assertClose(out[21], (48f - 45f) / 30f) // closed upper par = 3*(1+2+3+4+5) = 45
-    assertClose(out[22], (48f + 18f - 63f) / 30f) // open upper par = 18
+    assertClose(out[22], 15f / 30f) // pointsNeeded / maxRemainingUpper = 15 / 30
     assertClose(out[24], (15f / 1f) / 20f)
+
+    // 5. Upper-bonus pressure index 22 distinguishes needing 5 pts with ONES open vs SIXES open
+    // and is distinct from par-delta index 21.
+    val onesNeed5 = FloatArray(SoloFeatures.DIM)
+    val sixesNeed5 = FloatArray(SoloFeatures.DIM)
+    SoloFeatures.fill(onesOnly, 58, onesNeed5)
+    SoloFeatures.fill(sixesOnly, 58, sixesNeed5)
+    assertClose(onesNeed5[21], (58f - 60f) / 30f)
+    assertClose(onesNeed5[22], 5f / 5f) // 1.0f: needs all five 1s
+    assertClose(sixesNeed5[21], (58f - 45f) / 30f)
+    assertClose(sixesNeed5[22], 5f / 30f) // 1/6: a single 6 clinches
+    (onesNeed5[22] > sixesNeed5[22]).shouldBeTrue()
+    (abs(onesNeed5[22] - onesNeed5[21]) > eps).shouldBeTrue()
+    (abs(sixesNeed5[22] - sixesNeed5[21]) > eps).shouldBeTrue()
+
+    // 6. Upper-bonus pressure is 0f when no upper categories remain or bonus is already clinched.
+    val chanceOnly = 1 shl YahtzeeCategory.CHANCE.ordinal
+    SoloFeatures.fill(chanceOnly, 40, out)
+    out[22] shouldBe 0f // maxRemainingUpper == 0
+    SoloFeatures.fill(sixesOnly, 63, out)
+    out[22] shouldBe 0f // bonusClinched == true even with SIXES open
   }
 
   @Test

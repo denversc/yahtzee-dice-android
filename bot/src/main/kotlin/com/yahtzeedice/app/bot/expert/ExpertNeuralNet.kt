@@ -63,7 +63,6 @@ class DenseLayer(
   val activation: Activation,
 ) {
   val parameterCount: Int
-    get() = weights.size + biases.size
 
   init {
     require(inDim > 0) { "inDim must be positive, got $inDim" }
@@ -73,12 +72,17 @@ class DenseLayer(
       "Expected $expectedWeights weights ($outDim x $inDim), got ${weights.size}"
     }
     require(biases.size == outDim) { "Expected $outDim biases, got ${biases.size}" }
+    val totalParamsLong = expectedWeights + outDim.toLong()
+    require(totalParamsLong <= Int.MAX_VALUE) {
+      "DenseLayer parameterCount overflows Int: $totalParamsLong"
+    }
     for (i in weights.indices) {
       require(weights[i].isFinite()) { "Non-finite weight at index $i: ${weights[i]}" }
     }
     for (i in biases.indices) {
       require(biases[i].isFinite()) { "Non-finite bias at index $i: ${biases[i]}" }
     }
+    parameterCount = totalParamsLong.toInt()
   }
 
   /**
@@ -139,7 +143,14 @@ class MlpModel(val layers: List<DenseLayer>) {
     outputDim = layers.last().outDim
     maxLayerWidth = layers.maxOf { maxOf(it.inDim, it.outDim) }
     maxOutputDim = layers.maxOf { it.outDim }
-    parameterCount = layers.sumOf { it.parameterCount }
+    var totalParamsLong = 0L
+    for (layer in layers) {
+      totalParamsLong += layer.parameterCount.toLong()
+    }
+    require(totalParamsLong <= Int.MAX_VALUE) {
+      "MlpModel parameterCount overflows Int: $totalParamsLong"
+    }
+    parameterCount = totalParamsLong.toInt()
   }
 
   /**
@@ -156,6 +167,7 @@ class MlpModel(val layers: List<DenseLayer>) {
     }
     require(input !== scratchA) { "input and scratchA must not alias" }
     if (layers.size > 1) {
+      require(input !== scratchB) { "input and scratchB must not alias" }
       require(scratchA !== scratchB) { "scratchA and scratchB must not alias" }
     }
 
@@ -203,7 +215,6 @@ class DeepSetsValueModel(
 ) {
   val embDim: Int = oppEncoder.outputDim
   val parameterCount: Int
-    get() = oppEncoder.parameterCount + valueHead.parameterCount
 
   init {
     require(selfDim > 0) { "selfDim must be positive, got $selfDim" }
@@ -212,13 +223,18 @@ class DeepSetsValueModel(
     require(oppEncoder.inputDim == oppDim) {
       "oppEncoder.inputDim (${oppEncoder.inputDim}) != oppDim ($oppDim)"
     }
-    val expectedHeadIn = selfDim + 2 * embDim + globalDim
-    require(valueHead.inputDim == expectedHeadIn) {
-      "valueHead.inputDim (${valueHead.inputDim}) != selfDim + 2*embDim + globalDim ($expectedHeadIn)"
+    val expectedHeadInLong = selfDim.toLong() + 2L * embDim.toLong() + globalDim.toLong()
+    require(valueHead.inputDim.toLong() == expectedHeadInLong) {
+      "valueHead.inputDim (${valueHead.inputDim}) != selfDim + 2*embDim + globalDim ($expectedHeadInLong)"
     }
     require(valueHead.outputDim == 1) {
       "valueHead.outputDim must be 1, got ${valueHead.outputDim}"
     }
+    val totalParamsLong = oppEncoder.parameterCount.toLong() + valueHead.parameterCount.toLong()
+    require(totalParamsLong <= Int.MAX_VALUE) {
+      "DeepSetsValueModel parameterCount overflows Int: $totalParamsLong"
+    }
+    parameterCount = totalParamsLong.toInt()
   }
 
   /**

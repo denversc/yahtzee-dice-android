@@ -4,6 +4,7 @@ import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -724,6 +725,167 @@ class ExpertTurnEvaluatorTest {
         )
       if (rollCount == 3) {
         multiDec.shouldBeInstanceOf<BotDecision.Score>()
+      }
+    }
+  }
+
+  @Test
+  fun mismatchedModelSchemasFailFastAcrossAllEvaluatorEntryPoints() {
+    fun linearMlp(inDim: Int, outDim: Int): MlpModel =
+      MlpModel(
+        listOf(
+          DenseLayer(
+            inDim = inDim,
+            outDim = outDim,
+            weights = FloatArray(outDim * inDim),
+            biases = FloatArray(outDim),
+            activation = Activation.LINEAR,
+          ),
+        ),
+      )
+
+    fun simpleDeepSets(selfDim: Int, oppDim: Int, globalDim: Int): DeepSetsValueModel {
+      val embDim = 4
+      return DeepSetsValueModel(
+        oppEncoder = linearMlp(oppDim, embDim),
+        valueHead = linearMlp(selfDim + 2 * embDim + globalDim, 1),
+        selfDim = selfDim,
+        oppDim = oppDim,
+        globalDim = globalDim,
+      )
+    }
+
+    val validSolo = linearMlp(SoloFeatures.DIM, 1)
+    val soloTooFewInputs = linearMlp(SoloFeatures.DIM - 1, 1)
+    val soloTooManyInputs = linearMlp(SoloFeatures.DIM + 1, 1)
+    val soloWrongOutputs = linearMlp(SoloFeatures.DIM, 2)
+    val badSoloModels = listOf(soloTooFewInputs, soloTooManyInputs, soloWrongOutputs)
+
+    val validMulti =
+      simpleDeepSets(
+        selfDim = MultiplayerFeatures.SELF_DIM,
+        oppDim = MultiplayerFeatures.OPP_DIM,
+        globalDim = MultiplayerFeatures.GLOBAL_DIM,
+      )
+    val multiBadSelf =
+      simpleDeepSets(
+        selfDim = MultiplayerFeatures.SELF_DIM - 1,
+        oppDim = MultiplayerFeatures.OPP_DIM,
+        globalDim = MultiplayerFeatures.GLOBAL_DIM,
+      )
+    val multiBadOpp =
+      simpleDeepSets(
+        selfDim = MultiplayerFeatures.SELF_DIM,
+        oppDim = MultiplayerFeatures.OPP_DIM - 1,
+        globalDim = MultiplayerFeatures.GLOBAL_DIM,
+      )
+    val multiBadGlobal =
+      simpleDeepSets(
+        selfDim = MultiplayerFeatures.SELF_DIM,
+        oppDim = MultiplayerFeatures.OPP_DIM,
+        globalDim = MultiplayerFeatures.GLOBAL_DIM - 1,
+      )
+    val badMultiModels = listOf(multiBadSelf, multiBadOpp, multiBadGlobal)
+
+    val validSoloScratch = SoloEvalScratch(validSolo)
+    val validMultiScratch = MultiplayerEvalScratch(validSolo, validMulti)
+    val dice = listOf(1, 2, 3, 4, 5)
+    val chanceMask = 1 shl YahtzeeCategory.CHANCE.ordinal
+    val completeOpp =
+      arrayOf(
+        OpponentSnapshot(
+          openMask = 0,
+          cappedUpper = 63,
+          grandTotal = 200,
+          soloExpectedRemaining = 0f,
+        ),
+      )
+
+    for (badSolo in badSoloModels) {
+      shouldThrow<IllegalArgumentException> { SoloEvalScratch(badSolo) }
+      shouldThrow<IllegalArgumentException> { MultiplayerEvalScratch(badSolo, validMulti) }
+
+      // Must fail fast even on terminal openMask == 0 and Round 13!
+      val featBuf = FloatArray(SoloFeatures.DIM)
+      val bufA = FloatArray(maxOf(badSolo.maxLayerWidth, SoloFeatures.DIM))
+      val bufB = FloatArray(maxOf(badSolo.maxLayerWidth, SoloFeatures.DIM))
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.predictSoloRemaining(badSolo, 0, 0, featBuf, bufA, bufB)
+      }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.predictSoloRemaining(badSolo, chanceMask, 0, featBuf, bufA, bufB)
+      }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.soloOutcomeTable(chanceMask, 0, badSolo, validSoloScratch)
+      }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.decideSolo(
+          dice = dice,
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 3,
+          openMask = chanceMask,
+          cappedUpper = 0,
+          soloModel = badSolo,
+          scratch = validSoloScratch,
+        )
+      }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.multiplayerOutcomeTable(
+          openMask = chanceMask,
+          cappedUpper = 63,
+          grandTotal = 200,
+          opponents = completeOpp,
+          oppCount = 1,
+          soloModel = badSolo,
+          multiModel = validMulti,
+          scratch = validMultiScratch,
+        )
+      }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.decideMultiplayer(
+          dice = dice,
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 3,
+          openMask = chanceMask,
+          cappedUpper = 63,
+          grandTotal = 200,
+          opponents = completeOpp,
+          oppCount = 1,
+          soloModel = badSolo,
+          multiModel = validMulti,
+          scratch = validMultiScratch,
+        )
+      }
+    }
+
+    for (badMulti in badMultiModels) {
+      shouldThrow<IllegalArgumentException> { MultiplayerEvalScratch(validSolo, badMulti) }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.multiplayerOutcomeTable(
+          openMask = chanceMask,
+          cappedUpper = 63,
+          grandTotal = 200,
+          opponents = completeOpp,
+          oppCount = 1,
+          soloModel = validSolo,
+          multiModel = badMulti,
+          scratch = validMultiScratch,
+        )
+      }
+      shouldThrow<IllegalArgumentException> {
+        ExpertTurnEvaluator.decideMultiplayer(
+          dice = dice,
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 3,
+          openMask = chanceMask,
+          cappedUpper = 63,
+          grandTotal = 200,
+          opponents = completeOpp,
+          oppCount = 1,
+          soloModel = validSolo,
+          multiModel = badMulti,
+          scratch = validMultiScratch,
+        )
       }
     }
   }

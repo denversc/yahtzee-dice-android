@@ -3,8 +3,11 @@ package com.yahtzeedice.app.bot.expert
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.tanh
@@ -331,6 +334,346 @@ class ExpertModelFormatTest {
           DenseLayer(4, 1, FloatArray(4), FloatArray(1), Activation.LINEAR),
         ),
       )
+    }
+  }
+
+  @Test
+  fun codecRejectsContinuityMismatchOversizedLayersAndSchemaErrorsBeforeAllocation() {
+    fun encodeBytes(block: DataOutputStream.() -> Unit): ByteArray =
+      ByteArrayOutputStream().apply { DataOutputStream(this).use { it.block() } }.toByteArray()
+
+    // 1. Layer-continuity mismatch in readSolo must fail BEFORE allocating layer 1 (no payload
+    // bytes after layer 1 header -> proves it does not allocate or hit EOF first).
+    val discontinuityBytes = encodeBytes {
+      writeBytes("YMDL")
+      writeInt(ExpertModelFormat.FORMAT_VERSION)
+      writeInt(ExpertModelFormat.KIND_SOLO_MLP)
+      writeInt(2) // layerCount
+      // Layer 0: 2 -> 3
+      writeInt(2)
+      writeInt(3)
+      writeInt(Activation.LINEAR.id)
+      repeat(2 * 3 + 3) { writeFloat(0f) }
+      // Layer 1: 1024 -> 1024 (mismatched inDim != 3, no payload)
+      writeInt(1024)
+      writeInt(1024)
+      writeInt(Activation.LINEAR.id)
+    }
+    val discontinuityEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.soloFromBytes(discontinuityBytes)
+      }
+    discontinuityEx.message.orEmpty() shouldContain "previous layer outDim"
+
+    // 2. Single-layer oversized weight count (> 1_048_576) fails BEFORE allocation/OOM (no
+    // payload).
+    for ((inDim, outDim) in listOf(4096 to 4096, 1025 to 1024)) {
+      val oversizedLayerBytes = encodeBytes {
+        writeBytes("YMDL")
+        writeInt(ExpertModelFormat.FORMAT_VERSION)
+        writeInt(ExpertModelFormat.KIND_SOLO_MLP)
+        writeInt(1)
+        writeInt(inDim)
+        writeInt(outDim)
+        writeInt(Activation.LINEAR.id)
+      }
+      val ex =
+        shouldThrow<IllegalArgumentException> {
+          ExpertModelFormat.soloFromBytes(oversizedLayerBytes)
+        }
+      ex.message.orEmpty() shouldContain "Weight count"
+    }
+
+    // 3. Cumulative MAX_TOTAL_PARAMS (4_000_000) rejection across layers in readSolo before
+    // allocating layer 3 (4 layers of 1024x1024: 3 * 1_049_600 = 3_148_800 <= 4M, 4th = 4_198_400).
+    val layer1024Header = encodeBytes {
+      writeInt(1024)
+      writeInt(1024)
+      writeInt(Activation.LINEAR.id)
+    }
+    val layer1024PayloadBytes = (1024 * 1024 + 1024) * 4
+    val soloOverTotalStream =
+      BufferedInputStream(
+        ChunkedZeroStream(
+          listOf(
+            encodeBytes {
+              writeBytes("YMDL")
+              writeInt(ExpertModelFormat.FORMAT_VERSION)
+              writeInt(ExpertModelFormat.KIND_SOLO_MLP)
+              writeInt(4)
+            },
+            layer1024Header,
+            layer1024PayloadBytes,
+            layer1024Header,
+            layer1024PayloadBytes,
+            layer1024Header,
+            layer1024PayloadBytes,
+            // Layer 3 header only (no payload): must reject on cumulative budget before allocating.
+            layer1024Header,
+          ),
+        ),
+        65_536,
+      )
+    val soloTotalEx =
+      shouldThrow<IllegalArgumentException> { ExpertModelFormat.readSolo(soloOverTotalStream) }
+    soloTotalEx.message.orEmpty() shouldContain "Cumulative parameter count"
+
+    // 4. Cumulative MAX_TOTAL_PARAMS rejection across oppEncoder + valueHead in readMultiplayer.
+    // oppEncoder uses 3_148_800 params (valid alone); valueHead layer 0 requests 2050 * 511 + 511 =
+    // 1_048_061 params (valid per-layer, combined 4_196_861 > 4_000_000) with no payload bytes.
+    val multiOverTotalStream =
+      BufferedInputStream(
+        ChunkedZeroStream(
+          listOf(
+            encodeBytes {
+              writeBytes("YMDL")
+              writeInt(ExpertModelFormat.FORMAT_VERSION)
+              writeInt(ExpertModelFormat.KIND_MULTI_DEEPSETS)
+              writeInt(1) // selfDim
+              writeInt(1024) // oppDim
+              writeInt(1) // globalDim
+              writeInt(3) // oppEncoder layerCount
+            },
+            layer1024Header,
+            layer1024PayloadBytes,
+            layer1024Header,
+            layer1024PayloadBytes,
+            layer1024Header,
+            layer1024PayloadBytes,
+            encodeBytes {
+              writeInt(2) // valueHead layerCount
+              writeInt(2050) // selfDim(1) + 2*embDim(1024) + globalDim(1)
+              writeInt(511) // 2050 * 511 = 1_047_550 <= 1_048_576
+              writeInt(Activation.LINEAR.id)
+            },
+          ),
+        ),
+        65_536,
+      )
+    val multiTotalEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.readMultiplayer(multiOverTotalStream)
+      }
+    multiTotalEx.message.orEmpty() shouldContain "Cumulative parameter count"
+
+    // 5. Mismatched oppEncoder.inputDim != oppDim fails before allocating oppEncoder (no payload).
+    val badOppEncoderInBytes = encodeBytes {
+      writeBytes("YMDL")
+      writeInt(ExpertModelFormat.FORMAT_VERSION)
+      writeInt(ExpertModelFormat.KIND_MULTI_DEEPSETS)
+      writeInt(2) // selfDim
+      writeInt(3) // oppDim
+      writeInt(1) // globalDim
+      writeInt(1) // oppEncoder layerCount
+      writeInt(1024) // wrong inDim != oppDim(3), no payload
+      writeInt(1024)
+      writeInt(Activation.LINEAR.id)
+    }
+    val badOppEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.multiplayerFromBytes(badOppEncoderInBytes)
+      }
+    badOppEx.message.orEmpty() shouldContain "expected inputDim"
+
+    // 6. Mismatched valueHead.inputDim != selfDim + 2*embDim + globalDim fails before allocation.
+    val badValueHeadInBytes = encodeBytes {
+      writeBytes("YMDL")
+      writeInt(ExpertModelFormat.FORMAT_VERSION)
+      writeInt(ExpertModelFormat.KIND_MULTI_DEEPSETS)
+      writeInt(2) // selfDim
+      writeInt(2) // oppDim
+      writeInt(1) // globalDim
+      // Valid oppEncoder: 2 -> 2 (expected valueHead inputDim = 2 + 4 + 1 = 7)
+      writeInt(1)
+      writeInt(2)
+      writeInt(2)
+      writeInt(Activation.LINEAR.id)
+      repeat(2 * 2 + 2) { writeFloat(0f) }
+      // valueHead layer 0 claims inDim = 1024 instead of 7 (no payload)
+      writeInt(1)
+      writeInt(1024)
+      writeInt(1)
+      writeInt(Activation.LINEAR.id)
+    }
+    val badHeadInEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.multiplayerFromBytes(badValueHeadInBytes)
+      }
+    badHeadInEx.message.orEmpty() shouldContain "expected inputDim"
+
+    // 7. Mismatched valueHead final outDim != 1 fails before allocating final layer (no payload).
+    val badValueHeadOutBytes = encodeBytes {
+      writeBytes("YMDL")
+      writeInt(ExpertModelFormat.FORMAT_VERSION)
+      writeInt(ExpertModelFormat.KIND_MULTI_DEEPSETS)
+      writeInt(2) // selfDim
+      writeInt(2) // oppDim
+      writeInt(1) // globalDim
+      // Valid oppEncoder: 2 -> 2
+      writeInt(1)
+      writeInt(2)
+      writeInt(2)
+      writeInt(Activation.LINEAR.id)
+      repeat(2 * 2 + 2) { writeFloat(0f) }
+      // 2-layer valueHead: layer 0 is 7 -> 2 (valid), layer 1 claims 2 -> 1024 != 1 (no payload)
+      writeInt(2)
+      writeInt(7)
+      writeInt(2)
+      writeInt(Activation.LINEAR.id)
+      repeat(7 * 2 + 2) { writeFloat(0f) }
+      writeInt(2)
+      writeInt(1024)
+      writeInt(Activation.LINEAR.id)
+    }
+    val badHeadOutEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.multiplayerFromBytes(badValueHeadOutBytes)
+      }
+    badHeadOutEx.message.orEmpty() shouldContain "expected outputDim"
+
+    // 8. Expected valueHead inputDim exceeding MAX_LAYER_DIM fails before reading valueHead.
+    val overflowHeadInBytes = encodeBytes {
+      writeBytes("YMDL")
+      writeInt(ExpertModelFormat.FORMAT_VERSION)
+      writeInt(ExpertModelFormat.KIND_MULTI_DEEPSETS)
+      writeInt(4096) // selfDim
+      writeInt(1) // oppDim
+      writeInt(4096) // globalDim
+      // Valid tiny oppEncoder: 1 -> 1 -> expectedHeadIn = 4096 + 2 + 4096 = 8194 > 4096
+      writeInt(1)
+      writeInt(1)
+      writeInt(1)
+      writeInt(Activation.LINEAR.id)
+      writeFloat(0f)
+      writeFloat(0f)
+    }
+    val overflowHeadEx =
+      shouldThrow<IllegalArgumentException> {
+        ExpertModelFormat.multiplayerFromBytes(overflowHeadInBytes)
+      }
+    overflowHeadEx.message.orEmpty() shouldContain "Expected valueHead inputDim"
+  }
+
+  @Test
+  fun mlpForwardRejectsInputAliasingWithScratchBOnMultiLayerModel() {
+    val twoLayerModel =
+      MlpModel(
+        listOf(
+          DenseLayer(
+            inDim = 3,
+            outDim = 4,
+            weights = FloatArray(12) { 0.5f },
+            biases = FloatArray(4) { 0.1f },
+            activation = Activation.RELU,
+          ),
+          DenseLayer(
+            inDim = 4,
+            outDim = 1,
+            weights = FloatArray(4) { 0.25f },
+            biases = floatArrayOf(0.2f),
+            activation = Activation.LINEAR,
+          ),
+        ),
+      )
+
+    val input = floatArrayOf(1.0f, -2.0f, 3.0f, 0.0f)
+    val originalInput = input.copyOf()
+    val scratchA = FloatArray(twoLayerModel.maxLayerWidth)
+
+    val ex =
+      shouldThrow<IllegalArgumentException> {
+        twoLayerModel.forward(input = input, scratchA = scratchA, scratchB = input)
+      }
+    ex.message.orEmpty() shouldContain "scratchB"
+    // Must fail before mutating input.
+    input.contentEquals(originalInput).shouldBeTrue()
+
+    shouldThrow<IllegalArgumentException> {
+      twoLayerModel.predictScalar(input = input, scratchA = scratchA, scratchB = input)
+    }
+    shouldThrow<IllegalArgumentException> {
+      twoLayerModel.forward(input = input, scratchA = input, scratchB = scratchA)
+    }
+    shouldThrow<IllegalArgumentException> {
+      twoLayerModel.forward(input = input, scratchA = scratchA, scratchB = scratchA)
+    }
+  }
+
+  private class ChunkedZeroStream(private val segments: List<Any>) : InputStream() {
+    private var segIdx = 0
+    private var pos = 0
+
+    override fun read(): Int {
+      while (segIdx < segments.size) {
+        when (val seg = segments[segIdx]) {
+          is ByteArray -> {
+            if (pos < seg.size) {
+              val v = seg[pos++].toInt() and 0xFF
+              if (pos == seg.size) {
+                segIdx += 1
+                pos = 0
+              }
+              return v
+            }
+            segIdx += 1
+            pos = 0
+          }
+          is Int -> {
+            if (pos < seg) {
+              pos += 1
+              if (pos == seg) {
+                segIdx += 1
+                pos = 0
+              }
+              return 0
+            }
+            segIdx += 1
+            pos = 0
+          }
+          else -> error("Unexpected segment: $seg")
+        }
+      }
+      return -1
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+      if (len == 0) return 0
+      while (segIdx < segments.size) {
+        when (val seg = segments[segIdx]) {
+          is ByteArray -> {
+            val avail = seg.size - pos
+            if (avail > 0) {
+              val take = minOf(avail, len)
+              System.arraycopy(seg, pos, b, off, take)
+              pos += take
+              if (pos == seg.size) {
+                segIdx += 1
+                pos = 0
+              }
+              return take
+            }
+            segIdx += 1
+            pos = 0
+          }
+          is Int -> {
+            val avail = seg - pos
+            if (avail > 0) {
+              val take = minOf(avail, len)
+              b.fill(0, off, off + take)
+              pos += take
+              if (pos == seg) {
+                segIdx += 1
+                pos = 0
+              }
+              return take
+            }
+            segIdx += 1
+            pos = 0
+          }
+          else -> error("Unexpected segment: $seg")
+        }
+      }
+      return -1
     }
   }
 
