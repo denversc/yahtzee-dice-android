@@ -1,10 +1,11 @@
 # Expert Bot Intelligence
 
-This document describes the architecture, training pipeline, verified benchmarks, and recorded
-design decisions for the **Expert** bot intelligence tier (`BotIntelligence.EXPERT`), implemented in
-`ExpertBotStrategy` alongside `YahtzeeDiceMath`, `ExpertTurnEvaluator`, `SoloFeatures`,
-`MultiplayerFeatures`, `MlpModel`, `DeepSetsValueModel`, `ExpertModelFormat`, and `TopHeavyRewards`
-(`:bot` subproject) and trained offline in `:bot-trainer`.
+This document describes the architecture, commentary & pacing system, training pipeline, verified
+benchmarks, and recorded design decisions for the **Expert** bot intelligence tier
+(`BotIntelligence.EXPERT`), implemented in `ExpertBotStrategy` alongside `YahtzeeDiceMath`,
+`ExpertTurnEvaluator`, `ExpertDecisionAnnotator`, `SoloFeatures`, `MultiplayerFeatures`, `MlpModel`,
+`DeepSetsValueModel`, `ExpertModelFormat`, `TopHeavyRewards`, and `BotDecisionAnnotator` (`:bot`
+subproject) and trained offline in `:bot-trainer`.
 
 ## Overview & 5-Tier Bot Intelligence Ladder (`FiveTiers`)
 
@@ -56,11 +57,15 @@ is Tier 5—the apex tier—of the 5-tier bot intelligence ladder, with all five
     and `BotStrategies.decodeProfile(BotIntelligence.EXPERT, token)` returns `null`).
   - Deterministic given `(state, random)`, using `random` solely for uniform reservoir tie-breaking
     within scale-aware `TIE_EPSILON = 1e-6f`.
-- **Commentary & suspense pacing deferred**:
-  - Telegraph commentary and suspense pacing are intentionally deferred (`intent = null`,
-    `BotDecisionPacing.ROUTINE`) for a future pass. During Expert turns, `BotStatusCard` shows
-    `"<Bot> is playing..."` with existing `BorderTrace` / `SurfaceSweep` turn visuals while keeping
-    turns snappy.
+- **Post-hoc telegraph commentary & suspense pacing (`SharedVoice`, `ExpertOnly`,
+  `MatchEnriched`)**:
+  - `ExpertDecisionAnnotator` layers semantic `BotIntent` cues (all 19 inherited cues plus 2
+    Expert-only cues—`SealWin` and `BreakSmallStraight`—bringing `BotIntent` to 21 total cues) and
+    `BotDecisionPacing` (`0 / 250 / 400 / 600 ms`) purely post-hoc onto the raw `targetHeld` or
+    `category` chosen by `ExpertTurnEvaluator`, guaranteeing zero gameplay drift and zero `random`
+    consumption. See
+    [Telegraph Commentary & Suspense Pacing](#telegraph-commentary--suspense-pacing-sharedvoice-expertonly-matchenriched)
+    for full precedence rules, counterfactual thresholds, and lazy per-turn caching.
 
 ### Scale-Invariant `TopHeavy` Rank Reward Curve (`TopHeavyRewards`, `alpha = 0.5`)
 
@@ -108,11 +113,179 @@ On each decision step (`rollCount` in `1..3`), `ExpertBotStrategy` delegates to
    - **Roll 1**: Runs exact 2-roll backward induction (`roll3Val → holdEv2 → roll2Val → holdEv1`)
      across all `252` dice outcomes and non-full hold multisets (`210` of `462`), comparing the
      immediate stop value against the exact 2-roll optimal hold value.
-4. **Sticky Hold Resolution & Decision Emission**: Maps the canonical held multiset back to die
-   positions via `YahtzeeDiceMath.resolveStickyHoldMask` (delegating to
-   `BotHoldMasks.stickyHoldMask` for `Sticky`, `LeftToRight`, `UnholdFirst` compatibility) and emits
-   `BotDecision.HoldAndRoll` or `BotDecision.Score` with `BotDecisionPacing.ROUTINE` and
-   `intent = null`.
+4. **Sticky Hold Resolution & Raw Decision**: Maps the canonical held multiset back to die positions
+   via `YahtzeeDiceMath.resolveStickyHoldMask` (delegating to `BotHoldMasks.stickyHoldMask` for
+   `Sticky`, `LeftToRight`, `UnholdFirst` compatibility) and produces a raw
+   `BotDecision.HoldAndRoll` or `BotDecision.Score` from
+   `ExpertTurnEvaluator.decideFromOutcomeTable`.
+5. **Post-Hoc Commentary & Suspense Annotation (`ExpertDecisionAnnotator`)**: Passes the raw
+   decision through `ExpertDecisionAnnotator.annotate` to attach `(pacing, intent)` for
+   `BotTurnRunner` and `BotStatusCard` without altering `targetHeld` or `category` and without
+   consuming `random`. Counterfactual solo tables (`V_solo` and bonus-clinched
+   `V_solo(openMask, 63)`) are computed lazily and cached per turn in the same `ThreadLocal` state
+   only when higher-priority cues and fast checks do not already resolve the intent.
+
+## Telegraph Commentary & Suspense Pacing (`SharedVoice`, `ExpertOnly`, `MatchEnriched`)
+
+Expert builds directly on `BotStatusCard` (`TonalCard`), `CuratedBotIntentFormatter` (20 curated
+phrases per situation with no immediate back-to-back repeats), `KeepDuringRoll` persistence across
+tumbles, and `BorderTrace` / `SurfaceSweep` turn visuals.
+
+### Zero Gameplay Drift
+
+`ExpertTurnEvaluator.decideFromOutcomeTable` selects the exact optimal `targetHeld` mask or
+`category` first. `ExpertDecisionAnnotator.annotate` runs purely post-hoc on that raw `BotDecision`
+to attach `(pacing, intent)`: it **never** modifies `targetHeld` or `category`, **never** overwrites
+the primary Bellman scratch buffers, and **never** consumes `random` (counterfactual helpers
+`ExpertTurnEvaluator.evaluateScoreCounterfactual` and `evaluateHoldCounterfactual` are deterministic
+and take no `Random`). Hold masks and scored categories therefore stay bit-for-bit identical to
+unannotated `ExpertTurnEvaluator.decideSolo` / `decideMultiplayer`.
+
+### New `SharedVoice` Cues (`ExpertOnly`, 21 Total `BotIntent` Cues)
+
+Expert adds **2 Expert-only cues** (`BotIntent.SealWin` and `BotIntent.BreakSmallStraight`, 20
+curated `SharedVoice` phrases each in `BotIntentPhrases`) on top of all **19 inherited cues**—the 13
+base cues from `BotDecisionAnnotator` (`ChaseYahtzee`, `ChaseLargeStraight`, `ChaseFullHouse`,
+`ChaseStraight`, `KeepFace`, `KeepHighDice`, `ChaseChance`, `BoostKickers`, `RerollAll`,
+`ScoreYahtzee`, `ScoreLargeStraight`, `ScoreFullHouse`, `ScratchZero`), Intermediate's 5 strategic
+cues (`ChaseUpperBonus`, `ClinchUpperBonus`, `SmartDump`, `ComebackSwing`, `ProtectLead`), and
+Advanced's 1 veteran cue (`BreakFullHouse`)—for **21 total `BotIntent` cues** across the app:
+
+| `BotIntent`          | Trigger                                                                                                                                       | Placeholders | Pacing / Extra Delay | Example Phrases                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | -------------------- | ------------------------------------------------------------------------------------------- |
+| `SealWin`            | Multiplayer Round 13 (`openCount == 1`, `allOpponentsComplete`) where the final score (including any `+35` clinch) strictly beats every rival | _(none)_     | `PEAK` (`+600 ms`)   | `"Sealing the win!"`, `"Locking in 1st place!"`, `"Game, set, match!"`                      |
+| `BreakSmallStraight` | Holding a non-straight line (`intent != ChaseLargeStraight` and `!= ChaseStraight`) while an open made `Small Straight (30)` exists           | _(none)_     | `HIGH` (`+400 ms`)   | `"Breaking Small Straight!"`, `"Skipping 30 for more!"`, `"Small Straight? Aiming higher!"` |
+
+### Scoring Precedence (`JackpotFirst`, `QuietFinish`, `ModelPlusBoard`)
+
+`ExpertDecisionAnnotator.annotateScore` resolves `BotDecision.Score` strictly through 9 ordered
+levels:
+
+1. **`ScoreYahtzee`** (`JackpotFirst`, `PEAK` `+600 ms`): `category == YAHTZEE && points > 0`.
+2. **`ScoreLargeStraight`** (`JackpotFirst`, `HIGH` `+400 ms`):
+   `category == LARGE_STRAIGHT && points > 0`.
+3. **`SealWin`** (`PEAK` `+600 ms`): Terminal multiplayer Round 13
+   (`state.players.size >= 2 && openCount == 1 && allOpponentsComplete`) where
+   `grandTotal + points + bonusDelta > maxOpponentGrandTotal` (strict outright 1st place, counting
+   `bonusDelta = +35` if `pace.wouldClinch(category, points)`). Outranks `ClinchUpperBonus` and
+   `ScoreFullHouse` while keeping `ScoreYahtzee` and `ScoreLargeStraight` on top (`JackpotFirst`).
+4. **`ClinchUpperBonus`** (`HIGH` `+400 ms`): `pace.wouldClinch(category, points)` (crosses `63+`
+   for `+35`).
+5. **`ScoreFullHouse`** (`MODERATE` `+250 ms`): `category == FULL_HOUSE && points > 0`.
+6. **`QuietFinish`** (`ROUTINE` `+0 ms`, `intent = null`): Terminal multiplayer Round 13
+   (`openCount == 1 && allOpponentsComplete`) where `hasUniformTerminalOutcome` holds across all
+   achievable score slots of the chosen category in `primaryOutcomeValues`
+   (`maxOutcome - minOutcome <= ExpertTurnEvaluator.TIE_EPSILON`, `1e-6f`). Because every possible
+   score in that final box yields the exact same terminal `TopHeavyRewards` rank reward (such as a
+   locked non-1st finish or mathematically unreachable loss), Expert commits quietly instead of
+   flashing misleading `SmartDump`, `ScratchZero`, or `ProtectLead` cues.
+7. **`SmartDump(category)`** (`HIGH` `+400 ms` on `Yahtzee` or `Large Straight`, `MODERATE`
+   `+250 ms` otherwise): Deliberately passing up higher raw points
+   (`maxRawPoints = eligibleScores.values.max()`): either a strategic zero scratch
+   (`points == 0 && maxRawPoints > 0`) or a cheap low-upper dump (`points < maxRawPoints` with
+   `Ones` in `1..2`, `Twos` in `1..4`, or `Threes == 3`).
+8. **`ProtectLead`** (`ModelPlusBoard`, `MODERATE` `+250 ms`): Multiplayer (`>= 2` players) with
+   `points > 0` inside the late-game window (`openCount <= 4`, Rounds 10–13, using
+   `DEFAULT_SCOREBOARD_CONFIG = BotTemperamentProfile.forIntermediate(BotTemperament.BALANCED)`),
+   when `BotScoreboardAnalyzer.analyze` reports `ScoreboardMode.PROTECT_LEAD` **and** a lazy
+   `V_solo` counterfactual (`ExpertTurnEvaluator.evaluateScoreCounterfactual`) confirms defensive
+   divergence from solo EV:
+   - **Rolls 1–2 (`rollCount < 3`)**: `V_solo` wanted to keep rolling rather than stop early
+     (`cf.bestHoldEv > cf.stopVal + SOLO_STOP_DIVERGENCE_MIN_PTS` [`0.25f`]).
+   - **Roll 3 (`rollCount == 3`)**: `V_solo` preferred a different category
+     (`cf.bestCatOrdinal != category.ordinal`) by more than `SOLO_DIVERGENCE_MIN_PTS` (`1.0f` pts:
+     `cf.bestCatEv > cf.chosenCatEv + 1.0f`) **and** the chosen box banks strictly more immediate
+     raw points (`points > YahtzeeDiceMath.score(diceIndex, cf.bestCatOrdinal)`).
+9. **`BotDecisionAnnotator.annotateScore` fallback**: Unavoidable all-zero rolls emit
+   `ScratchZero(category)` (`HIGH` `+400 ms` on `Yahtzee`/`Large Straight`, `MODERATE` `+250 ms`
+   otherwise); routine positive scores emit `ROUTINE` (`+0 ms`) with `intent = null`.
+
+### Holding Precedence (`HandPriority`, `NonStraightOnly`, `ModelPlusBoard`, `HybridBonus`)
+
+`ExpertDecisionAnnotator.annotateHold` resolves `BotDecision.HoldAndRoll` strictly through 6 ordered
+levels:
+
+1. **`BreakFullHouse(face)`** (`HIGH` `+400 ms`): Holding a single distinct face
+   (`heldCounts.size == 1`) while an open made `Full House (25)` is available
+   (`(eligibleScores[FULL_HOUSE] ?: 0) > 0`).
+2. **High-drama hand chases (`HandPriority`)**: Evaluates
+   `base = BotDecisionAnnotator.annotateHold(context, targetHeld)` and returns `base` immediately
+   for `ChaseYahtzee` (`HIGH`/`PEAK`), `ChaseLargeStraight` (`HIGH`/`PEAK`), or 1-die-away
+   `ChaseFullHouse` (`base.pacing >= MODERATE`, i.e., Two Pair or `3+1` with `Full House` open),
+   ensuring unmistakable dice drama stays on top of strategic cues.
+3. **`BreakSmallStraight`** (`NonStraightOnly`, `HIGH` `+400 ms`): An open made
+   `Small Straight (30)` is available (`(eligibleScores[SMALL_STRAIGHT] ?: 0) > 0`) **and**
+   `base.intent != BotIntent.ChaseStraight`. Because chasing `Large Straight` already returned at
+   Level 2, `BreakSmallStraight` fires strictly when Expert abandons `30` for a non-straight line.
+4. **`ModelPlusBoard` (`ComebackSwing` / `ProtectLead`)**: Multiplayer (`>= 2` players) inside the
+   late-game window (`openCount <= 4`, Rounds 10–13, via `DEFAULT_SCOREBOARD_CONFIG`), when
+   `BotScoreboardAnalyzer.analyze` reports `COMEBACK_SWING`, or `PROTECT_LEAD` with at least one
+   held die (`targetHeld.any { it }`, leaving 5-die rerolls as `RerollAll`), **and** a lazy `V_solo`
+   counterfactual (`ExpertTurnEvaluator.evaluateHoldCounterfactual`) confirms divergence from solo
+   EV via either:
+   - **Solo wanted an early stop**:
+     `cf.stopVal >= cf.bestHoldEv - ExpertTurnEvaluator.tieTolerance(cf.bestHoldEv)` **and**
+     `cf.stopVal > cf.chosenHoldEv + SOLO_STOP_DIVERGENCE_MIN_PTS` (`0.25f` pts); or
+   - **Solo preferred a different hold**:
+     `cf.bestHoldEv > cf.chosenHoldEv + SOLO_DIVERGENCE_MIN_PTS` (`1.0f` pts).
+   - Confirmed `COMEBACK_SWING` holds emit `BotIntent.ComebackSwing` at `MODERATE` (`+250 ms`) on
+     Roll 1→2 and `HIGH` (`+400 ms`) on Roll 2→3 (`maxOf(base.pacing, comebackPacing)`); confirmed
+     `PROTECT_LEAD` holds emit `BotIntent.ProtectLead` at `ROUTINE` (`+0 ms`).
+5. **`HybridBonus` (`ChaseUpperBonus(face)`, `ROUTINE` `+0 ms`)**: Applies when holding a single
+   distinct face (`heldCounts.size == 1`), keeping all dice showing that face
+   (`faceCounts[face] == heldDice.size`), its matching upper category is open, and
+   `UpperBonusPace.analyze(context.player).isRealisticallyReachable` is `true`:
+   - **Fast high-salience checks (zero counterfactual cost)**: Immediately tags
+     `ChaseUpperBonus(face)` if `pace.wouldClinch(upperCat, heldDice.size * face)`,
+     `heldDice.size >= 3`, or `face >= 4 && pace.parDelta < 0`.
+   - **Lazy counterfactual pivot check (`V_solo(openMask, 63)`)**: Otherwise, when
+     `cappedUpper < 63` (`YahtzeeDiceMath.UPPER_BONUS_CAP`), evaluates `evaluateHoldCounterfactual`
+     against `clinchedSoloOutcomeValues()` (the solo outcome table with Upper Bonus already clinched
+     at `63`) and tags `ChaseUpperBonus(face)` when
+     `maxOf(cf.stopVal, cf.bestHoldEv) > cf.chosenHoldEv + BONUS_PIVOT_MIN_PTS` (`0.5f` pts).
+6. **`BotDecisionAnnotator.annotateHold` fallback**: Returns `base` (`ChaseStraight`, `KeepFace`,
+   `KeepHighDice`, `ChaseChance`, `BoostKickers`, `RerollAll`, or non-1-away `ChaseFullHouse`, all
+   at `ROUTINE` `+0 ms`).
+
+### Counterfactual Thresholds & Lazy Per-Turn `ThreadLocal` Caching
+
+| Constant                       | Value   | Purpose                                                                                               |
+| ------------------------------ | ------- | ----------------------------------------------------------------------------------------------------- |
+| `SOLO_DIVERGENCE_MIN_PTS`      | `1.0f`  | Minimum `V_solo` EV sacrifice (pts) for hold-vs-hold or Roll 3 category divergence (`ModelPlusBoard`) |
+| `SOLO_STOP_DIVERGENCE_MIN_PTS` | `0.25f` | Minimum `V_solo` EV gap (pts) for early-stop vs. roll-on divergence (`ModelPlusBoard`)                |
+| `BONUS_PIVOT_MIN_PTS`          | `0.5f`  | Minimum `V_solo(openMask, 63)` EV gain (pts) to confirm an upper-bonus hold pivot (`HybridBonus`)     |
+
+- **Lazy per-turn `ThreadLocal` caching (`ExpertBotStrategy.TurnScratchAndCache`)**: Counterfactual
+  tables (`counterfactualSoloOutcomes` for multiplayer `V_solo`, `counterfactualClinchedOutcomes`
+  for `V_solo(openMask, 63)`) and the dedicated `counterfactualTurnScratch` (`ExpertTurnScratch`)
+  are allocated and computed **only** when `ExpertDecisionAnnotator` reaches Scoring Level 8 or
+  Holding Levels 4–5 and fails fast checks. Once computed, each table is cached in `ThreadLocal` for
+  the rest of that turn and invalidated alongside the primary turn outcome table
+  (`invalidateCache()`) whenever active seat or scorecards change. In 1-player Solo games,
+  `ModelPlusBoard` is bypassed and `soloOutcomeValues` reuses the already-computed primary outcome
+  table directly.
+
+### Suspense Pacing (`MatchEnriched`) & Settings
+
+Expert maps its dramatic moments directly onto the shared `BotDecisionPacing` tiers in
+`BotTurnTiming.suspenseDelayMs` (`BeforeOnly` placement—running right before rolling on
+`HoldAndRoll` and right before committing on `Score`):
+
+| Pacing Tier | Extra Delay | Expert Triggers                                                                                                                                                                                                                                                    |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ROUTINE`   | `+0 ms`     | Ordinary holds (`KeepFace`, `KeepHighDice`, `ChaseChance`, `BoostKickers`, `RerollAll`, `ChaseStraight`, non-1-away `ChaseFullHouse`, `ChaseUpperBonus`, `ProtectLead` hold), routine positive scores (`intent = null`), and `QuietFinish`                         |
+| `MODERATE`  | `+250 ms`   | `ScoreFullHouse` (`25`), `SmartDump` (ordinary cheap dump or standard scratch), `ProtectLead` defensive score, forced `ScratchZero` (ordinary boxes), `ComebackSwing` reroll (Roll 1→2), and 1-die-away `ChaseFullHouse` (Roll 1→2)                                |
+| `HIGH`      | `+400 ms`   | `BreakFullHouse`, `BreakSmallStraight`, `ScoreLargeStraight` (`40`), `ClinchUpperBonus` (`63+`), `SmartDump`/`ScratchZero` on `Yahtzee`/`Large Straight`, `ComebackSwing` / 1-away `ChaseFullHouse` (Roll 2→3), and `ChaseYahtzee`/`ChaseLargeStraight` (Roll 1→2) |
+| `PEAK`      | `+600 ms`   | `ScoreYahtzee` (`50`), `SealWin` (Round 13 outright 1st-place lock), and final-roll `ChaseYahtzee` / `ChaseLargeStraight` (Roll 2→3)                                                                                                                               |
+
+- **Dice Animation disabled (`KeepSnappy`)**: When `AppSettings.rollAnimationEnabled == false`
+  (**Settings → Appearance → Dice Animation**), all extra suspense delays drop to `0 ms`.
+- **Settings toggles**: Honors **Settings → Bots → Bot Commentary**
+  (`AppSettings.bots.commentaryEnabled`, falling back to `"<Bot> is playing..."` when off),
+  **Settings → Bots → Animate Bot Turns** (`AppSettings.bots.animateTurns`, executing instant
+  off-Main bot turns without commentary or suspense beats when off), and **Settings → Appearance →
+  Bot Thinking Animation** (`AppSettings.botThinkingAnimationEnabled`, toggling `BorderTrace` /
+  `SurfaceSweep`).
 
 ## Model Architectures, Features & Binary `.ymodel` Format
 
@@ -295,7 +468,9 @@ This is an intentional consequence of exact terminal win-probability optimizatio
   loss—Expert stops immediately instead of rolling for meaningless garbage-time points. This trims
   `~7` raw points from 2P score averages while preserving `100%` of win probability (and diminishes
   naturally in 3–6P where only `1/N` of seats act last and intermediate rank steps keep marginal
-  utility positive).
+  utility positive). In the UI, `ExpertDecisionAnnotator` complements this exact stopping behavior
+  by celebrating outright 1st-place locks with `SealWin` (`PEAK`, `+600 ms`) while keeping locked
+  non-1st or unreachable-loss commits silent via `QuietFinish` (`ROUTINE`, `intent = null`).
 
 ## Reproducibility, Storage & Tier Routing
 
