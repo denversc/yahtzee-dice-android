@@ -4,6 +4,7 @@ import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
+import kotlin.math.abs
 import kotlin.random.Random
 
 /** Reusable zero-allocation scratch arrays for intra-turn exact Bellman evaluation. */
@@ -435,8 +436,9 @@ object ExpertTurnEvaluator {
    * Selects the optimal [BotDecision] for [dice], [held], and [rollCount] (`1..3`) using exact
    * intra-turn Bellman expectations over [outcomeValues].
    *
-   * Ties within [TIE_EPSILON] are broken uniformly using [random], and stopping early is preferred
-   * whenever `stopVal >= bestHoldVal - TIE_EPSILON`.
+   * Ties within a scale-aware tolerance (`max(TIE_EPSILON, |best| * TIE_EPSILON)`) are broken
+   * uniformly using [random], and stopping early is preferred whenever `stopVal >= bestHoldVal -
+   * max(TIE_EPSILON, |bestHoldVal| * TIE_EPSILON)`.
    */
   fun decideFromOutcomeTable(
     dice: List<Int>,
@@ -492,7 +494,7 @@ object ExpertTurnEvaluator {
         }
       }
 
-      if (stopVal >= bestHoldVal - TIE_EPSILON) {
+      if (stopVal >= bestHoldVal - tieTolerance(bestHoldVal)) {
         val chosenCat = chooseBestCategory(currentDiceIndex, openMask, outcomeValues, random)
         return BotDecision.Score(
           YahtzeeCategory.entries[chosenCat],
@@ -543,7 +545,7 @@ object ExpertTurnEvaluator {
       }
     }
 
-    if (stopVal >= bestHoldVal - TIE_EPSILON) {
+    if (stopVal >= bestHoldVal - tieTolerance(bestHoldVal)) {
       val chosenCat = chooseBestCategory(currentDiceIndex, openMask, outcomeValues, random)
       return BotDecision.Score(YahtzeeCategory.entries[chosenCat], BotDecisionPacing.ROUTINE, null)
     }
@@ -629,12 +631,13 @@ object ExpertTurnEvaluator {
       val v = outcomeValues[c * YahtzeeDiceMath.MAX_SCORE_SLOTS + slots[slotBase + c]]
       if (v > bestVal) bestVal = v
     }
+    val tol = tieTolerance(bestVal)
     var chosenCat = -1
     var tieCount = 0
     for (c in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
       if ((openMask and (1 shl c)) == 0) continue
       val v = outcomeValues[c * YahtzeeDiceMath.MAX_SCORE_SLOTS + slots[slotBase + c]]
-      if (v >= bestVal - TIE_EPSILON) {
+      if (v >= bestVal - tol) {
         tieCount += 1
         if (tieCount == 1 || random.nextInt(tieCount) == 0) {
           chosenCat = c
@@ -651,11 +654,12 @@ object ExpertTurnEvaluator {
     bestHoldVal: Float,
     random: Random,
   ): Int {
+    val tol = tieTolerance(bestHoldVal)
     var chosenHold = -1
     var tieCount = 0
     for (i in candidateHolds.indices) {
       val h = candidateHolds[i]
-      if (holdEvs[h] >= bestHoldVal - TIE_EPSILON) {
+      if (holdEvs[h] >= bestHoldVal - tol) {
         tieCount += 1
         if (tieCount == 1 || random.nextInt(tieCount) == 0) {
           chosenHold = h
@@ -665,6 +669,9 @@ object ExpertTurnEvaluator {
     check(chosenHold >= 0) { "No candidate hold selected" }
     return chosenHold
   }
+
+  private fun tieTolerance(reference: Float): Float =
+    maxOf(TIE_EPSILON, abs(reference) * TIE_EPSILON)
 
   private fun validateOpenMask(openMask: Int) {
     require(openMask in 1..YahtzeeDiceMath.ALL_OPEN_MASK) {

@@ -435,6 +435,181 @@ class ExpertTurnEvaluatorTest {
   }
 
   @Test
+  fun soloScaleEarlyStopIgnoresSingleUlpHoldEvRounding() {
+    val yahtzeeOrd = YahtzeeCategory.YAHTZEE.ordinal
+    val chanceOrd = YahtzeeCategory.CHANCE.ordinal
+    val openMask = (1 shl yahtzeeOrd) or (1 shl chanceOrd)
+    val scratch = ExpertTurnScratch()
+    val hold6666 =
+      YahtzeeDiceMath.holdMultisets.indexOfFirst { it.contentEquals(intArrayOf(6, 6, 6, 6)) }
+    val yahtzee50Slot = YahtzeeDiceMath.categoryAchievableScores(yahtzeeOrd).indexOf(50)
+    val chance29Slot = YahtzeeDiceMath.categoryAchievableScores(chanceOrd).indexOf(29)
+
+    // Roll 2: dice = [6, 6, 6, 6, 5] (unique multiset with Chance sum 29).
+    // Yahtzee = 201f, Chance(29) = 200.2f, all other outcomes = 200f.
+    // Exact hold EV for [6, 6, 6, 6] is (1/6)*201 + (1/6)*200.2 + (4/6)*200 = 200.2 == stopVal,
+    // but Float32 rounding of 1/6 in holdTransProbs pushes holdEv2 up by 1 ULP (+1.526e-5f >
+    // 1e-6f).
+    val stopValRoll2 = 200.2f
+    val roll2Outcomes =
+      FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS) { 200f }
+    roll2Outcomes[yahtzeeOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + yahtzee50Slot] = 201f
+    roll2Outcomes[chanceOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + chance29Slot] = stopValRoll2
+
+    val roll2Decision =
+      ExpertTurnEvaluator.decideFromOutcomeTable(
+        dice = listOf(6, 6, 6, 6, 5),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 2,
+        openMask = openMask,
+        outcomeValues = roll2Outcomes,
+        scratch = scratch,
+        random = Random(42),
+      )
+    scratch.holdEv2[hold6666] shouldBe Math.nextUp(stopValRoll2)
+    (scratch.holdEv2[hold6666] - stopValRoll2 > ExpertTurnEvaluator.TIE_EPSILON).shouldBeTrue()
+    roll2Decision shouldBe
+      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
+
+    // Roll 1: same setup with Chance(29) = 200 + 5/13 (exact 2-roll equilibrium for holding
+    // [6, 6, 6, 6]). Float32 rounding again pushes holdEv1 up by 1 ULP above stopVal.
+    val stopValRoll1 = (200.0 + 5.0 / 13.0).toFloat()
+    val roll1Outcomes = roll2Outcomes.copyOf()
+    roll1Outcomes[chanceOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + chance29Slot] = stopValRoll1
+
+    val roll1Decision =
+      ExpertTurnEvaluator.decideFromOutcomeTable(
+        dice = listOf(6, 6, 6, 6, 5),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+        openMask = openMask,
+        outcomeValues = roll1Outcomes,
+        scratch = scratch,
+        random = Random(42),
+      )
+    scratch.holdEv1[hold6666] shouldBe Math.nextUp(stopValRoll1)
+    (scratch.holdEv1[hold6666] - stopValRoll1 > ExpertTurnEvaluator.TIE_EPSILON).shouldBeTrue()
+    roll1Decision shouldBe
+      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
+
+    // Sanity check: a genuine gap beyond scale-aware tolerance (0.001 pts > ~2e-4f) still rerolls.
+    val strictlyWorseStopOutcomes = roll2Outcomes.copyOf()
+    strictlyWorseStopOutcomes[chanceOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + chance29Slot] = 200.199f
+    val rerollDecision =
+      ExpertTurnEvaluator.decideFromOutcomeTable(
+        dice = listOf(6, 6, 6, 6, 5),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 2,
+        openMask = openMask,
+        outcomeValues = strictlyWorseStopOutcomes,
+        scratch = scratch,
+        random = Random(42),
+      )
+    rerollDecision.shouldBeInstanceOf<BotDecision.HoldAndRoll>().targetHeld shouldBe
+      listOf(true, true, true, true, false)
+  }
+
+  @Test
+  fun soloScaleUniformTieBreakingHandlesSingleUlpDifferenceForCategoriesAndHolds() {
+    val scratch = ExpertTurnScratch()
+    val onesOrd = YahtzeeCategory.ONES.ordinal
+    val twosOrd = YahtzeeCategory.TWOS.ordinal
+    val sixesOrd = YahtzeeCategory.SIXES.ordinal
+
+    // 1. Categories at ~250f differing by 1 ULP (Math.nextDown(250f) vs 250f).
+    val catOpenMask = (1 shl onesOrd) or (1 shl twosOrd)
+    val catOutcomes =
+      FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS) { 0f }
+    val onesZeroSlot = YahtzeeDiceMath.categoryAchievableScores(onesOrd).indexOf(0)
+    val twosZeroSlot = YahtzeeDiceMath.categoryAchievableScores(twosOrd).indexOf(0)
+    catOutcomes[onesOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + onesZeroSlot] = 250f
+    catOutcomes[twosOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + twosZeroSlot] = Math.nextDown(250f)
+    (250f - Math.nextDown(250f) > ExpertTurnEvaluator.TIE_EPSILON).shouldBeTrue()
+
+    val chosenCats = HashSet<YahtzeeCategory>()
+    val catRng = Random(2027)
+    for (trial in 0 until 100) {
+      val decision =
+        ExpertTurnEvaluator.decideFromOutcomeTable(
+          dice = listOf(3, 3, 4, 5, 6),
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 3,
+          openMask = catOpenMask,
+          outcomeValues = catOutcomes,
+          scratch = scratch,
+          random = catRng,
+        )
+      chosenCats.add(decision.shouldBeInstanceOf<BotDecision.Score>().category)
+    }
+    chosenCats shouldBe setOf(YahtzeeCategory.ONES, YahtzeeCategory.TWOS)
+
+    // 2. Holds at ~250f differing by 1 ULP: symmetric dice [1, 1, 6, 6, 3] with ONES >= 3 valued at
+    // 250f and SIXES >= 3 valued at Math.nextDown(250f) produce holdEv2([6, 6]) ==
+    // Math.nextDown(holdEv2([1, 1])).
+    val holdOpenMask = (1 shl onesOrd) or (1 shl sixesOrd)
+    val holdOutcomes =
+      FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS) { 245f }
+    val onesScores = YahtzeeDiceMath.categoryAchievableScores(onesOrd)
+    for (slot in onesScores.indices) {
+      if (onesScores[slot] >= 3) {
+        holdOutcomes[onesOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + slot] = 250f
+      }
+    }
+    val sixesScores = YahtzeeDiceMath.categoryAchievableScores(sixesOrd)
+    for (slot in sixesScores.indices) {
+      if (sixesScores[slot] >= 18) {
+        holdOutcomes[sixesOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + slot] = Math.nextDown(250f)
+      }
+    }
+
+    val hold11 = YahtzeeDiceMath.holdMultisets.indexOfFirst { it.contentEquals(intArrayOf(1, 1)) }
+    val hold66 = YahtzeeDiceMath.holdMultisets.indexOfFirst { it.contentEquals(intArrayOf(6, 6)) }
+    val chosenHolds = HashSet<List<Boolean>>()
+    val holdRng = Random(2027)
+    for (trial in 0 until 100) {
+      val decision =
+        ExpertTurnEvaluator.decideFromOutcomeTable(
+          dice = listOf(1, 1, 6, 6, 3),
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 2,
+          openMask = holdOpenMask,
+          outcomeValues = holdOutcomes,
+          scratch = scratch,
+          random = holdRng,
+        )
+      chosenHolds.add(decision.shouldBeInstanceOf<BotDecision.HoldAndRoll>().targetHeld)
+    }
+    scratch.holdEv2[hold66] shouldBe Math.nextDown(scratch.holdEv2[hold11])
+    (scratch.holdEv2[hold11] - scratch.holdEv2[hold66] > ExpertTurnEvaluator.TIE_EPSILON)
+      .shouldBeTrue()
+    chosenHolds shouldBe
+      setOf(
+        listOf(true, true, false, false, false),
+        listOf(false, false, true, true, false),
+      )
+
+    // 3. Multiplayer [0, 1] utility scale keeps strict 1e-6f absolute tolerance.
+    val multiScaleOutcomes =
+      FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS) { 0f }
+    multiScaleOutcomes[onesOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + onesZeroSlot] = 0.5f
+    multiScaleOutcomes[twosOrd * YahtzeeDiceMath.MAX_SCORE_SLOTS + twosZeroSlot] = 0.5f - 5e-6f
+    val multiRng = Random(2027)
+    for (trial in 0 until 50) {
+      val decision =
+        ExpertTurnEvaluator.decideFromOutcomeTable(
+          dice = listOf(3, 3, 4, 5, 6),
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 3,
+          openMask = catOpenMask,
+          outcomeValues = multiScaleOutcomes,
+          scratch = scratch,
+          random = multiRng,
+        )
+      decision.shouldBeInstanceOf<BotDecision.Score>().category shouldBe YahtzeeCategory.ONES
+    }
+  }
+
+  @Test
   fun endToEndModelBackedSoloAndMultiplayerDecisionsRunCleanly() {
     val rng = Random(1234)
     val soloModel =
