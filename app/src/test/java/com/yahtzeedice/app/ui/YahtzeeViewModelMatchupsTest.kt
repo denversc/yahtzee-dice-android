@@ -217,6 +217,31 @@ class YahtzeeViewModelMatchupsTest {
   }
 
   @Test
+  fun profileRenameWhilePlayingSyncsWhenOpeningNewGameSetup() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val persistence = FakeGamePersistence()
+    val alice = repo.createHumanProfile("Alice", colorIndex = 2)
+    val viewModel = YahtzeeViewModel(persistence = persistence, repository = repo)
+    advanceUntilIdle()
+
+    viewModel.replaceSetupPlayerWithProfile(0, alice) shouldBe true
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
+
+    // StatsScreen is only reachable while PLAYING or GAME_OVER.
+    repo.updateProfile(alice.id, "Alicia", colorIndex = 2)
+    advanceUntilIdle()
+
+    viewModel.openNewGameSetup()
+    advanceUntilIdle()
+
+    viewModel.uiState.value.setupPlayers.single().name shouldBe "Alicia"
+    viewModel.uiState.value.setupPlayers.single().profileId shouldBe alice.id
+    persistence.savedSessions.last().draftSetupPlayers?.single()?.name shouldBe "Alicia"
+  }
+
+  @Test
   fun profileRenameLiveSyncsIntoSetupPlayers() = runTest {
     val repo = FakeYahtzeeRepository()
     val persistence = FakeGamePersistence()

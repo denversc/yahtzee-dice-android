@@ -269,8 +269,22 @@ class YahtzeeViewModel(
           SetupPlayers.unanimousBotIntelligence(restoredSetupPlayers)
         lastPersistedSettings = persisted.settings
         lastPersistedSession = session.copy(lastPlayers = initialPlayers)
+        var shouldPersistRestoredSync = false
         synchronized(stateLock) {
-          latestSession = session.copy(lastPlayers = initialPlayers)
+          val syncedSetupPlayers =
+            syncSetupProfileNames(restoredSetupPlayers, _uiState.value.allProfiles)
+          val setupSyncedChanged = syncedSetupPlayers != restoredSetupPlayers
+          val syncedSession =
+            if (setupSyncedChanged && restoredIsSetupOpen) {
+              shouldPersistRestoredSync = true
+              session.copy(
+                lastPlayers = initialPlayers,
+                draftSetupPlayers = syncedSetupPlayers,
+              )
+            } else {
+              session.copy(lastPlayers = initialPlayers)
+            }
+          latestSession = syncedSession
           currentGameId = session.gameId
           currentOrderRandomized = session.orderRandomized
           botProfiles = resolvedProfiles
@@ -282,7 +296,7 @@ class YahtzeeViewModel(
             YahtzeeUiState(
               isLoaded = true,
               game = restoredGame,
-              setupPlayers = restoredSetupPlayers,
+              setupPlayers = syncedSetupPlayers,
               orderRandomized = true,
               activeProfiles = _uiState.value.activeProfiles,
               allProfiles = _uiState.value.allProfiles,
@@ -296,28 +310,19 @@ class YahtzeeViewModel(
             )
           botTurnRunner.sync()
         }
+        if (shouldPersistRestoredSync) {
+          persistSession()
+        }
       }
     }
     repository?.let { repo ->
       viewModelScope.launch {
         repo.observeAllProfiles(includeArchived = true).collect { all ->
           val active = all.filterNot { it.isArchived }
-          val profilesById = all.filter { it.playerKind == PlayerKind.HUMAN }.associateBy { it.id }
           val sessionChanged =
             synchronized(stateLock) {
               val current = _uiState.value
-              val refreshedSetup =
-                current.setupPlayers.map { player ->
-                  val profileId = player.profileId
-                  val profile =
-                    if (!player.isBot && profileId != null) profilesById[profileId] else null
-                  if (profile != null) {
-                    val syncedName = profile.displayName.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
-                    if (syncedName != player.name) player.copy(name = syncedName) else player
-                  } else {
-                    player
-                  }
-                }
+              val refreshedSetup = syncSetupProfileNames(current.setupPlayers, all)
               val setupChanged = refreshedSetup != current.setupPlayers
               _uiState.value =
                 current.copy(
@@ -844,10 +849,11 @@ class YahtzeeViewModel(
       val baseCells =
         pending?.takeIf { it.flushStartGameOnPause }?.startLastScoredCells
           ?: current.lastScoredCells
-      val roster =
+      val rawRoster =
         baseGame.players.map(PlayerScorecard::toSetupPlayer).ifEmpty {
           current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
         }
+      val roster = syncSetupProfileNames(rawRoster, current.allProfiles)
       val initialDefault = SetupPlayers.unanimousBotIntelligence(roster)
       lastAddedBotIndex = null
       hasAddedBotInSetup = false
@@ -1493,6 +1499,33 @@ class YahtzeeViewModel(
       }
     }
   }
+}
+
+private fun syncSetupProfileNames(
+  players: List<SetupPlayer>,
+  allProfiles: List<PlayerProfileRecord>,
+): List<SetupPlayer> {
+  if (allProfiles.isEmpty() || players.none { !it.isBot && it.profileId != null }) {
+    return players
+  }
+  val profilesById = allProfiles.filter { it.playerKind == PlayerKind.HUMAN }.associateBy { it.id }
+  var changed = false
+  val updated = players.map { player ->
+    val profileId = player.profileId
+    val profile = if (!player.isBot && profileId != null) profilesById[profileId] else null
+    if (profile != null) {
+      val syncedName = profile.displayName.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+      if (syncedName != player.name) {
+        changed = true
+        player.copy(name = syncedName)
+      } else {
+        player
+      }
+    } else {
+      player
+    }
+  }
+  return if (changed) updated else players
 }
 
 private fun nextUnusedColorSlot(players: List<SetupPlayer>): Int {

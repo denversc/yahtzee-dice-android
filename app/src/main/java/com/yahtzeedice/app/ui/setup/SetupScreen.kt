@@ -337,8 +337,8 @@ private fun PlayerSetupCard(
 
             LaunchedEffect(activePulseToken) {
               if (activePulseToken != null) {
-                bringIntoViewRequesters[index].bringIntoView()
                 glowAlpha.snapTo(0f)
+                bringIntoViewRequesters[index].bringIntoView()
                 glowAlpha.animateTo(
                   targetValue = 1f,
                   animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
@@ -347,6 +347,8 @@ private fun PlayerSetupCard(
                   targetValue = 0f,
                   animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
                 )
+              } else {
+                glowAlpha.snapTo(0f)
               }
             }
 
