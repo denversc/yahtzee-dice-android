@@ -1,10 +1,17 @@
 package com.yahtzeedice.app.ui.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -20,13 +27,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -37,8 +47,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,10 +96,11 @@ fun SetupScreen(
   onBotIntelligenceChange: (Int, BotIntelligence) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
-  onAddGuest: (String) -> Boolean,
-  onAddProfile: (PlayerProfileRecord) -> Boolean,
-  onCreateAndAddProfile: (String, Int?) -> Unit,
+  onAddHuman: () -> Unit,
   onAddBot: (BotIntelligence) -> Unit,
+  onReplaceWithProfile: (Int, PlayerProfileRecord) -> Boolean,
+  onCreateAndReplaceWithProfile:
+    (Int, String, Int?, (Result<PlayerProfileRecord>, Int?) -> Unit) -> Unit,
   onRemovePlayer: (Int) -> Unit,
   onStartGame: () -> Unit,
   onCancel: () -> Unit,
@@ -132,10 +145,10 @@ fun SetupScreen(
         onBotIntelligenceChange = onBotIntelligenceChange,
         onColorChange = onColorChange,
         onMovePlayer = onMovePlayer,
-        onAddGuest = onAddGuest,
-        onAddProfile = onAddProfile,
-        onCreateAndAddProfile = onCreateAndAddProfile,
+        onAddHuman = onAddHuman,
         onAddBot = onAddBot,
+        onReplaceWithProfile = onReplaceWithProfile,
+        onCreateAndReplaceWithProfile = onCreateAndReplaceWithProfile,
         onRemovePlayer = onRemovePlayer,
       )
 
@@ -183,6 +196,18 @@ fun SetupScreen(
 
 private const val DRAG_SWAP_THRESHOLD_FRACTION = 0.65f
 
+private data class PulseRequest(
+  val index: Int,
+  val token: Int,
+)
+
+private data class CreateProfileRequest(
+  val targetIndex: Int,
+  val initialName: String,
+  val initialColorIndex: Int,
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlayerSetupCard(
   players: List<SetupPlayer>,
@@ -194,10 +219,11 @@ private fun PlayerSetupCard(
   onBotIntelligenceChange: (Int, BotIntelligence) -> Unit,
   onColorChange: (Int, Int) -> Unit,
   onMovePlayer: (Int, Int) -> Unit,
-  onAddGuest: (String) -> Boolean,
-  onAddProfile: (PlayerProfileRecord) -> Boolean,
-  onCreateAndAddProfile: (String, Int?) -> Unit,
+  onAddHuman: () -> Unit,
   onAddBot: (BotIntelligence) -> Unit,
+  onReplaceWithProfile: (Int, PlayerProfileRecord) -> Boolean,
+  onCreateAndReplaceWithProfile:
+    (Int, String, Int?, (Result<PlayerProfileRecord>, Int?) -> Unit) -> Unit,
   onRemovePlayer: (Int) -> Unit,
 ) {
   val focusManager = LocalFocusManager.current
@@ -206,23 +232,36 @@ private fun PlayerSetupCard(
   val haptics = LocalHapticFeedback.current
   val rowGapPx = with(density) { 2.dp.toPx() }
   val focusRequesters = remember(players.size) { List(players.size) { FocusRequester() } }
-  var pendingAutoFocusIndex by remember { mutableStateOf<Int?>(null) }
-  var showAddPlayerSheet by remember { mutableStateOf(false) }
+  val bringIntoViewRequesters =
+    remember(players.size) { List(players.size) { BringIntoViewRequester() } }
+  var showAddBotDialog by remember { mutableStateOf(false) }
+  var editingBotIndex by remember { mutableStateOf<Int?>(null) }
+  var profilePickerTargetIndex by remember { mutableStateOf<Int?>(null) }
+  var createProfileRequest by remember { mutableStateOf<CreateProfileRequest?>(null) }
+  var pulseRequest by remember { mutableStateOf<PulseRequest?>(null) }
+  var pulseToken by remember { mutableIntStateOf(0) }
   var draggingIndex by remember { mutableStateOf<Int?>(null) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
   val rowHeightsPx = remember { mutableStateMapOf<Int, Int>() }
   val neighborOffsets = remember { mutableStateMapOf<Int, Animatable<Float, *>>() }
   val scope = rememberCoroutineScope()
   val isDark = LocalIsDarkTheme.current
+  val palettes = rememberPlayerPalettes()
   val dragCardColor =
     if (isDark) {
       MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
       MaterialTheme.colorScheme.surfaceContainerLowest
     }
+  val rowShape = RoundedCornerShape(10.dp)
   val dragCardShape = RoundedCornerShape(12.dp)
   val latestPlayers by rememberUpdatedState(players)
   val latestOnMovePlayer by rememberUpdatedState(onMovePlayer)
+
+  fun triggerPulse(index: Int) {
+    pulseToken += 1
+    pulseRequest = PulseRequest(index = index, token = pulseToken)
+  }
 
   ElevatedCard(
     shape = RoundedCornerShape(20.dp),
@@ -241,7 +280,7 @@ private fun PlayerSetupCard(
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 6.dp),
         ) {
           Text(
             text =
@@ -249,24 +288,31 @@ private fun PlayerSetupCard(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
-          FilterChip(
-            selected = orderRandomized,
-            onClick = { onOrderRandomizedChange(!orderRandomized) },
-            label = {
-              Text(
-                text = stringResource(R.string.setup_randomize_order),
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-              )
-            },
-            leadingIcon = {
-              Icon(
-                imageVector = if (orderRandomized) Icons.Rounded.Check else Icons.Rounded.SwapHoriz,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-            },
-          )
+          AnimatedVisibility(
+            visible = players.size > 1,
+            enter = fadeIn(),
+            exit = fadeOut(),
+          ) {
+            FilterChip(
+              selected = orderRandomized,
+              onClick = { onOrderRandomizedChange(!orderRandomized) },
+              label = {
+                Text(
+                  text = stringResource(R.string.setup_randomize_order),
+                  style = MaterialTheme.typography.labelMedium,
+                  maxLines = 1,
+                )
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector =
+                    if (orderRandomized) Icons.Rounded.Check else Icons.Rounded.SwapHoriz,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+              },
+            )
+          }
         }
 
         if (players.isEmpty()) {
@@ -276,11 +322,34 @@ private fun PlayerSetupCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         } else {
-          val lastHumanIndex = players.indexOfLast { !it.isBot }
+          val lastEditableHumanIndex = players.indexOfLast { !it.isBot && it.profileId == null }
           val canReorder = players.size > 1 && !orderRandomized
           players.forEachIndexed { index, player ->
-            val nextHumanIndex = (index + 1..players.lastIndex).firstOrNull { !players[it].isBot }
+            val nextEditableHumanIndex =
+              (index + 1..players.lastIndex).firstOrNull {
+                !players[it].isBot && players[it].profileId == null
+              }
             val isDragging = draggingIndex == index
+            val glowAlpha = remember { Animatable(0f) }
+            val activePulseToken = pulseRequest?.takeIf { it.index == index }?.token
+            val accentColor =
+              palettes[Math.floorMod(player.colorIndex, SetupPlayers.COLOR_SLOT_COUNT)].accent
+
+            LaunchedEffect(activePulseToken) {
+              if (activePulseToken != null) {
+                bringIntoViewRequesters[index].bringIntoView()
+                glowAlpha.snapTo(0f)
+                glowAlpha.animateTo(
+                  targetValue = 1f,
+                  animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                )
+                glowAlpha.animateTo(
+                  targetValue = 0f,
+                  animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                )
+              }
+            }
+
             val dragHandleModifier =
               if (canReorder) {
                 Modifier.pointerInput(index) {
@@ -362,49 +431,73 @@ private fun PlayerSetupCard(
 
             val rowTranslationY =
               if (isDragging) dragOffsetY else (neighborOffsets[index]?.value ?: 0f)
+            val pulseScale = 1f + glowAlpha.value * 0.012f
             Box(
               modifier =
                 Modifier.fillMaxWidth()
+                  .bringIntoViewRequester(bringIntoViewRequesters[index])
                   .zIndex(if (isDragging) 1f else 0f)
                   .onSizeChanged { rowHeightsPx[index] = it.height }
                   .graphicsLayer {
                     translationY = rowTranslationY
-                    val scale = if (isDragging) 1.02f else 1f
+                    val scale = if (isDragging) 1.02f else pulseScale
                     scaleX = scale
                     scaleY = scale
                     shape = dragCardShape
                     shadowElevation = if (isDragging) 14f else 0f
                   }
                   .background(
-                    color = if (isDragging) dragCardColor else Color.Transparent,
-                    shape = dragCardShape,
+                    color =
+                      when {
+                        isDragging -> dragCardColor
+                        glowAlpha.value > 0f -> accentColor.copy(alpha = glowAlpha.value * 0.16f)
+                        else -> Color.Transparent
+                      },
+                    shape = if (isDragging) dragCardShape else rowShape,
+                  )
+                  .then(
+                    if (!isDragging && glowAlpha.value > 0f) {
+                      Modifier.border(
+                        width = 1.5.dp,
+                        color = accentColor.copy(alpha = glowAlpha.value * 0.85f),
+                        shape = rowShape,
+                      )
+                    } else {
+                      Modifier
+                    },
                   )
                   .padding(vertical = 4.dp),
             ) {
               PlayerSetupRow(
                 index = index,
-                isLast = index == lastHumanIndex,
+                isLast = index == lastEditableHumanIndex,
                 player = player,
                 canReorder = canReorder,
                 isDragging = isDragging,
                 dragHandleModifier = dragHandleModifier,
-                stackTierChipBelow = stackCompact,
+                stackControlsBelow = stackCompact,
                 focusRequester = focusRequesters[index],
-                autoFocusAndSelectAll = index == pendingAutoFocusIndex,
-                onAutoFocusHandled = {
-                  if (pendingAutoFocusIndex == index) {
-                    pendingAutoFocusIndex = null
-                  }
+                onNextFocus = {
+                  nextEditableHumanIndex?.let { focusRequesters[it].requestFocus() }
                 },
-                onNextFocus = { nextHumanIndex?.let { focusRequesters[it].requestFocus() } },
                 onDoneFocus = { focusManager.clearFocus() },
                 onNameChange = { onNameChange(index, it) },
-                onBotIntelligenceChange = { onBotIntelligenceChange(index, it) },
+                onBotClick = {
+                  focusManager.clearFocus()
+                  editingBotIndex = index
+                },
+                onSwitchToProfile = {
+                  focusManager.clearFocus()
+                  profilePickerTargetIndex = index
+                },
                 onColorChange = { onColorChange(index, it) },
                 onRemove = {
-                  pendingAutoFocusIndex = null
                   draggingIndex = null
                   dragOffsetY = 0f
+                  pulseRequest = null
+                  editingBotIndex = null
+                  profilePickerTargetIndex = null
+                  createProfileRequest = null
                   onRemovePlayer(index)
                 },
               )
@@ -414,30 +507,116 @@ private fun PlayerSetupCard(
 
         if (SetupPlayers.canAdd(players)) {
           Spacer(modifier = Modifier.height(6.dp))
-          AddPlayerButton(
-            label = stringResource(R.string.setup_add_player),
-            icon = Icons.Filled.Add,
-            onClick = {
-              focusManager.clearFocus()
-              showAddPlayerSheet = true
-            },
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
-          )
+          ) {
+            AddPlayerButton(
+              label = stringResource(R.string.setup_add_human),
+              icon = Icons.Rounded.PersonAdd,
+              onClick = {
+                focusManager.clearFocus()
+                val newIndex = players.size
+                onAddHuman()
+                triggerPulse(newIndex)
+              },
+              modifier = Modifier.weight(1f),
+            )
+            AddPlayerButton(
+              label = stringResource(R.string.setup_add_bot),
+              icon = Icons.Rounded.SmartToy,
+              onClick = {
+                focusManager.clearFocus()
+                if (defaultBotIntelligence != null) {
+                  val newIndex = players.size
+                  onAddBot(defaultBotIntelligence)
+                  triggerPulse(newIndex)
+                } else {
+                  showAddBotDialog = true
+                }
+              },
+              modifier = Modifier.weight(1f),
+            )
+          }
         }
       }
     }
   }
 
-  if (showAddPlayerSheet) {
-    AddPlayerBottomSheet(
+  if (showAddBotDialog) {
+    BotDifficultyDialog(
+      onSelect = { tier ->
+        showAddBotDialog = false
+        val newIndex = players.size
+        onAddBot(tier)
+        triggerPulse(newIndex)
+      },
+      onDismiss = { showAddBotDialog = false },
+    )
+  }
+
+  val activeBotIndex = editingBotIndex
+  val activeBot = activeBotIndex?.let { players.getOrNull(it) }
+  val activeBotTier = activeBot?.botIntelligence
+  if (activeBotIndex != null && activeBot != null && activeBotTier != null) {
+    BotDifficultyDialog(
+      selectedTier = activeBotTier,
+      selectedColorIndex = activeBot.colorIndex,
+      onSelect = { tier ->
+        editingBotIndex = null
+        onBotIntelligenceChange(activeBotIndex, tier)
+      },
+      onDismiss = { editingBotIndex = null },
+    )
+  }
+
+  val activeProfileTargetIndex = profilePickerTargetIndex
+  val activeProfileTarget = activeProfileTargetIndex?.let { players.getOrNull(it) }
+  if (activeProfileTargetIndex != null && activeProfileTarget != null) {
+    ProfilePickerDialog(
       players = players,
       activeProfiles = activeProfiles,
-      defaultBotIntelligence = defaultBotIntelligence,
-      onAddGuest = onAddGuest,
-      onAddBot = onAddBot,
-      onAddProfile = onAddProfile,
-      onCreateAndAddProfile = onCreateAndAddProfile,
-      onDismiss = { showAddPlayerSheet = false },
+      onSelectProfile = { profile ->
+        profilePickerTargetIndex = null
+        if (onReplaceWithProfile(activeProfileTargetIndex, profile)) {
+          triggerPulse(activeProfileTargetIndex)
+        }
+      },
+      onCreateNewClick = {
+        profilePickerTargetIndex = null
+        val prefillName =
+          if (
+            activeProfileTarget.name.isBlank() ||
+              SetupPlayers.isDefaultHumanName(activeProfileTarget.name)
+          ) {
+            ""
+          } else {
+            activeProfileTarget.name.trim()
+          }
+        createProfileRequest =
+          CreateProfileRequest(
+            targetIndex = activeProfileTargetIndex,
+            initialName = prefillName,
+            initialColorIndex = activeProfileTarget.colorIndex,
+          )
+      },
+      onDismiss = { profilePickerTargetIndex = null },
+    )
+  }
+
+  createProfileRequest?.let { req ->
+    CreateProfileDialog(
+      initialName = req.initialName,
+      initialColorIndex = req.initialColorIndex,
+      onCreate = { name, colorIndex ->
+        createProfileRequest = null
+        onCreateAndReplaceWithProfile(req.targetIndex, name, colorIndex) { result, replacedIndex ->
+          if (result.isSuccess && replacedIndex != null) {
+            triggerPulse(replacedIndex)
+          }
+        }
+      },
+      onDismiss = { createProfileRequest = null },
     )
   }
 }

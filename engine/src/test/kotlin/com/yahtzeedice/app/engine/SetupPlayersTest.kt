@@ -269,7 +269,12 @@ class SetupPlayersTest {
     val players =
       listOf(
         SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0, profileId = null),
-        SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.EXPERT), colorIndex = 1, profileId = 99L),
+        SetupPlayer(
+          "Bot 1",
+          PlayerType.Bot(BotIntelligence.EXPERT),
+          colorIndex = 1,
+          profileId = 99L,
+        ),
         SetupPlayer("Alice", PlayerType.Human, colorIndex = 2, profileId = 10L),
       )
     val oversized = "B".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH + 10)

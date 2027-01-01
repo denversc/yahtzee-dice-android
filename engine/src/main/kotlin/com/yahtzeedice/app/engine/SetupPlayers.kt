@@ -54,7 +54,11 @@ object SetupPlayers {
     if (index !in players.indices) return players
     val current = players[index]
     if (current.isBot) return players
-    if (players.indices.any { it != index && !players[it].isBot && players[it].profileId == profileId }) {
+    if (
+      players.indices.any {
+        it != index && !players[it].isBot && players[it].profileId == profileId
+      }
+    ) {
       return players
     }
     val next =

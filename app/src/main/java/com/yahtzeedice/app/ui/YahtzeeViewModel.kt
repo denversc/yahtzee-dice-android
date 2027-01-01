@@ -603,7 +603,9 @@ class YahtzeeViewModel(
     if (target.isBot) return false to false
     if (
       current.setupPlayers.indices.any {
-        it != index && !current.setupPlayers[it].isBot && current.setupPlayers[it].profileId == profile.id
+        it != index &&
+          !current.setupPlayers[it].isBot &&
+          current.setupPlayers[it].profileId == profile.id
       }
     ) {
       return false to false

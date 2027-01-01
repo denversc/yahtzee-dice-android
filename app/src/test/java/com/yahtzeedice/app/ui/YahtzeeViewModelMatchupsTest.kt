@@ -232,7 +232,7 @@ class YahtzeeViewModelMatchupsTest {
 
     viewModel.uiState.value.setupPlayers.single().name shouldBe "Alicia"
     viewModel.uiState.value.setupPlayers.single().profileId shouldBe alice.id
-    persistence.savedSessions.last().draftSetupPlayers.single().name shouldBe "Alicia"
+    persistence.savedSessions.last().draftSetupPlayers?.single()?.name shouldBe "Alicia"
   }
 
   @Test
@@ -251,8 +251,10 @@ class YahtzeeViewModelMatchupsTest {
     viewModel.replaceSetupPlayerWithProfile(1, bob) shouldBe false
 
     var createdIndex: Int? = null
+    var createdProfileId: Long? = null
     viewModel.createAndReplaceSetupPlayerWithProfile(2, "Cara", colorIndex = 4) { result, idx ->
       result.isSuccess shouldBe true
+      createdProfileId = result.getOrNull()?.id
       createdIndex = idx
     }
     advanceUntilIdle()
@@ -263,7 +265,7 @@ class YahtzeeViewModelMatchupsTest {
     setup[0].profileId shouldBe alice.id
     setup[1].isBot shouldBe true
     setup[2].name shouldBe "Cara"
-    setup[2].profileId shouldBe repo.profilesFlow.value.first { it.displayName == "Cara" }.id
+    setup[2].profileId shouldBe createdProfileId
     setup[2].colorIndex shouldBe 4
   }
 
