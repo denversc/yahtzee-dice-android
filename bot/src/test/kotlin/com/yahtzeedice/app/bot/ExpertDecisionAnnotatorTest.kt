@@ -1307,6 +1307,177 @@ class ExpertDecisionAnnotatorTest {
       BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
   }
 
+  @Test
+  fun scoreProtectLeadFiresOnRoll1AndRoll2CategorySwitchDivergenceAndRespectsGuards() {
+    val openTwo = setOf(YahtzeeCategory.SIXES, YahtzeeCategory.CHANCE)
+    val dice = listOf(6, 6, 5, 4, 3) // SIXES = 12, CHANCE = 24
+    val diceIdx = YahtzeeDiceMath.diceToIndex(dice)
+    val roll1Protect =
+      lateGameTwoPlayerState(ScoreboardMode.PROTECT_LEAD, dice, rollCount = 1, openTwo)
+    val roll2Protect =
+      lateGameTwoPlayerState(ScoreboardMode.PROTECT_LEAD, dice, rollCount = 2, openTwo)
+    val openMask = YahtzeeDiceMath.openMaskOf(roll1Protect.currentPlayer!!)
+
+    // 1. Roll 1 & Roll 2: V_solo wants to stop early on SIXES (bestHoldEv <= stopVal, so
+    //    earlyStopDiverged is false), while Expert stops early on CHANCE (24 > 12) sacrificing
+    //    2.5 pts (> 1.0f) of solo EV -> ProtectLead (MODERATE).
+    val soloStopsOnSixes =
+      outcomeTable(defaultValue = 10f).apply {
+        setOutcome(YahtzeeCategory.CHANCE, 24, 30f)
+        setOutcome(YahtzeeCategory.SIXES, 12, 32.5f)
+      }
+    for (state in listOf(roll1Protect, roll2Protect)) {
+      val cf =
+        ExpertTurnEvaluator.evaluateScoreCounterfactual(
+          diceIndex = diceIdx,
+          rollCount = state.rollCount,
+          openMask = openMask,
+          chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+          outcomeValues = soloStopsOnSixes,
+          scratch = ExpertTurnScratch(),
+        )
+      (cf.bestHoldEv <= cf.stopVal).shouldBeTrue()
+      cf.bestCatOrdinal shouldBe YahtzeeCategory.SIXES.ordinal
+      (cf.bestCatEv > cf.chosenCatEv + ExpertDecisionAnnotator.SOLO_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+
+      annotateScoreDirect(
+        state = state,
+        category = YahtzeeCategory.CHANCE,
+        soloOutcomeValues = { soloStopsOnSixes },
+      ) shouldBe
+        BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.MODERATE, BotIntent.ProtectLead)
+    }
+
+    // 2. Roll 1 & Roll 2: V_solo prefers rolling on by <= 0.25f (so earlyStopDiverged is false),
+    //    while best immediate category is SIXES (12) at 33.0f vs chosen CHANCE (24) at 30.0f
+    //    (> 1.0f solo-EV sacrifice with strictly higher raw points) -> ProtectLead (MODERATE).
+    val soloBarelyRollsFromSixes =
+      outcomeTable(defaultValue = 32.5f).apply {
+        setOutcome(YahtzeeCategory.CHANCE, 24, 30f)
+        setOutcome(YahtzeeCategory.SIXES, 12, 33.0f)
+        setOutcome(YahtzeeCategory.SIXES, 18, 33.3f)
+        setOutcome(YahtzeeCategory.SIXES, 24, 33.3f)
+        setOutcome(YahtzeeCategory.SIXES, 30, 33.3f)
+      }
+    for (state in listOf(roll1Protect, roll2Protect)) {
+      val cf =
+        ExpertTurnEvaluator.evaluateScoreCounterfactual(
+          diceIndex = diceIdx,
+          rollCount = state.rollCount,
+          openMask = openMask,
+          chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+          outcomeValues = soloBarelyRollsFromSixes,
+          scratch = ExpertTurnScratch(),
+        )
+      (cf.bestHoldEv > cf.stopVal).shouldBeTrue()
+      (cf.bestHoldEv <= cf.stopVal + ExpertDecisionAnnotator.SOLO_STOP_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+      cf.bestCatOrdinal shouldBe YahtzeeCategory.SIXES.ordinal
+      (cf.bestCatEv > cf.chosenCatEv + ExpertDecisionAnnotator.SOLO_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+
+      annotateScoreDirect(
+        state = state,
+        category = YahtzeeCategory.CHANCE,
+        soloOutcomeValues = { soloBarelyRollsFromSixes },
+      ) shouldBe
+        BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.MODERATE, BotIntent.ProtectLead)
+    }
+
+    // 3. Negative guards on Roll 1 & Roll 2 when earlyStopDiverged is false:
+    //    3a) Exact <= 1.0f solo-EV sacrifice (31.0f - 30.0f == 1.0f) -> ROUTINE null.
+    val soloAtOnePointBoundary =
+      outcomeTable(defaultValue = 10f).apply {
+        setOutcome(YahtzeeCategory.CHANCE, 24, 30.0f)
+        setOutcome(YahtzeeCategory.SIXES, 12, 31.0f)
+      }
+    for (state in listOf(roll1Protect, roll2Protect)) {
+      val cf =
+        ExpertTurnEvaluator.evaluateScoreCounterfactual(
+          diceIndex = diceIdx,
+          rollCount = state.rollCount,
+          openMask = openMask,
+          chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+          outcomeValues = soloAtOnePointBoundary,
+          scratch = ExpertTurnScratch(),
+        )
+      (cf.bestHoldEv <= cf.stopVal + ExpertDecisionAnnotator.SOLO_STOP_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+      (cf.bestCatEv <= cf.chosenCatEv + ExpertDecisionAnnotator.SOLO_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+
+      annotateScoreDirect(
+        state = state,
+        category = YahtzeeCategory.CHANCE,
+        soloOutcomeValues = { soloAtOnePointBoundary },
+      ) shouldBe BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
+    }
+
+    //    3b) Strictly lower raw points (SIXES = 12 < CHANCE = 24) even at > 1.0f sacrifice ->
+    //        ROUTINE null.
+    val soloStopsOnChance =
+      outcomeTable(defaultValue = 10f).apply {
+        setOutcome(YahtzeeCategory.CHANCE, 24, 35.0f)
+        setOutcome(YahtzeeCategory.SIXES, 12, 29.0f)
+      }
+    for (state in listOf(roll1Protect, roll2Protect)) {
+      val cf =
+        ExpertTurnEvaluator.evaluateScoreCounterfactual(
+          diceIndex = diceIdx,
+          rollCount = state.rollCount,
+          openMask = openMask,
+          chosenCategoryOrdinal = YahtzeeCategory.SIXES.ordinal,
+          outcomeValues = soloStopsOnChance,
+          scratch = ExpertTurnScratch(),
+        )
+      (cf.bestHoldEv <= cf.stopVal).shouldBeTrue()
+      cf.bestCatOrdinal shouldBe YahtzeeCategory.CHANCE.ordinal
+      (cf.bestCatEv > cf.chosenCatEv + ExpertDecisionAnnotator.SOLO_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+
+      annotateScoreDirect(
+        state = state,
+        category = YahtzeeCategory.SIXES,
+        soloOutcomeValues = { soloStopsOnChance },
+      ) shouldBe BotDecision.Score(YahtzeeCategory.SIXES, BotDecisionPacing.ROUTINE, null)
+    }
+
+    //    3c) Equal raw points (dice [6, 6, 6, 6, 6] with YAHTZEE closed: SIXES = 30 == CHANCE = 30)
+    //        even at > 1.0f sacrifice -> ROUTINE null across Rolls 1, 2, and 3.
+    val equalPtsDice = listOf(6, 6, 6, 6, 6)
+    val equalPtsDiceIdx = YahtzeeDiceMath.diceToIndex(equalPtsDice)
+    val soloEqualPtsPrefersSixes =
+      outcomeTable(defaultValue = 10f).apply {
+        setOutcome(YahtzeeCategory.CHANCE, 30, 30.0f)
+        setOutcome(YahtzeeCategory.SIXES, 30, 35.0f)
+      }
+    for (roll in 1..YahtzeeRules.MAX_ROLLS_PER_TURN) {
+      val equalState =
+        lateGameTwoPlayerState(ScoreboardMode.PROTECT_LEAD, equalPtsDice, rollCount = roll, openTwo)
+      val cf =
+        ExpertTurnEvaluator.evaluateScoreCounterfactual(
+          diceIndex = equalPtsDiceIdx,
+          rollCount = roll,
+          openMask = openMask,
+          chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+          outcomeValues = soloEqualPtsPrefersSixes,
+          scratch = ExpertTurnScratch(),
+        )
+      (cf.bestHoldEv <= cf.stopVal).shouldBeTrue()
+      cf.bestCatOrdinal shouldBe YahtzeeCategory.SIXES.ordinal
+      YahtzeeDiceMath.score(equalPtsDiceIdx, cf.bestCatOrdinal) shouldBe 30
+      (cf.bestCatEv > cf.chosenCatEv + ExpertDecisionAnnotator.SOLO_DIVERGENCE_MIN_PTS)
+        .shouldBeTrue()
+
+      annotateScoreDirect(
+        state = equalState,
+        category = YahtzeeCategory.CHANCE,
+        soloOutcomeValues = { soloEqualPtsPrefersSixes },
+      ) shouldBe BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Holding precedence: BreakFullHouse, HandPriority, BreakSmallStraight
   // ---------------------------------------------------------------------------

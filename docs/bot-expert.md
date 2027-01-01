@@ -189,10 +189,10 @@ levels:
    `DEFAULT_SCOREBOARD_CONFIG = BotTemperamentProfile.forIntermediate(BotTemperament.BALANCED)`),
    when `BotScoreboardAnalyzer.analyze` reports `ScoreboardMode.PROTECT_LEAD` **and** a lazy
    `V_solo` counterfactual (`ExpertTurnEvaluator.evaluateScoreCounterfactual`) confirms defensive
-   divergence from solo EV:
-   - **Rolls 1–2 (`rollCount < 3`)**: `V_solo` wanted to keep rolling rather than stop early
-     (`cf.bestHoldEv > cf.stopVal + SOLO_STOP_DIVERGENCE_MIN_PTS` [`0.25f`]).
-   - **Roll 3 (`rollCount == 3`)**: `V_solo` preferred a different category
+   divergence from solo EV via either:
+   - **Early-stop divergence (`rollCount < 3`, Rolls 1–2)**: `V_solo` wanted to keep rolling rather
+     than stop early (`cf.bestHoldEv > cf.stopVal + SOLO_STOP_DIVERGENCE_MIN_PTS` [`0.25f`]); or
+   - **Category-switch divergence (any roll, Rolls 1–3)**: `V_solo` preferred a different category
      (`cf.bestCatOrdinal != category.ordinal`) by more than `SOLO_DIVERGENCE_MIN_PTS` (`1.0f` pts:
      `cf.bestCatEv > cf.chosenCatEv + 1.0f`) **and** the chosen box banks strictly more immediate
      raw points (`points > YahtzeeDiceMath.score(diceIndex, cf.bestCatOrdinal)`).
@@ -251,7 +251,7 @@ levels:
 
 | Constant                       | Value   | Purpose                                                                                               |
 | ------------------------------ | ------- | ----------------------------------------------------------------------------------------------------- |
-| `SOLO_DIVERGENCE_MIN_PTS`      | `1.0f`  | Minimum `V_solo` EV sacrifice (pts) for hold-vs-hold or Roll 3 category divergence (`ModelPlusBoard`) |
+| `SOLO_DIVERGENCE_MIN_PTS`      | `1.0f`  | Minimum `V_solo` EV sacrifice (pts) for hold-vs-hold or category-switch divergence (`ModelPlusBoard`) |
 | `SOLO_STOP_DIVERGENCE_MIN_PTS` | `0.25f` | Minimum `V_solo` EV gap (pts) for early-stop vs. roll-on divergence (`ModelPlusBoard`)                |
 | `BONUS_PIVOT_MIN_PTS`          | `0.5f`  | Minimum `V_solo(openMask, 63)` EV gain (pts) to confirm an upper-bonus hold pivot (`HybridBonus`)     |
 

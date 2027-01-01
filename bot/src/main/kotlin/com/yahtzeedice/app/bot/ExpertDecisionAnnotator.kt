@@ -16,7 +16,7 @@ import com.yahtzeedice.app.engine.YahtzeeRules
  * requested lazily only after higher-priority cues and fast checks fail to resolve the intent.
  */
 internal object ExpertDecisionAnnotator {
-  /** Minimum solo-EV sacrifice (in points) for hold-vs-hold or Roll 3 category divergence. */
+  /** Minimum solo-EV sacrifice (in points) for hold-vs-hold or category-switch divergence. */
   internal const val SOLO_DIVERGENCE_MIN_PTS: Float = 1.0f
 
   /** Minimum solo-EV gap (in points) for clear early-stop vs roll-on divergence. */
@@ -184,14 +184,14 @@ internal object ExpertDecisionAnnotator {
             outcomeValues = soloOutcomeValues(),
             scratch = counterfactualScratch(),
           )
-        val diverged =
-          if (context.rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN) {
+        val earlyStopDiverged =
+          context.rollCount < YahtzeeRules.MAX_ROLLS_PER_TURN &&
             cf.bestHoldEv > cf.stopVal + SOLO_STOP_DIVERGENCE_MIN_PTS
-          } else {
-            cf.bestCatOrdinal != category.ordinal &&
-              cf.bestCatEv > cf.chosenCatEv + SOLO_DIVERGENCE_MIN_PTS &&
-              points > YahtzeeDiceMath.score(diceIndex, cf.bestCatOrdinal)
-          }
+        val categorySwitchDiverged =
+          cf.bestCatOrdinal != category.ordinal &&
+            cf.bestCatEv > cf.chosenCatEv + SOLO_DIVERGENCE_MIN_PTS &&
+            points > YahtzeeDiceMath.score(diceIndex, cf.bestCatOrdinal)
+        val diverged = earlyStopDiverged || categorySwitchDiverged
         if (diverged) {
           return BotDecision.Score(
             category = category,

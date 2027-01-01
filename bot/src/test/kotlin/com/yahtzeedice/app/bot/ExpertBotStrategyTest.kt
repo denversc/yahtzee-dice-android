@@ -774,6 +774,697 @@ class ExpertBotStrategyTest {
   }
 
   @Test
+  fun counterfactualComputationsRemainZeroOnFastPathsEarlyGameAndSoloModelPlusBoardSkip() {
+    val soloModel = loadPackagedSoloModel()
+    val multiModel = loadPackagedMultiModel()
+    fun newStrategy(): ExpertBotStrategy = ExpertBotStrategy({ soloModel }, { multiModel })
+
+    // 1. Fast paths (JackpotFirst, HandPriority, BreakFullHouse, fast ChaseUpperBonus): both
+    //    solo and clinched counterfactual counters stay 0.
+    val fastPathStrategy = newStrategy()
+    val yahtzeeAndChanceOpen =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.SIXES to 18,
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+      )
+    val oppBehindBy8 = yahtzeeAndChanceOpen + (YahtzeeCategory.FOUR_OF_A_KIND to 12)
+    val oppAheadBy10 = yahtzeeAndChanceOpen + (YahtzeeCategory.FOUR_OF_A_KIND to 30)
+
+    val fastPathStates =
+      listOf(
+        // 1P Yahtzee jackpot (Level 1 ScoreYahtzee)
+        playingState(
+          dice = listOf(6, 6, 6, 6, 6),
+          rollCount = 1,
+          intelligence = BotIntelligence.EXPERT,
+        ),
+        // 1P 3-sixes fast-path ChaseUpperBonus(6) (held >= 3 skips clinched counterfactual)
+        playingState(
+          dice = listOf(6, 6, 6, 2, 1),
+          rollCount = 1,
+          intelligence = BotIntelligence.EXPERT,
+        ),
+        // 2P late-game PROTECT_LEAD Yahtzee jackpot (Level 1 outranks Level 8 ModelPlusBoard)
+        YahtzeeGameState(
+          phase = GamePhase.PLAYING,
+          players =
+            listOf(
+              PlayerScorecard(
+                name = "Expert",
+                scores = yahtzeeAndChanceOpen,
+                type = PlayerType.Bot(BotIntelligence.EXPERT),
+              ),
+              PlayerScorecard(name = "Opp", scores = oppBehindBy8, type = PlayerType.Human),
+            ),
+          currentPlayerIndex = 0,
+          dice = listOf(6, 6, 6, 6, 6),
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 1,
+        ),
+        // 2P late-game COMEBACK_SWING 4-of-a-kind (Level 2 HandPriority ChaseYahtzee outranks L4)
+        YahtzeeGameState(
+          phase = GamePhase.PLAYING,
+          players =
+            listOf(
+              PlayerScorecard(
+                name = "Expert",
+                scores = yahtzeeAndChanceOpen,
+                type = PlayerType.Bot(BotIntelligence.EXPERT),
+              ),
+              PlayerScorecard(name = "Opp", scores = oppAheadBy10, type = PlayerType.Human),
+            ),
+          currentPlayerIndex = 0,
+          dice = listOf(6, 6, 6, 6, 2),
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 1,
+        ),
+        // 2P late-game BreakFullHouse(6) (Level 1 outranks Level 4 ModelPlusBoard & Level 5)
+        YahtzeeGameState(
+          phase = GamePhase.PLAYING,
+          players =
+            listOf(
+              PlayerScorecard(
+                name = "Expert",
+                scores =
+                  mapOf(
+                    YahtzeeCategory.ONES to 2,
+                    YahtzeeCategory.TWOS to 6,
+                    YahtzeeCategory.THREES to 9,
+                    YahtzeeCategory.FOURS to 10,
+                    YahtzeeCategory.FIVES to 15,
+                    YahtzeeCategory.THREE_OF_A_KIND to 20,
+                    YahtzeeCategory.FOUR_OF_A_KIND to 20,
+                    YahtzeeCategory.SMALL_STRAIGHT to 30,
+                    YahtzeeCategory.LARGE_STRAIGHT to 40,
+                    YahtzeeCategory.YAHTZEE to 0,
+                    YahtzeeCategory.CHANCE to 20,
+                  ),
+                type = PlayerType.Bot(BotIntelligence.EXPERT),
+              ),
+              PlayerScorecard(
+                name = "Opp",
+                scores =
+                  mapOf(
+                    YahtzeeCategory.ONES to 3,
+                    YahtzeeCategory.TWOS to 6,
+                    YahtzeeCategory.THREES to 9,
+                    YahtzeeCategory.FOURS to 12,
+                    YahtzeeCategory.FIVES to 15,
+                    YahtzeeCategory.SIXES to 18,
+                    YahtzeeCategory.THREE_OF_A_KIND to 18,
+                    YahtzeeCategory.FOUR_OF_A_KIND to 19,
+                    YahtzeeCategory.FULL_HOUSE to 25,
+                    YahtzeeCategory.SMALL_STRAIGHT to 0,
+                    YahtzeeCategory.LARGE_STRAIGHT to 40,
+                    YahtzeeCategory.YAHTZEE to 0,
+                  ),
+                type = PlayerType.Human,
+              ),
+            ),
+          currentPlayerIndex = 0,
+          dice = listOf(6, 6, 6, 2, 2),
+          held = YahtzeeRules.INITIAL_HELD,
+          rollCount = 1,
+        ),
+      )
+
+    for ((idx, state) in fastPathStates.withIndex()) {
+      val actual = fastPathStrategy.decide(state, Random(500 + idx))
+      val expected = newStrategy().decide(state, Random(500 + idx))
+      actual shouldBe expected
+      fastPathStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+      fastPathStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+    }
+
+    // 2. Full 1P game: soloCounterfactualComputations stays 0 across every turn and decision
+    //    (1P skips ModelPlusBoard and reuses the primary solo outcome table directly).
+    val soloStrategy = newStrategy()
+    val soloPlayers = listOf(SetupPlayer("Expert 1", PlayerType.Bot(BotIntelligence.EXPERT)))
+    var soloDecisions = 0
+    val soloResult =
+      simulateBotGame(soloPlayers, Random(2027)) {
+        BotStrategy { state, rng ->
+          val seed = rng.nextInt()
+          val actual = soloStrategy.decide(state, Random(seed))
+          val expected = newStrategy().decide(state, Random(seed))
+          actual shouldBe expected
+          soloStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+          soloDecisions += 1
+          actual
+        }
+      }
+    soloResult.finalState.phase shouldBe GamePhase.GAME_OVER
+    (soloDecisions >= YahtzeeCategory.entries.size).shouldBeTrue()
+    soloStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    // 3. Early-game 2P rounds (openCount > 4, Rounds 1–9): soloCounterfactualComputations stays 0
+    //    throughout all early-game turns for both seats.
+    val twoPlayerStrategy = newStrategy()
+    val twoPlayers =
+      listOf(
+        SetupPlayer("Expert 1", PlayerType.Bot(BotIntelligence.EXPERT)),
+        SetupPlayer("Expert 2", PlayerType.Bot(BotIntelligence.EXPERT)),
+      )
+    var earlyGameTwoPlayerDecisions = 0
+    val twoPlayerResult =
+      simulateBotGame(twoPlayers, Random(2028)) {
+        BotStrategy { state, rng ->
+          val openCount = requireNotNull(state.currentPlayer).openCategories.size
+          val decision = twoPlayerStrategy.decide(state, rng)
+          if (openCount > 4) {
+            twoPlayerStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+            earlyGameTwoPlayerDecisions += 1
+          }
+          decision
+        }
+      }
+    twoPlayerResult.finalState.phase shouldBe GamePhase.GAME_OVER
+    (earlyGameTwoPlayerDecisions >= 2 * 9).shouldBeTrue()
+  }
+
+  @Test
+  fun counterfactualTablesComputeOnceAndReuseAcrossRollsOfSameTurn() {
+    val soloModel = loadPackagedSoloModel()
+    val multiModel = loadPackagedMultiModel()
+    fun newStrategy(): ExpertBotStrategy = ExpertBotStrategy({ soloModel }, { multiModel })
+
+    // 1. ModelPlusBoard (V_solo): 2P late-game PROTECT_LEAD with upper bonus already clinched
+    //    (upperSubtotal = 66, open = {SIXES, CHANCE}). Every roll (Roll 1 hold, Roll 2 hold, Roll
+    //    3 score) genuinely queries V_solo on an uncached instance, yet a single cached strategy
+    //    computes V_solo exactly once and reuses it across Rolls 1 -> 2 -> 3.
+    val clinchedSixesChanceScores =
+      mapOf(
+        YahtzeeCategory.ONES to 5,
+        YahtzeeCategory.TWOS to 10,
+        YahtzeeCategory.THREES to 15,
+        YahtzeeCategory.FOURS to 16,
+        YahtzeeCategory.FIVES to 20,
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+      )
+    val oppSameOpenBehind8 = clinchedSixesChanceScores + (YahtzeeCategory.FOUR_OF_A_KIND to 12)
+    val protectPlayers =
+      listOf(
+        PlayerScorecard(
+          name = "Expert",
+          scores = clinchedSixesChanceScores,
+          type = PlayerType.Bot(BotIntelligence.EXPERT),
+        ),
+        PlayerScorecard(name = "Opp", scores = oppSameOpenBehind8, type = PlayerType.Human),
+      )
+
+    val modelBoardStrategy = newStrategy()
+    val protectR1State =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players = protectPlayers,
+        currentPlayerIndex = 0,
+        dice = listOf(6, 6, 1, 2, 4),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(protectR1State).mode shouldBe ScoreboardMode.PROTECT_LEAD
+
+    val freshR1 = newStrategy()
+    val expectedR1 = freshR1.decide(protectR1State, Random(601))
+    val expectedR1Hold = expectedR1.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    freshR1.soloCounterfactualComputationsOnCurrentThread() shouldBe 1L
+    freshR1.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    modelBoardStrategy.decide(protectR1State, Random(601)) shouldBe expectedR1
+    modelBoardStrategy.outcomeTableComputationsOnCurrentThread() shouldBe 1L
+    modelBoardStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 1L
+    modelBoardStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    val protectR2State =
+      protectR1State.copy(
+        dice = listOf(6, 6, 1, 3, 4),
+        held = expectedR1Hold.targetHeld,
+        rollCount = 2,
+      )
+    val freshR2 = newStrategy()
+    val expectedR2 = freshR2.decide(protectR2State, Random(602))
+    val expectedR2Hold = expectedR2.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    freshR2.soloCounterfactualComputationsOnCurrentThread() shouldBe 1L
+    freshR2.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    modelBoardStrategy.decide(protectR2State, Random(602)) shouldBe expectedR2
+    modelBoardStrategy.outcomeTableComputationsOnCurrentThread() shouldBe 1L
+    modelBoardStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 1L
+    modelBoardStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    val protectR3State =
+      protectR2State.copy(
+        dice = listOf(6, 6, 5, 4, 3),
+        held = expectedR2Hold.targetHeld,
+        rollCount = 3,
+      )
+    val freshR3 = newStrategy()
+    val expectedR3 = freshR3.decide(protectR3State, Random(603))
+    expectedR3.shouldBeInstanceOf<BotDecision.Score>()
+    freshR3.soloCounterfactualComputationsOnCurrentThread() shouldBe 1L
+    freshR3.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    modelBoardStrategy.decide(protectR3State, Random(603)) shouldBe expectedR3
+    modelBoardStrategy.outcomeTableComputationsOnCurrentThread() shouldBe 1L
+    modelBoardStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 1L
+    modelBoardStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 0L
+
+    // 2. HybridBonus (V_solo(openMask, 63)): 1P state at par (upperSubtotal = 51, parDelta = 0,
+    //    open = {FOURS, CHANCE}). Roll 1 and Roll 2 holding [4, 4] each trigger the lazy clinched
+    //    counterfactual on an uncached strategy, yet the cached strategy computes it once and
+    //    reuses it across Rolls 1 -> 2 -> 3 while keeping solo counterfactual at 0.
+    val atParFoursChanceScores =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.SIXES to 18,
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+      )
+    val hybridBonusStrategy = newStrategy()
+    val soloBonusR1 =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Expert",
+              scores = atParFoursChanceScores,
+              type = PlayerType.Bot(BotIntelligence.EXPERT),
+            ),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(4, 4, 1, 2, 6),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+      )
+    val freshBonusR1 = newStrategy()
+    val expectedBonusR1 = freshBonusR1.decide(soloBonusR1, Random(701))
+    val expectedBonusR1Hold = expectedBonusR1.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    freshBonusR1.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+    freshBonusR1.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 1L
+
+    hybridBonusStrategy.decide(soloBonusR1, Random(701)) shouldBe expectedBonusR1
+    hybridBonusStrategy.outcomeTableComputationsOnCurrentThread() shouldBe 1L
+    hybridBonusStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+    hybridBonusStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 1L
+
+    val soloBonusR2 =
+      soloBonusR1.copy(
+        dice = listOf(4, 4, 1, 3, 5),
+        held = expectedBonusR1Hold.targetHeld,
+        rollCount = 2,
+      )
+    val freshBonusR2 = newStrategy()
+    val expectedBonusR2 = freshBonusR2.decide(soloBonusR2, Random(702))
+    val expectedBonusR2Hold = expectedBonusR2.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    freshBonusR2.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+    freshBonusR2.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 1L
+
+    hybridBonusStrategy.decide(soloBonusR2, Random(702)) shouldBe expectedBonusR2
+    hybridBonusStrategy.outcomeTableComputationsOnCurrentThread() shouldBe 1L
+    hybridBonusStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+    hybridBonusStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 1L
+
+    val soloBonusR3 =
+      soloBonusR2.copy(
+        dice = listOf(4, 4, 2, 3, 5),
+        held = expectedBonusR2Hold.targetHeld,
+        rollCount = 3,
+      )
+    val expectedBonusR3 = newStrategy().decide(soloBonusR3, Random(703))
+    expectedBonusR3.shouldBeInstanceOf<BotDecision.Score>()
+
+    hybridBonusStrategy.decide(soloBonusR3, Random(703)) shouldBe expectedBonusR3
+    hybridBonusStrategy.outcomeTableComputationsOnCurrentThread() shouldBe 1L
+    hybridBonusStrategy.soloCounterfactualComputationsOnCurrentThread() shouldBe 0L
+    hybridBonusStrategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe 1L
+  }
+
+  @Test
+  fun counterfactualCachesInvalidateCleanlyAcrossTurnChangeSeatChangeAnd1P2PSwitch() {
+    val soloModel = loadPackagedSoloModel()
+    val multiModel = loadPackagedMultiModel()
+    fun newStrategy(): ExpertBotStrategy = ExpertBotStrategy({ soloModel }, { multiModel })
+
+    val strategy = newStrategy()
+
+    // Base scorecards at upper par (parDelta = 0) so holding [4, 4] reaches HybridBonus
+    // clinched counterfactual whenever ModelPlusBoard does not short-circuit.
+    val turnAScores =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 20,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+      ) // open = {FOURS, SIXES, CHANCE}, upperSubtotal = 33, parDelta = 0
+    val turnAOppScores = turnAScores + (YahtzeeCategory.FOUR_OF_A_KIND to 12) // 8 pts behind
+
+    val turnBScores = turnAScores + (YahtzeeCategory.SIXES to 18) // open = {FOURS, CHANCE}
+    // Give Seat 1 a distinct openMask ({FIVES, CHANCE}, upperSubtotal = 48, parDelta = 0) while
+    // trailing Seat 0 by 8 projected points so Seat 0 is PROTECT_LEAD and Seat 1 is COMEBACK_SWING
+    // and stale counterfactual tables from Seat 0 would be invalid for Seat 1's categories.
+    val turnBSeat1Scores =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.SIXES to 18,
+        YahtzeeCategory.THREE_OF_A_KIND to 20,
+        YahtzeeCategory.FOUR_OF_A_KIND to 13,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+      ) // open = {FIVES, CHANCE}, upperSubtotal = 48, parDelta = 0
+
+    var expectedOutcomeCount = 0L
+    var expectedSoloCfCount = 0L
+    var expectedClinchedCfCount = 0L
+
+    fun assertStep(
+      state: YahtzeeGameState,
+      seed: Int,
+      expectCacheMiss: Boolean,
+      expectSoloCfOnFresh: Boolean? = null,
+      expectClinchedCfOnFresh: Boolean? = null,
+    ): BotDecision {
+      val fresh = newStrategy()
+      val uncachedDecision = fresh.decide(state, Random(seed))
+      val freshSoloCf = fresh.soloCounterfactualComputationsOnCurrentThread()
+      val freshClinchedCf = fresh.clinchedCounterfactualComputationsOnCurrentThread()
+      if (expectSoloCfOnFresh != null) {
+        freshSoloCf shouldBe if (expectSoloCfOnFresh) 1L else 0L
+      }
+      if (expectClinchedCfOnFresh != null) {
+        freshClinchedCf shouldBe if (expectClinchedCfOnFresh) 1L else 0L
+      }
+
+      val cachedDecision = strategy.decide(state, Random(seed))
+      // Full BotDecision equality verifies exact targetHeld/category, pacing, and intent parity.
+      cachedDecision shouldBe uncachedDecision
+
+      if (expectCacheMiss) {
+        expectedOutcomeCount += 1L
+        expectedSoloCfCount += freshSoloCf
+        expectedClinchedCfCount += freshClinchedCf
+      }
+      strategy.outcomeTableComputationsOnCurrentThread() shouldBe expectedOutcomeCount
+      strategy.soloCounterfactualComputationsOnCurrentThread() shouldBe expectedSoloCfCount
+      strategy.clinchedCounterfactualComputationsOnCurrentThread() shouldBe expectedClinchedCfCount
+      return cachedDecision
+    }
+
+    // 1. Initial 2P Turn A (Seat 0, PROTECT_LEAD, open = {FOURS, SIXES, CHANCE}):
+    //    Roll 1 populates primary, V_solo, and V_solo(openMask, 63); Roll 2 reuses all three.
+    val turnAR1 =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            PlayerScorecard(
+              name = "Expert 0",
+              scores = turnAScores,
+              type = PlayerType.Bot(BotIntelligence.EXPERT),
+            ),
+            PlayerScorecard(
+              name = "Expert 1",
+              scores = turnAOppScores,
+              type = PlayerType.Bot(BotIntelligence.EXPERT),
+            ),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(4, 4, 1, 2, 5),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(turnAR1).mode shouldBe ScoreboardMode.PROTECT_LEAD
+    val turnAR1Hold =
+      assertStep(
+          state = turnAR1,
+          seed = 801,
+          expectCacheMiss = true,
+          expectSoloCfOnFresh = true,
+          expectClinchedCfOnFresh = true,
+        )
+        .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    assertStep(
+      state =
+        turnAR1.copy(dice = listOf(4, 4, 1, 3, 5), held = turnAR1Hold.targetHeld, rollCount = 2),
+      seed = 802,
+      expectCacheMiss = false,
+      expectSoloCfOnFresh = true,
+      expectClinchedCfOnFresh = true,
+    )
+
+    // 2. Turn change (same Seat 0, same 2P, scorecard advances to Turn B: open = {FOURS, CHANCE}):
+    //    Must invalidate primary + both counterfactual caches and recompute on Roll 1, then reuse
+    //    on Roll 2.
+    val turnBPlayers =
+      listOf(
+        PlayerScorecard(
+          name = "Expert 0",
+          scores = turnBScores,
+          type = PlayerType.Bot(BotIntelligence.EXPERT),
+        ),
+        PlayerScorecard(
+          name = "Expert 1",
+          scores = turnBSeat1Scores,
+          type = PlayerType.Bot(BotIntelligence.EXPERT),
+        ),
+      )
+    val turnBR1 =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players = turnBPlayers,
+        currentPlayerIndex = 0,
+        dice = listOf(4, 4, 1, 2, 6),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+      )
+    BotScoreboardAnalyzer.analyze(turnBR1).mode shouldBe ScoreboardMode.PROTECT_LEAD
+    val turnBR1Hold =
+      assertStep(
+          state = turnBR1,
+          seed = 803,
+          expectCacheMiss = true,
+          expectSoloCfOnFresh = true,
+          expectClinchedCfOnFresh = true,
+        )
+        .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    assertStep(
+      state =
+        turnBR1.copy(dice = listOf(4, 4, 1, 3, 5), held = turnBR1Hold.targetHeld, rollCount = 2),
+      seed = 804,
+      expectCacheMiss = false,
+      expectSoloCfOnFresh = true,
+      expectClinchedCfOnFresh = true,
+    )
+
+    // 3. Seat change (exact same 2P players list, currentPlayerIndex 0 -> 1 where Seat 1 has a
+    //    distinct openMask {FIVES, CHANCE} and trails Seat 0 -> COMEBACK_SWING): must invalidate
+    //    and recompute on Roll 1, then reuse on Roll 2.
+    val seat1R1 = turnBR1.copy(currentPlayerIndex = 1, dice = listOf(5, 5, 1, 2, 6), rollCount = 1)
+    BotScoreboardAnalyzer.analyze(seat1R1).mode shouldBe ScoreboardMode.COMEBACK_SWING
+    val seat1R1Hold =
+      assertStep(
+          state = seat1R1,
+          seed = 805,
+          expectCacheMiss = true,
+          expectSoloCfOnFresh = true,
+        )
+        .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    assertStep(
+      state =
+        seat1R1.copy(dice = listOf(5, 5, 1, 3, 6), held = seat1R1Hold.targetHeld, rollCount = 2),
+      seed = 806,
+      expectCacheMiss = false,
+      expectSoloCfOnFresh = true,
+    )
+
+    // Return to Seat 0 in 2P before the 2P -> 1P switch so Player 0's scorecard, openMask,
+    // cappedUpper, grandTotal, and currentPlayerIndex == 0 are identical across the 2P <-> 1P
+    // boundary (only playerCount & isMultiplayer change!).
+    assertStep(
+      state = turnBR1,
+      seed = 807,
+      expectCacheMiss = true,
+      expectSoloCfOnFresh = true,
+      expectClinchedCfOnFresh = true,
+    )
+
+    // 4. 2P -> 1P switch on the same thread with identical Player 0 scorecard & seat 0:
+    //    Primary and clinched counterfactual MUST invalidate & recompute; solo counterfactual
+    //    MUST NOT increment in 1P! Roll 2 reuses the 1P caches.
+    val soloSwitchR1 =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players = listOf(turnBPlayers[0]),
+        currentPlayerIndex = 0,
+        dice = listOf(4, 4, 1, 2, 6),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+      )
+    val soloSwitchR1Hold =
+      assertStep(
+          state = soloSwitchR1,
+          seed = 808,
+          expectCacheMiss = true,
+          expectSoloCfOnFresh = false,
+          expectClinchedCfOnFresh = true,
+        )
+        .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    assertStep(
+      state =
+        soloSwitchR1.copy(
+          dice = listOf(4, 4, 1, 3, 5),
+          held = soloSwitchR1Hold.targetHeld,
+          rollCount = 2,
+        ),
+      seed = 809,
+      expectCacheMiss = false,
+      expectSoloCfOnFresh = false,
+      expectClinchedCfOnFresh = true,
+    )
+
+    // 5. 1P -> 2P switch right back on the same thread with identical Player 0 scorecard & seat 0:
+    //    Primary, V_solo, and V_solo(openMask, 63) MUST all invalidate & recompute on Roll 1,
+    //    then reuse cleanly on Roll 2, with exact (pacing, intent) parity against fresh instances.
+    val backTo2pR1Hold =
+      assertStep(
+          state = turnBR1,
+          seed = 810,
+          expectCacheMiss = true,
+          expectSoloCfOnFresh = true,
+          expectClinchedCfOnFresh = true,
+        )
+        .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+    assertStep(
+      state =
+        turnBR1.copy(
+          dice = listOf(4, 4, 1, 3, 5),
+          held = backTo2pR1Hold.targetHeld,
+          rollCount = 2,
+        ),
+      seed = 811,
+      expectCacheMiss = false,
+      expectSoloCfOnFresh = true,
+      expectClinchedCfOnFresh = true,
+    )
+
+    // 6. Mode flip with diverging decision/pacing/intent on identical active scorecard & dice:
+    //    3P Round 13 ProtectLead early-stop (Score CHANCE, MODERATE, ProtectLead; soloCf = 1) ->
+    //    1P on exact same scorecard & dice (HoldAndRoll; soloCf = 0) -> back to 3P (ProtectLead).
+    val chanceOnlyAt200 =
+      mapOf(
+        YahtzeeCategory.ONES to 3,
+        YahtzeeCategory.TWOS to 6,
+        YahtzeeCategory.THREES to 9,
+        YahtzeeCategory.FOURS to 12,
+        YahtzeeCategory.FIVES to 15,
+        YahtzeeCategory.SIXES to 18,
+        YahtzeeCategory.THREE_OF_A_KIND to 18,
+        YahtzeeCategory.FOUR_OF_A_KIND to 19,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 0,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+      )
+    val leaderCompleteAt290 =
+      mapOf(
+        YahtzeeCategory.ONES to 4,
+        YahtzeeCategory.TWOS to 8,
+        YahtzeeCategory.THREES to 12,
+        YahtzeeCategory.FOURS to 16,
+        YahtzeeCategory.FIVES to 20,
+        YahtzeeCategory.SIXES to 24,
+        YahtzeeCategory.THREE_OF_A_KIND to 25,
+        YahtzeeCategory.FOUR_OF_A_KIND to 26,
+        YahtzeeCategory.FULL_HOUSE to 25,
+        YahtzeeCategory.SMALL_STRAIGHT to 30,
+        YahtzeeCategory.LARGE_STRAIGHT to 40,
+        YahtzeeCategory.YAHTZEE to 0,
+        YahtzeeCategory.CHANCE to 25,
+      )
+    val rivalCompleteAt215 = chanceOnlyAt200 + (YahtzeeCategory.CHANCE to 15)
+    val expertChanceCard =
+      PlayerScorecard(
+        name = "Expert",
+        scores = chanceOnlyAt200,
+        type = PlayerType.Bot(BotIntelligence.EXPERT),
+      )
+    val multiProtectStopState =
+      YahtzeeGameState(
+        phase = GamePhase.PLAYING,
+        players =
+          listOf(
+            expertChanceCard,
+            PlayerScorecard(name = "Leader", scores = leaderCompleteAt290, type = PlayerType.Human),
+            PlayerScorecard(name = "Rival", scores = rivalCompleteAt215, type = PlayerType.Human),
+          ),
+        currentPlayerIndex = 0,
+        dice = listOf(4, 4, 3, 3, 2),
+        held = YahtzeeRules.INITIAL_HELD,
+        rollCount = 1,
+      )
+    val soloSameCardState = multiProtectStopState.copy(players = listOf(expertChanceCard))
+
+    assertStep(
+      state = multiProtectStopState,
+      seed = 812,
+      expectCacheMiss = true,
+      expectSoloCfOnFresh = true,
+      expectClinchedCfOnFresh = false,
+    ) shouldBe
+      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.MODERATE, BotIntent.ProtectLead)
+
+    assertStep(
+        state = soloSameCardState,
+        seed = 813,
+        expectCacheMiss = true,
+        expectSoloCfOnFresh = false,
+        expectClinchedCfOnFresh = false,
+      )
+      .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+
+    assertStep(
+      state = multiProtectStopState,
+      seed = 814,
+      expectCacheMiss = true,
+      expectSoloCfOnFresh = true,
+      expectClinchedCfOnFresh = false,
+    ) shouldBe
+      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.MODERATE, BotIntent.ProtectLead)
+  }
+
+  @Test
   fun initializingDefaultInstanceDoesNotTouchDiceMathOrExpertModels() {
     val botClassesUrl = ExpertBotStrategy::class.java.protectionDomain.codeSource.location
     val forbiddenPrefixes =
