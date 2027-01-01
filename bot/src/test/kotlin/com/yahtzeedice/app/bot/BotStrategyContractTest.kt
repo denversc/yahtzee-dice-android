@@ -22,6 +22,7 @@ class BotStrategyContractTest {
       BeginnerBotStrategy,
       IntermediateBotStrategy.DEFAULT,
       AdvancedBotStrategy.DEFAULT,
+      ExpertBotStrategy.DEFAULT,
     ) +
       BotTemperament.entries.map(::IntermediateBotStrategy) +
       BotTemperament.entries.map(::AdvancedBotStrategy)

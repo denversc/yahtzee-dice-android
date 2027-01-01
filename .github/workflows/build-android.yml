@@ -67,6 +67,7 @@ jobs:
         with:
           show-progress: false
           persist-credentials: false
+          lfs: true
           ref: ${{ inputs.ref }}
 
       - name: jdk setup

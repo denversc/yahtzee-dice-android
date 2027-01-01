@@ -33,6 +33,8 @@ include(":engine")
 
 include(":bot")
 
+include(":bot-trainer")
+
 include(":dice-physics")
 
 include(":data")

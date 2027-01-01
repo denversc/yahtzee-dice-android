@@ -13,9 +13,11 @@ on:
         default: restore
   pull_request:
     paths:
+      - ".gitattributes"
       - ".github/workflows/build-android.yml"
       - ".github/workflows/ci.yml"
       - "app/**"
+      - "bot-trainer/**"
       - "bot/**"
       - "build-logic/**"
       - "build.gradle.kts"

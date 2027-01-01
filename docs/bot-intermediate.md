@@ -7,24 +7,24 @@ subproject).
 ## Overview & 5-Tier Bot Intelligence Ladder (`FiveTiers`)
 
 Yahtzee rules in this app use standard 13-category scoring with the `+35` Upper Bonus at `63+`
-(without `+100` Yahtzee Bonus or Joker rules, where the theoretical 13-box optimum is `~246–248`).
-**Intermediate** is Tier 3 of the 5-tier bot intelligence ladder:
+(without `+100` Yahtzee Bonus or Joker rules, where the exact mathematical 13-box optimum is
+`245.87`). **Intermediate** is Tier 3 of the 5-tier bot intelligence ladder:
 
-| Tier | Name             | Setup Subtitle                               | Avg Score (Measured / Target)          | Play-Style Identity                                                                                                                                                          | Implementation Approach                                                                 |
-| ---- | ---------------- | -------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_             | Pure random holds and category picks                                                                                                                                         | Implemented (`MonkeyBotStrategy`)                                                       |
-| 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_           | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard                               | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))             |
-| 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_     | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score                      | Implemented (`IntermediateBotStrategy`, pure logic)                                     |
-| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~231.4–232.0` _(`BALANCED`: `232.0`)_ | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic; see [bot-advanced.md](bot-advanced.md)) |
-| 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~246–248` _(13-box optimum, target)_  | Full 13-round mastery                                                                                                                                                        | Future (trained on-device AI model; routes to `MonkeyBotStrategy` via `KeepMonkey`)     |
+| Tier | Name             | Setup Subtitle                               | Avg Score (Measured / Exact)                           | Play-Style Identity                                                                                                                                                          | Implementation Approach                                                                      |
+| ---- | ---------------- | -------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1    | **Monkey**       | `"Rolls and picks randomly"`                 | `~97` _(measured: `97.2`)_                             | Pure random holds and category picks                                                                                                                                         | Implemented (`MonkeyBotStrategy`)                                                            |
+| 2    | **Beginner**     | `"Chases simple matches and plays casually"` | `~165` _(measured: `165.1`)_                           | Casual, impatient one-turn-at-a-time player chasing simple matches; ignores Upper Bonus, `Chance` safety net, gapped straights, and scoreboard                               | Implemented (`BeginnerBotStrategy`; see [bot-beginner.md](bot-beginner.md))                  |
+| 3    | **Intermediate** | `"Protects key boxes and plays the score"`   | `~201–204` _(`BALANCED`: `202.1`)_                     | Regular adult tabletop player: protects `Chance` early, tracks the `+35` Upper Bonus on holds/clinches, makes smart zero scratches, and plays the score                      | Implemented (`IntermediateBotStrategy`, pure logic)                                          |
+| 4    | **Advanced**     | `"Weighs sharp odds and bold tradeoffs"`     | `~231.4–232.0` _(`BALANCED`: `232.0`)_                 | Seasoned tabletop veteran: reclaims sharp holds, breaks made Full Houses for upside, tosses weak Roll 1 pairs, weighs full Roll 3 opportunity costs, and squeezes every roll | Implemented (`AdvancedBotStrategy`, pure logic; see [bot-advanced.md](bot-advanced.md))      |
+| 5    | **Expert**       | `"Wields AI to dominate the board"`          | `~245.5` _(exact solo NN: `245.46`; DP opt: `245.87`)_ | Full 13-round mastery: exact intra-turn Bellman lookahead paired with neural afterstate value networks optimizing 1P score, 2P win probability, and 3–6P finish rank         | Implemented (`ExpertBotStrategy`, on-device Float32 NNs; see [bot-expert.md](bot-expert.md)) |
 
 ### Design Philosophy
 
 - **Calibrated strength (`Around200`, `~201–204` avg)**: Clearly stronger than Beginner (`165.1`
   avg) by `+36.2` to `+38.9` points, matching a realistic regular adult player while leaving a wide,
   tangible `+29.9`-point step up to **Advanced** (`232.0` `BALANCED`; see
-  [bot-advanced.md](bot-advanced.md)) and **Expert** (`~246–248`). See
-  [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) for exact
+  [bot-advanced.md](bot-advanced.md)) and **Expert** (`~245.5`; see [bot-expert.md](bot-expert.md)).
+  See [Calibrated Monte Carlo Benchmarks](#calibrated-monte-carlo-benchmarks) for exact
   `BotBenchmarkTest` measurements across all four hidden temperaments and multiplayer tables.
 - **Full-game awareness**: Unlike Beginner's casual single-turn play, Intermediate tracks pace
   toward the `+35` Upper Bonus, protects `Chance` through Round 7, avoids catastrophic scratches,
@@ -337,8 +337,8 @@ Beginner's inherited jackpot and chase delays:
 ## Calibrated Monte Carlo Benchmarks
 
 Measured via `BotBenchmarkTest` (`:bot`) under standard 13-category Yahtzee rules (with `+35` Upper
-Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematical 13-box optimum is
-`~246–248`).
+Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the exact mathematical 13-box
+optimum is `245.87`).
 
 ### Solo Benchmarks (`2,000` Games per Strategy, `Random(2026)`)
 
@@ -356,9 +356,10 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematic
   often (`4.0%–7.6%` vs. `0.3%`), and preserves `Chance` (`+3.9` avg on `BALANCED`, verified
   `> +2.0` across all temperaments).
 - Sitting cleanly at `~201–204` gives well-spaced progression across the entire 5-tier ladder:
-  `97 → 165 (+68) → 202 (+37) → 232 (+30) → ~246–248` (see
-  [bot-advanced.md](bot-advanced.md#calibrated-monte-carlo-benchmarks) for **Advanced** solo and
-  Advanced-vs.-Intermediate head-to-head benchmarks).
+  `97 → 165 (+68) → 202 (+37) → 232 (+30) → 245.5 (+13.5)` (see
+  [bot-advanced.md](bot-advanced.md#calibrated-monte-carlo-benchmarks) for **Advanced** and
+  [bot-expert.md](bot-expert.md#verified-benchmarks) for **Expert** solo and multiplayer
+  benchmarks).
 
 ### Multiplayer Head-to-Head Matchups
 
@@ -368,7 +369,7 @@ Bonus at `63+` and no `+100` Yahtzee bonuses / Joker rules, where the mathematic
 | 4-Player 2v2 (`2 Intermediate` vs. `2 Beginner`)            | `1,000` tables | `Random(8080)` | **82.9%** Intermediate 1st-place (or tied 1st-place) (`829/1,000`) |
 | 2-Player (`1 Beginner` vs. `1 Monkey`, alt. 1st turn)       | `1,500` games  | `Random(3030)` | **94.1%** Beginner win rate (`1,411/1,500`)                        |
 
-## Tier Routing (`KeepMonkey`)
+## Tier Routing
 
 All five tiers appear on the Setup screen via `BotTierPresentation` with their finalized subtitles.
 In `BotStrategies.resolve`:
@@ -379,5 +380,5 @@ In `BotStrategies.resolve`:
   `BotProfile.Temperament`)_
 - `BotIntelligence.ADVANCED` → `AdvancedBotStrategy` _(configured with optional
   `BotProfile.Temperament`; see [bot-advanced.md](bot-advanced.md))_
-- `BotIntelligence.EXPERT` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Expert is
-  implemented)_
+- `BotIntelligence.EXPERT` → `ExpertBotStrategy` _(unified optimal AI singleton; no `BotProfile`;
+  see [bot-expert.md](bot-expert.md))_

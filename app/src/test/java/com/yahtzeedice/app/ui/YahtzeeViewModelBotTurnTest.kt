@@ -480,6 +480,7 @@ class YahtzeeViewModelBotTurnTest {
     val mainBotRandom = Random(11)
     val decisionRandom = Random(99)
 
+    var resolveRanOnDecisionDispatcher = false
     var decideRanOnDecisionDispatcher = false
     var decideRandomSeen: Random? = null
     var formatterRanOnDecisionDispatcher = true
@@ -494,6 +495,7 @@ class YahtzeeViewModelBotTurnTest {
         }
       }
     val trackingResolver = BotStrategyResolver { _, _ ->
+      resolveRanOnDecisionDispatcher = recordingDispatcher.isCurrentThreadDispatchedHere
       BotStrategy { _, random ->
         decideRanOnDecisionDispatcher = recordingDispatcher.isCurrentThreadDispatchedHere
         decideRandomSeen = random
@@ -533,6 +535,7 @@ class YahtzeeViewModelBotTurnTest {
     runCurrent()
 
     recordingDispatcher.dispatchCount shouldBe 1
+    resolveRanOnDecisionDispatcher shouldBe true
     decideRanOnDecisionDispatcher shouldBe true
     assertSame(decisionRandom, decideRandomSeen)
     formatterRanOnDecisionDispatcher shouldBe false

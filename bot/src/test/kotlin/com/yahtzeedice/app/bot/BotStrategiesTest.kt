@@ -14,7 +14,7 @@ import org.junit.Test
 class BotStrategiesTest {
 
   @Test
-  fun resolveRoutesMonkeyBeginnerIntermediateProfilesAndPlaceholderTiers() {
+  fun resolveRoutesAllTiersAndProfiles() {
     val resolver: BotStrategyResolver = BotStrategies
 
     assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.MONKEY))
@@ -81,7 +81,15 @@ class BotStrategiesTest {
       assertSame(first, second)
     }
 
-    assertSame(MonkeyBotStrategy, resolver.resolve(BotIntelligence.EXPERT))
+    assertSame(ExpertBotStrategy.DEFAULT, resolver.resolve(BotIntelligence.EXPERT))
+    assertSame(ExpertBotStrategy.DEFAULT, resolver.resolve(BotIntelligence.EXPERT, null))
+    assertSame(
+      ExpertBotStrategy.DEFAULT,
+      resolver.resolve(
+        BotIntelligence.EXPERT,
+        BotProfile.Temperament(BotTemperament.AGGRESSIVE),
+      ),
+    )
   }
 
   @Test
