@@ -10,8 +10,8 @@ intelligence tier (`BotIntelligence.BEGINNER`), implemented as the unified singl
 **Beginner** is Tier 2 of the 5-tier bot intelligence ladder (**Monkey**, **Beginner**,
 **Intermediate**, **Advanced**, **Expert**), sitting squarely at the midpoint between **Monkey**
 (pure random play) and **Intermediate** (see [bot-intermediate.md](bot-intermediate.md)), below
-**Advanced** (see [bot-advanced.md](bot-advanced.md)), with clean headroom above for the future
-**Expert** AI tier.
+**Advanced** (see [bot-advanced.md](bot-advanced.md)) and **Expert** (see
+[bot-expert.md](bot-expert.md)).
 
 - **Setup subtitle (`SimpleMatches`)**: `"Chases simple matches and plays casually"`.
 - **Archetype (`Midpoint`, casual & impatient)**: Plays like a relaxed beginner who spots simple
@@ -279,5 +279,5 @@ In `BotStrategies.resolve`:
   `BotProfile.Temperament`; see [bot-intermediate.md](bot-intermediate.md))_
 - `BotIntelligence.ADVANCED` → `AdvancedBotStrategy` _(configured with optional
   `BotProfile.Temperament`; see [bot-advanced.md](bot-advanced.md))_
-- `BotIntelligence.EXPERT` → `MonkeyBotStrategy` _(placeholder via `KeepMonkey` until Expert is
-  implemented)_
+- `BotIntelligence.EXPERT` → `ExpertBotStrategy` _(unified optimal AI singleton; no `BotProfile`;
+  see [bot-expert.md](bot-expert.md))_
