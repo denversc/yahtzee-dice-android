@@ -18,6 +18,30 @@ class ExpertTurnScratch {
     FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS)
 }
 
+/**
+ * Deterministic counterfactual EV summary for a [BotDecision.Score] evaluated against an
+ * alternative outcome table without consuming any [Random].
+ *
+ * On Roll 3 (`rollCount == 3`), no reroll is possible so [bestHoldEv] is [Float.NEGATIVE_INFINITY].
+ */
+data class ScoreCounterfactual(
+  val chosenCatEv: Float,
+  val bestCatOrdinal: Int,
+  val bestCatEv: Float,
+  val stopVal: Float,
+  val bestHoldEv: Float,
+)
+
+/**
+ * Deterministic counterfactual EV summary for a [BotDecision.HoldAndRoll] evaluated against an
+ * alternative outcome table without consuming any [Random].
+ */
+data class HoldCounterfactual(
+  val stopVal: Float,
+  val bestHoldEv: Float,
+  val chosenHoldEv: Float,
+)
+
 /** Reusable scratch buffers for zero-allocation Solo MLP turn evaluation. */
 class SoloEvalScratch(soloModel: MlpModel) {
   init {
@@ -679,28 +703,11 @@ object ExpertTurnEvaluator {
     }
 
     computeRoll3Values(openMask, outcomeValues, scratch)
-    val roll3Val = scratch.roll3Val
-    val stopVal = roll3Val[currentDiceIndex]
-    val offsets = YahtzeeDiceMath.holdTransOffsets
-    val transDice = YahtzeeDiceMath.holdTransDice
-    val transProbs = YahtzeeDiceMath.holdTransProbs
+    val stopVal = scratch.roll3Val[currentDiceIndex]
     val currentHolds = YahtzeeDiceMath.nonFullHoldsForDice(currentDiceIndex)
 
     if (rollCount == 2) {
-      val holdEv2 = scratch.holdEv2
-      var bestHoldVal = Float.NEGATIVE_INFINITY
-      for (i in currentHolds.indices) {
-        val h = currentHolds[i]
-        var ev = 0.0
-        for (idx in offsets[h] until offsets[h + 1]) {
-          ev += transProbs[idx].toDouble() * roll3Val[transDice[idx]].toDouble()
-        }
-        val evF = ev.toFloat()
-        holdEv2[h] = evF
-        if (evF > bestHoldVal) {
-          bestHoldVal = evF
-        }
-      }
+      val bestHoldVal = evaluateRoll2Holds(currentHolds, scratch)
 
       if (stopVal >= bestHoldVal - tieTolerance(bestHoldVal)) {
         val chosenCat = chooseBestCategory(currentDiceIndex, openMask, outcomeValues, random)
@@ -711,57 +718,154 @@ object ExpertTurnEvaluator {
         )
       }
 
-      val chosenHold = chooseBestHold(currentHolds, holdEv2, bestHoldVal, random)
+      val chosenHold = chooseBestHold(currentHolds, scratch.holdEv2, bestHoldVal, random)
       val stickyMask = YahtzeeDiceMath.resolveStickyHoldMask(dice, held, chosenHold)
       return BotDecision.HoldAndRoll(stickyMask, BotDecisionPacing.ROUTINE, null)
     }
 
     // rollCount == 1: exact 2-roll lookahead.
-    val holdEv2 = scratch.holdEv2
-    val roll2Val = scratch.roll2Val
-    val holdEv1 = scratch.holdEv1
-
-    for (h in 0 until YahtzeeDiceMath.HOLD_MULTISET_COUNT) {
-      var ev = 0.0
-      for (idx in offsets[h] until offsets[h + 1]) {
-        ev += transProbs[idx].toDouble() * roll3Val[transDice[idx]].toDouble()
-      }
-      holdEv2[h] = ev.toFloat()
-    }
-
-    for (d in 0 until YahtzeeDiceMath.DICE_OUTCOME_COUNT) {
-      var best = roll3Val[d]
-      val holds = YahtzeeDiceMath.nonFullHoldsForDice(d)
-      for (i in holds.indices) {
-        val ev = holdEv2[holds[i]]
-        if (ev > best) best = ev
-      }
-      roll2Val[d] = best
-    }
-
-    var bestHoldVal = Float.NEGATIVE_INFINITY
-    for (i in currentHolds.indices) {
-      val h = currentHolds[i]
-      var ev = 0.0
-      for (idx in offsets[h] until offsets[h + 1]) {
-        ev += transProbs[idx].toDouble() * roll2Val[transDice[idx]].toDouble()
-      }
-      val evF = ev.toFloat()
-      holdEv1[h] = evF
-      if (evF > bestHoldVal) {
-        bestHoldVal = evF
-      }
-    }
+    val bestHoldVal = evaluateRoll1Holds(currentHolds, scratch)
 
     if (stopVal >= bestHoldVal - tieTolerance(bestHoldVal)) {
       val chosenCat = chooseBestCategory(currentDiceIndex, openMask, outcomeValues, random)
       return BotDecision.Score(YahtzeeCategory.entries[chosenCat], BotDecisionPacing.ROUTINE, null)
     }
 
-    val chosenHold = chooseBestHold(currentHolds, holdEv1, bestHoldVal, random)
+    val chosenHold = chooseBestHold(currentHolds, scratch.holdEv1, bestHoldVal, random)
     val stickyMask = YahtzeeDiceMath.resolveStickyHoldMask(dice, held, chosenHold)
     return BotDecision.HoldAndRoll(stickyMask, BotDecisionPacing.ROUTINE, null)
   }
+
+  /**
+   * Evaluates deterministic counterfactual EVs for a committed category [chosenCategoryOrdinal]
+   * from [outcomeValues] at ([diceIndex], [rollCount], [openMask]) using [scratch], without
+   * consuming any [Random].
+   */
+  fun evaluateScoreCounterfactual(
+    diceIndex: Int,
+    rollCount: Int,
+    openMask: Int,
+    chosenCategoryOrdinal: Int,
+    outcomeValues: FloatArray,
+    scratch: ExpertTurnScratch,
+  ): ScoreCounterfactual {
+    require(diceIndex in 0 until YahtzeeDiceMath.DICE_OUTCOME_COUNT) {
+      "diceIndex must be in 0 until ${YahtzeeDiceMath.DICE_OUTCOME_COUNT}, got $diceIndex"
+    }
+    require(rollCount in 1..YahtzeeRules.MAX_ROLLS_PER_TURN) {
+      "rollCount must be in 1..${YahtzeeRules.MAX_ROLLS_PER_TURN}, got $rollCount"
+    }
+    validateOpenMask(openMask)
+    require(chosenCategoryOrdinal in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+      "chosenCategoryOrdinal must be in 0 until ${YahtzeeDiceMath.CATEGORY_COUNT}, got $chosenCategoryOrdinal"
+    }
+    require((openMask and (1 shl chosenCategoryOrdinal)) != 0) {
+      "Category ordinal $chosenCategoryOrdinal is not open in openMask=$openMask"
+    }
+    require(outcomeValues.size >= OUTCOME_TABLE_SIZE) {
+      "outcomeValues length (${outcomeValues.size}) < $OUTCOME_TABLE_SIZE"
+    }
+
+    val slots = YahtzeeDiceMath.diceOutcomeScoreSlot
+    val slotBase = diceIndex * YahtzeeDiceMath.CATEGORY_COUNT
+    val chosenCatEv =
+      outcomeValues[
+        chosenCategoryOrdinal * YahtzeeDiceMath.MAX_SCORE_SLOTS +
+          slots[slotBase + chosenCategoryOrdinal],
+      ]
+
+    if (rollCount == YahtzeeRules.MAX_ROLLS_PER_TURN) {
+      var bestVal = Float.NEGATIVE_INFINITY
+      var bestCat = -1
+      for (c in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+        if ((openMask and (1 shl c)) == 0) continue
+        val v = outcomeValues[c * YahtzeeDiceMath.MAX_SCORE_SLOTS + slots[slotBase + c]]
+        if (v > bestVal) {
+          bestVal = v
+          bestCat = c
+        }
+      }
+      return ScoreCounterfactual(
+        chosenCatEv = chosenCatEv,
+        bestCatOrdinal = bestCat,
+        bestCatEv = bestVal,
+        stopVal = bestVal,
+        bestHoldEv = Float.NEGATIVE_INFINITY,
+      )
+    }
+
+    computeRoll3Values(openMask, outcomeValues, scratch)
+    val stopVal = scratch.roll3Val[diceIndex]
+    val bestCat = scratch.roll3BestCat[diceIndex]
+    val currentHolds = YahtzeeDiceMath.nonFullHoldsForDice(diceIndex)
+    val bestHoldEv =
+      if (rollCount == 2) {
+        evaluateRoll2Holds(currentHolds, scratch)
+      } else {
+        evaluateRoll1Holds(currentHolds, scratch)
+      }
+    return ScoreCounterfactual(
+      chosenCatEv = chosenCatEv,
+      bestCatOrdinal = bestCat,
+      bestCatEv = stopVal,
+      stopVal = stopVal,
+      bestHoldEv = bestHoldEv,
+    )
+  }
+
+  /**
+   * Evaluates deterministic counterfactual EVs for a held multiset [chosenHoldIndex] from
+   * [outcomeValues] at ([diceIndex], [rollCount], [openMask]) using [scratch], without consuming
+   * any [Random].
+   */
+  fun evaluateHoldCounterfactual(
+    diceIndex: Int,
+    rollCount: Int,
+    openMask: Int,
+    chosenHoldIndex: Int,
+    outcomeValues: FloatArray,
+    scratch: ExpertTurnScratch,
+  ): HoldCounterfactual {
+    require(diceIndex in 0 until YahtzeeDiceMath.DICE_OUTCOME_COUNT) {
+      "diceIndex must be in 0 until ${YahtzeeDiceMath.DICE_OUTCOME_COUNT}, got $diceIndex"
+    }
+    require(rollCount in 1 until YahtzeeRules.MAX_ROLLS_PER_TURN) {
+      "rollCount for HoldAndRoll counterfactual must be in 1..${YahtzeeRules.MAX_ROLLS_PER_TURN - 1}, got $rollCount"
+    }
+    validateOpenMask(openMask)
+    require(chosenHoldIndex in 0 until YahtzeeDiceMath.HOLD_MULTISET_COUNT) {
+      "chosenHoldIndex must be in 0 until ${YahtzeeDiceMath.HOLD_MULTISET_COUNT}, got $chosenHoldIndex"
+    }
+    require(outcomeValues.size >= OUTCOME_TABLE_SIZE) {
+      "outcomeValues length (${outcomeValues.size}) < $OUTCOME_TABLE_SIZE"
+    }
+
+    val currentHolds = YahtzeeDiceMath.nonFullHoldsForDice(diceIndex)
+    require(currentHolds.binarySearch(chosenHoldIndex) >= 0) {
+      "Hold index $chosenHoldIndex is not a valid non-full hold for diceIndex=$diceIndex"
+    }
+
+    computeRoll3Values(openMask, outcomeValues, scratch)
+    val stopVal = scratch.roll3Val[diceIndex]
+    return if (rollCount == 2) {
+      val bestHoldEv = evaluateRoll2Holds(currentHolds, scratch)
+      HoldCounterfactual(
+        stopVal = stopVal,
+        bestHoldEv = bestHoldEv,
+        chosenHoldEv = scratch.holdEv2[chosenHoldIndex],
+      )
+    } else {
+      val bestHoldEv = evaluateRoll1Holds(currentHolds, scratch)
+      HoldCounterfactual(
+        stopVal = stopVal,
+        bestHoldEv = bestHoldEv,
+        chosenHoldEv = scratch.holdEv1[chosenHoldIndex],
+      )
+    }
+  }
+
+  /** Scale-aware tie tolerance matching [decideFromOutcomeTable]. */
+  fun tieTolerance(reference: Float): Float = maxOf(TIE_EPSILON, abs(reference) * TIE_EPSILON)
 
   /** End-to-end zero-allocation Solo decision helper backed by [soloModel]. */
   fun decideSolo(
@@ -828,6 +932,71 @@ object ExpertTurnEvaluator {
     )
   }
 
+  private fun evaluateRoll2Holds(currentHolds: IntArray, scratch: ExpertTurnScratch): Float {
+    val roll3Val = scratch.roll3Val
+    val holdEv2 = scratch.holdEv2
+    val offsets = YahtzeeDiceMath.holdTransOffsets
+    val transDice = YahtzeeDiceMath.holdTransDice
+    val transProbs = YahtzeeDiceMath.holdTransProbs
+    var bestHoldVal = Float.NEGATIVE_INFINITY
+    for (i in currentHolds.indices) {
+      val h = currentHolds[i]
+      var ev = 0.0
+      for (idx in offsets[h] until offsets[h + 1]) {
+        ev += transProbs[idx].toDouble() * roll3Val[transDice[idx]].toDouble()
+      }
+      val evF = ev.toFloat()
+      holdEv2[h] = evF
+      if (evF > bestHoldVal) {
+        bestHoldVal = evF
+      }
+    }
+    return bestHoldVal
+  }
+
+  private fun evaluateRoll1Holds(currentHolds: IntArray, scratch: ExpertTurnScratch): Float {
+    val roll3Val = scratch.roll3Val
+    val holdEv2 = scratch.holdEv2
+    val roll2Val = scratch.roll2Val
+    val holdEv1 = scratch.holdEv1
+    val offsets = YahtzeeDiceMath.holdTransOffsets
+    val transDice = YahtzeeDiceMath.holdTransDice
+    val transProbs = YahtzeeDiceMath.holdTransProbs
+
+    for (h in 0 until YahtzeeDiceMath.HOLD_MULTISET_COUNT) {
+      var ev = 0.0
+      for (idx in offsets[h] until offsets[h + 1]) {
+        ev += transProbs[idx].toDouble() * roll3Val[transDice[idx]].toDouble()
+      }
+      holdEv2[h] = ev.toFloat()
+    }
+
+    for (d in 0 until YahtzeeDiceMath.DICE_OUTCOME_COUNT) {
+      var best = roll3Val[d]
+      val holds = YahtzeeDiceMath.nonFullHoldsForDice(d)
+      for (i in holds.indices) {
+        val ev = holdEv2[holds[i]]
+        if (ev > best) best = ev
+      }
+      roll2Val[d] = best
+    }
+
+    var bestHoldVal = Float.NEGATIVE_INFINITY
+    for (i in currentHolds.indices) {
+      val h = currentHolds[i]
+      var ev = 0.0
+      for (idx in offsets[h] until offsets[h + 1]) {
+        ev += transProbs[idx].toDouble() * roll2Val[transDice[idx]].toDouble()
+      }
+      val evF = ev.toFloat()
+      holdEv1[h] = evF
+      if (evF > bestHoldVal) {
+        bestHoldVal = evF
+      }
+    }
+    return bestHoldVal
+  }
+
   private fun chooseBestCategory(
     diceIndex: Int,
     openMask: Int,
@@ -880,9 +1049,6 @@ object ExpertTurnEvaluator {
     check(chosenHold >= 0) { "No candidate hold selected" }
     return chosenHold
   }
-
-  private fun tieTolerance(reference: Float): Float =
-    maxOf(TIE_EPSILON, abs(reference) * TIE_EPSILON)
 
   private fun validateOpenMask(openMask: Int) {
     require(openMask in 1..YahtzeeDiceMath.ALL_OPEN_MASK) {

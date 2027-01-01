@@ -461,6 +461,54 @@ internal object BotIntentPhrases {
       "Trading Full House for {face}",
     )
 
+  private val SEAL_WIN: List<String> =
+    listOf(
+      "Sealing the win!",
+      "Locking in 1st place!",
+      "Game, set, match!",
+      "Victory in the bag!",
+      "Closing out the win!",
+      "That's the game!",
+      "Taking 1st place!",
+      "Win locked in!",
+      "Clinching the win!",
+      "Claiming the crown!",
+      "Wrapping up the win!",
+      "Boom—that's the win!",
+      "Putting this one away!",
+      "Locking up victory!",
+      "Sealing 1st place!",
+      "That seals the match!",
+      "Taking home the win!",
+      "Calling game!",
+      "Victory secured!",
+      "That's a wrap—victory!",
+    )
+
+  private val BREAK_SMALL_STRAIGHT: List<String> =
+    listOf(
+      "Breaking Small Straight!",
+      "Passing on Small Straight!",
+      "Skipping 30 for more!",
+      "Turning down 30!",
+      "Small Straight? Aiming higher!",
+      "Bold play—skipping 30",
+      "Risking Small Straight!",
+      "Ditching Small Straight!",
+      "Passing up 30 points!",
+      "Going bigger than 30!",
+      "Breaking up the 30!",
+      "Walking away from 30",
+      "Skipping Small Straight!",
+      "Breaking 30 for upside!",
+      "Chasing more than 30!",
+      "Turning down Small Straight",
+      "Leaving 30 on the table!",
+      "Too much upside to take 30",
+      "Looking past 30 points!",
+      "No settling for 30!",
+    )
+
   fun forIntent(intent: BotIntent): List<String> =
     when (intent) {
       BotIntent.ChaseYahtzee -> CHASE_YAHTZEE
@@ -497,5 +545,7 @@ internal object BotIntentPhrases {
         val faceName = YahtzeeCategory.forFace(intent.face).displayName
         BREAK_FULL_HOUSE_TEMPLATES.map { it.replace("{face}", faceName) }
       }
+      BotIntent.SealWin -> SEAL_WIN
+      BotIntent.BreakSmallStraight -> BREAK_SMALL_STRAIGHT
     }
 }

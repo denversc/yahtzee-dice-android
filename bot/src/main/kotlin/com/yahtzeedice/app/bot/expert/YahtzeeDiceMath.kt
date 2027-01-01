@@ -100,6 +100,7 @@ object YahtzeeDiceMath {
   val openCategoryVarianceTable: FloatArray
 
   private val orderedDiceToIndex: IntArray
+  private val holdMultisetKeys: IntArray
   private val nonFullHoldsTable: Array<IntArray>
   private val achievableScoresByCategory: Array<IntArray>
 
@@ -216,10 +217,15 @@ object YahtzeeDiceMath {
       "Expected $HOLD_TRANSITION_COUNT transitions, got $cursor"
     }
 
-    // 4. Precompute unique non-full held sub-multisets (size < 5) for every dice outcome.
-    val holdKeyToIndex = HashMap<Int, Int>(HOLD_MULTISET_COUNT * 2)
+    // 4. Precompute sorted base-7 keys for holdToIndex and unique non-full held sub-multisets
+    //    (size < 5) for every dice outcome.
+    holdMultisetKeys = IntArray(HOLD_MULTISET_COUNT)
     for (h in 0 until HOLD_MULTISET_COUNT) {
-      holdKeyToIndex[multisetKey(holdMultisets[h])] = h
+      val key = multisetKey(holdMultisets[h])
+      check(h == 0 || key > holdMultisetKeys[h - 1]) {
+        "Expected strictly increasing hold multiset keys at index $h"
+      }
+      holdMultisetKeys[h] = key
     }
 
     nonFullHoldsTable =
@@ -235,7 +241,6 @@ object YahtzeeDiceMath {
           faceCounts = faceCounts,
           chosen = IntArray(DICE_COUNT),
           chosenSize = 0,
-          holdKeyToIndex = holdKeyToIndex,
           out = holds,
         )
         holds.sort()
@@ -353,6 +358,66 @@ object YahtzeeDiceMath {
   fun diceToIndex(dice: List<Int>): Int {
     require(dice.size == DICE_COUNT) { "Expected $DICE_COUNT dice, got ${dice.size}" }
     return diceToIndex(dice[0], dice[1], dice[2], dice[3], dice[4])
+  }
+
+  /**
+   * Maps any `0..5` held die faces (in any order, each in `1..6`) to its canonical index in
+   * [holdMultisets] (`0 until 462`), with zero heap allocations.
+   */
+  fun holdToIndex(heldDice: List<Int>): Int {
+    val size = heldDice.size
+    require(size in 0..DICE_COUNT) {
+      "Expected 0..$DICE_COUNT held dice, got $size"
+    }
+    var c1 = 0
+    var c2 = 0
+    var c3 = 0
+    var c4 = 0
+    var c5 = 0
+    var c6 = 0
+    for (i in 0 until size) {
+      when (val face = heldDice[i]) {
+        1 -> c1 += 1
+        2 -> c2 += 1
+        3 -> c3 += 1
+        4 -> c4 += 1
+        5 -> c5 += 1
+        6 -> c6 += 1
+        else -> throw IllegalArgumentException("Die face must be in 1..$FACE_COUNT, got $face")
+      }
+    }
+    return holdCountsToIndex(size, c1, c2, c3, c4, c5, c6)
+  }
+
+  /**
+   * Maps the held subset of [dice] selected by [held] to its canonical index in [holdMultisets] (`0
+   * until 462`), with zero heap allocations.
+   */
+  fun holdToIndex(dice: List<Int>, held: List<Boolean>): Int {
+    require(dice.size == DICE_COUNT) { "Expected $DICE_COUNT dice, got ${dice.size}" }
+    require(held.size == DICE_COUNT) { "Expected $DICE_COUNT hold flags, got ${held.size}" }
+    var size = 0
+    var c1 = 0
+    var c2 = 0
+    var c3 = 0
+    var c4 = 0
+    var c5 = 0
+    var c6 = 0
+    for (i in 0 until DICE_COUNT) {
+      val face = dice[i]
+      require(face in 1..FACE_COUNT) { "Die face must be in 1..$FACE_COUNT, got $face" }
+      if (!held[i]) continue
+      size += 1
+      when (face) {
+        1 -> c1 += 1
+        2 -> c2 += 1
+        3 -> c3 += 1
+        4 -> c4 += 1
+        5 -> c5 += 1
+        6 -> c6 += 1
+      }
+    }
+    return holdCountsToIndex(size, c1, c2, c3, c4, c5, c6)
   }
 
   /**
@@ -528,12 +593,13 @@ object YahtzeeDiceMath {
     faceCounts: IntArray,
     chosen: IntArray,
     chosenSize: Int,
-    holdKeyToIndex: Map<Int, Int>,
     out: MutableList<Int>,
   ) {
     if (face > FACE_COUNT) {
       if (chosenSize < DICE_COUNT) {
-        out.add(holdKeyToIndex.getValue(multisetKey(chosen, chosenSize)))
+        val idx = holdMultisetKeys.binarySearch(multisetKey(chosen, chosenSize))
+        check(idx >= 0) { "Missing hold multiset index for size $chosenSize" }
+        out.add(idx)
       }
       return
     }
@@ -547,10 +613,30 @@ object YahtzeeDiceMath {
         faceCounts = faceCounts,
         chosen = chosen,
         chosenSize = chosenSize + count,
-        holdKeyToIndex = holdKeyToIndex,
         out = out,
       )
     }
+  }
+
+  private fun holdCountsToIndex(
+    size: Int,
+    c1: Int,
+    c2: Int,
+    c3: Int,
+    c4: Int,
+    c5: Int,
+    c6: Int,
+  ): Int {
+    var key = size
+    repeat(c1) { key = key * 7 + 1 }
+    repeat(c2) { key = key * 7 + 2 }
+    repeat(c3) { key = key * 7 + 3 }
+    repeat(c4) { key = key * 7 + 4 }
+    repeat(c5) { key = key * 7 + 5 }
+    repeat(c6) { key = key * 7 + 6 }
+    val idx = holdMultisetKeys.binarySearch(key)
+    check(idx >= 0) { "Missing hold multiset index for key=$key (size=$size)" }
+    return idx
   }
 
   private fun orderedKey(d0: Int, d1: Int, d2: Int, d3: Int, d4: Int): Int =

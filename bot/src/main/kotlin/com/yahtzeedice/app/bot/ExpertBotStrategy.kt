@@ -3,6 +3,7 @@ package com.yahtzeedice.app.bot
 import com.yahtzeedice.app.bot.expert.DeepSetsValueModel
 import com.yahtzeedice.app.bot.expert.ExpertModelFormat
 import com.yahtzeedice.app.bot.expert.ExpertTurnEvaluator
+import com.yahtzeedice.app.bot.expert.ExpertTurnScratch
 import com.yahtzeedice.app.bot.expert.MlpModel
 import com.yahtzeedice.app.bot.expert.MultiplayerEvalScratch
 import com.yahtzeedice.app.bot.expert.MultiplayerFeatures
@@ -34,8 +35,12 @@ import kotlin.random.Random
  *   [LazyThreadSafetyMode.SYNCHRONIZED]; games without an Expert bot allocate zero model bytes.
  * - Per-thread scratch buffers and a 1-turn outcome-table cache live inside a [ThreadLocal], so
  *   Rolls 1, 2, and 3 of the same turn evaluate the neural network once while matching uncached
- *   [ExpertTurnEvaluator.decideSolo] / [ExpertTurnEvaluator.decideMultiplayer] bit-for-bit.
- * - Always emits [BotDecisionPacing.ROUTINE] with `intent = null`.
+ *   [ExpertTurnEvaluator.decideSolo] / [ExpertTurnEvaluator.decideMultiplayer] bit-for-bit on hold
+ *   masks and scored categories.
+ * - Post-hoc commentary and suspense pacing are attached via [ExpertDecisionAnnotator] without
+ *   altering the chosen hold mask or category or consuming randomness; counterfactual `V_solo` and
+ *   bonus-clinched `V_solo(openMask, 63)` tables are computed and cached lazily per turn only when
+ *   needed to classify late-game multiplayer divergence or upper-bonus hold pivots.
  */
 class ExpertBotStrategy
 internal constructor(
@@ -88,11 +93,12 @@ internal constructor(
       val model = soloModel
       val scratch = local.getOrCreateSoloScratch(model)
       val openMask = local.probeOpenMasks[0]
+      val cappedUpper = local.probeCappedUppers[0]
       if (!cacheHit) {
         local.invalidateCache()
         ExpertTurnEvaluator.soloOutcomeTable(
           openMask = openMask,
-          cappedUpper = local.probeCappedUppers[0],
+          cappedUpper = cappedUpper,
           soloModel = model,
           scratch = scratch,
         )
@@ -102,14 +108,34 @@ internal constructor(
           isMultiplayer = false,
         )
       }
-      return ExpertTurnEvaluator.decideFromOutcomeTable(
-        dice = context.dice,
-        held = context.held,
-        rollCount = context.rollCount,
+      val rawDecision =
+        ExpertTurnEvaluator.decideFromOutcomeTable(
+          dice = context.dice,
+          held = context.held,
+          rollCount = context.rollCount,
+          openMask = openMask,
+          outcomeValues = scratch.turnScratch.outcomeValues,
+          scratch = scratch.turnScratch,
+          random = random,
+        )
+      return ExpertDecisionAnnotator.annotate(
+        state = state,
+        context = context,
+        rawDecision = rawDecision,
         openMask = openMask,
-        outcomeValues = scratch.turnScratch.outcomeValues,
-        scratch = scratch.turnScratch,
-        random = random,
+        cappedUpper = cappedUpper,
+        primaryOutcomeValues = scratch.turnScratch.outcomeValues,
+        counterfactualScratch = local::getOrCreateCounterfactualTurnScratch,
+        soloOutcomeValues = { scratch.turnScratch.outcomeValues },
+        clinchedSoloOutcomeValues = {
+          local.getOrComputeClinchedSoloOutcomes(
+            openMask = openMask,
+            soloModel = model,
+            featureBuf = scratch.featureBuf,
+            scratchA = scratch.mlpScratchA,
+            scratchB = scratch.mlpScratchB,
+          )
+        },
       )
     }
 
@@ -117,6 +143,7 @@ internal constructor(
     val mModel = multiModel
     val scratch = local.getOrCreateMultiScratch(sModel, mModel)
     val openMask = local.probeOpenMasks[currentPlayerIndex]
+    val cappedUpper = local.probeCappedUppers[currentPlayerIndex]
     if (!cacheHit) {
       local.invalidateCache()
       val oppCount = playerCount - 1
@@ -141,7 +168,7 @@ internal constructor(
       }
       ExpertTurnEvaluator.multiplayerOutcomeTable(
         openMask = openMask,
-        cappedUpper = local.probeCappedUppers[currentPlayerIndex],
+        cappedUpper = cappedUpper,
         grandTotal = local.probeGrandTotals[currentPlayerIndex],
         opponents = opponentsBuf,
         oppCount = oppCount,
@@ -155,14 +182,43 @@ internal constructor(
         isMultiplayer = true,
       )
     }
-    return ExpertTurnEvaluator.decideFromOutcomeTable(
-      dice = context.dice,
-      held = context.held,
-      rollCount = context.rollCount,
+    val rawDecision =
+      ExpertTurnEvaluator.decideFromOutcomeTable(
+        dice = context.dice,
+        held = context.held,
+        rollCount = context.rollCount,
+        openMask = openMask,
+        outcomeValues = scratch.turnScratch.outcomeValues,
+        scratch = scratch.turnScratch,
+        random = random,
+      )
+    return ExpertDecisionAnnotator.annotate(
+      state = state,
+      context = context,
+      rawDecision = rawDecision,
       openMask = openMask,
-      outcomeValues = scratch.turnScratch.outcomeValues,
-      scratch = scratch.turnScratch,
-      random = random,
+      cappedUpper = cappedUpper,
+      primaryOutcomeValues = scratch.turnScratch.outcomeValues,
+      counterfactualScratch = local::getOrCreateCounterfactualTurnScratch,
+      soloOutcomeValues = {
+        local.getOrComputeSoloCounterfactualOutcomes(
+          openMask = openMask,
+          cappedUpper = cappedUpper,
+          soloModel = sModel,
+          featureBuf = scratch.soloFeatureBuf,
+          scratchA = scratch.soloScratchA,
+          scratchB = scratch.soloScratchB,
+        )
+      },
+      clinchedSoloOutcomeValues = {
+        local.getOrComputeClinchedSoloOutcomes(
+          openMask = openMask,
+          soloModel = sModel,
+          featureBuf = scratch.soloFeatureBuf,
+          scratchA = scratch.soloScratchA,
+          scratchB = scratch.soloScratchB,
+        )
+      },
     )
   }
 
@@ -170,10 +226,23 @@ internal constructor(
   internal fun outcomeTableComputationsOnCurrentThread(): Long =
     threadLocalState.get().outcomeTableComputations
 
+  /** Number of lazy `V_solo` counterfactual computations on the calling thread (test hook). */
+  internal fun soloCounterfactualComputationsOnCurrentThread(): Long =
+    threadLocalState.get().soloCounterfactualComputations
+
+  /** Number of lazy `V_solo(openMask, 63)` counterfactual computations on the calling thread. */
+  internal fun clinchedCounterfactualComputationsOnCurrentThread(): Long =
+    threadLocalState.get().clinchedCounterfactualComputations
+
   private class TurnScratchAndCache {
     private var soloScratch: SoloEvalScratch? = null
     private var multiScratch: MultiplayerEvalScratch? = null
     private var opponentsBuf: Array<OpponentSnapshot>? = null
+    private var counterfactualTurnScratch: ExpertTurnScratch? = null
+    private var counterfactualSoloOutcomes: FloatArray? = null
+    private var counterfactualSoloValid: Boolean = false
+    private var counterfactualClinchedOutcomes: FloatArray? = null
+    private var counterfactualClinchedValid: Boolean = false
 
     private var cacheValid: Boolean = false
     private var cachedPlayerCount: Int = 0
@@ -188,6 +257,12 @@ internal constructor(
     val probeGrandTotals: IntArray = IntArray(YahtzeeRules.MAX_PLAYERS)
 
     var outcomeTableComputations: Long = 0L
+      private set
+
+    var soloCounterfactualComputations: Long = 0L
+      private set
+
+    var clinchedCounterfactualComputations: Long = 0L
       private set
 
     fun getOrCreateSoloScratch(soloModel: MlpModel): SoloEvalScratch {
@@ -210,6 +285,79 @@ internal constructor(
       if (existing != null) return existing
       val placeholder = OpponentSnapshot(0, 0, 0, 0f)
       return Array(YahtzeeRules.MAX_PLAYERS - 1) { placeholder }.also { opponentsBuf = it }
+    }
+
+    fun getOrCreateCounterfactualTurnScratch(): ExpertTurnScratch {
+      val existing = counterfactualTurnScratch
+      if (existing != null) return existing
+      return ExpertTurnScratch().also { counterfactualTurnScratch = it }
+    }
+
+    fun getOrComputeSoloCounterfactualOutcomes(
+      openMask: Int,
+      cappedUpper: Int,
+      soloModel: MlpModel,
+      featureBuf: FloatArray,
+      scratchA: FloatArray,
+      scratchB: FloatArray,
+    ): FloatArray {
+      val existing = counterfactualSoloOutcomes
+      if (counterfactualSoloValid && existing != null) return existing
+      val out =
+        existing
+          ?: FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS).also {
+            counterfactualSoloOutcomes = it
+          }
+      ExpertTurnEvaluator.soloOutcomeTable(
+        openMask = openMask,
+        cappedUpper = cappedUpper,
+        outcomeValues = out,
+      ) { nextMask, nextUpper ->
+        ExpertTurnEvaluator.predictSoloRemaining(
+          soloModel = soloModel,
+          openMask = nextMask,
+          cappedUpper = nextUpper,
+          featureBuf = featureBuf,
+          scratchA = scratchA,
+          scratchB = scratchB,
+        )
+      }
+      counterfactualSoloValid = true
+      soloCounterfactualComputations += 1L
+      return out
+    }
+
+    fun getOrComputeClinchedSoloOutcomes(
+      openMask: Int,
+      soloModel: MlpModel,
+      featureBuf: FloatArray,
+      scratchA: FloatArray,
+      scratchB: FloatArray,
+    ): FloatArray {
+      val existing = counterfactualClinchedOutcomes
+      if (counterfactualClinchedValid && existing != null) return existing
+      val out =
+        existing
+          ?: FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS).also {
+            counterfactualClinchedOutcomes = it
+          }
+      ExpertTurnEvaluator.soloOutcomeTable(
+        openMask = openMask,
+        cappedUpper = YahtzeeDiceMath.UPPER_BONUS_CAP,
+        outcomeValues = out,
+      ) { nextMask, nextUpper ->
+        ExpertTurnEvaluator.predictSoloRemaining(
+          soloModel = soloModel,
+          openMask = nextMask,
+          cappedUpper = nextUpper,
+          featureBuf = featureBuf,
+          scratchA = scratchA,
+          scratchB = scratchB,
+        )
+      }
+      counterfactualClinchedValid = true
+      clinchedCounterfactualComputations += 1L
+      return out
     }
 
     fun matchesCache(
@@ -239,6 +387,8 @@ internal constructor(
 
     fun invalidateCache() {
       cacheValid = false
+      counterfactualSoloValid = false
+      counterfactualClinchedValid = false
     }
 
     fun commitCache(
