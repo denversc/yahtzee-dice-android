@@ -2,6 +2,7 @@ package com.yahtzeedice.trainer
 
 import com.yahtzeedice.app.bot.BotDecision
 import com.yahtzeedice.app.bot.BotStrategies
+import com.yahtzeedice.app.bot.expert.Activation
 import com.yahtzeedice.app.bot.expert.ExpertModelFormat
 import com.yahtzeedice.app.bot.expert.MultiplayerFeatures
 import com.yahtzeedice.app.bot.expert.SoloFeatures
@@ -10,8 +11,17 @@ import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.trainer.eval.BenchmarkSuiteSummary
+import com.yahtzeedice.trainer.eval.ExactDpSummary
 import com.yahtzeedice.trainer.eval.ExpertProvenanceManifest
+import com.yahtzeedice.trainer.eval.MultiplayerModelSummary
+import com.yahtzeedice.trainer.eval.PairedMatchupMetrics
+import com.yahtzeedice.trainer.eval.SoloBenchmarkMetrics
+import com.yahtzeedice.trainer.eval.SoloModelSummary
 import com.yahtzeedice.trainer.multiplayer.MultiplayerRlConfig
+import com.yahtzeedice.trainer.nn.DeterministicRng
+import com.yahtzeedice.trainer.nn.TrainableDeepSets
+import com.yahtzeedice.trainer.nn.TrainableMlp
 import com.yahtzeedice.trainer.solo.SoloTrainingConfig
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -583,6 +593,205 @@ class MainTest {
   }
 
   @Test
+  fun evalUpdateManifestFailsFastOnMismatchedWeightsAndLeavesManifestUnchanged() {
+    val dir = Files.createTempDirectory("yahtzee-trainer-update-mismatch-")
+    try {
+      val soloModel =
+        TrainableMlp.init(
+            layerDims = intArrayOf(SoloFeatures.DIM, 8, 1),
+            hiddenActivation = Activation.SILU,
+            outputActivation = Activation.LINEAR,
+            rng = DeterministicRng(101L),
+          )
+          .toMlpModel()
+      val multiModel =
+        TrainableDeepSets.init(
+            selfDim = MultiplayerFeatures.SELF_DIM,
+            oppDim = MultiplayerFeatures.OPP_DIM,
+            globalDim = MultiplayerFeatures.GLOBAL_DIM,
+            oppEncoderHiddenDims = intArrayOf(8),
+            embDim = 4,
+            valueHeadHiddenDims = intArrayOf(8),
+            hiddenActivation = Activation.SILU,
+            outputActivation = Activation.SIGMOID,
+            rng = DeterministicRng(202L),
+          )
+          .toDeepSetsValueModel()
+
+      val soloBytes = ExpertModelFormat.toBytes(soloModel)
+      val multiBytes = ExpertModelFormat.toBytes(multiModel)
+      val soloPath = dir.resolve(SOLO_MODEL_FILENAME)
+      val multiPath = dir.resolve(MULTI_MODEL_FILENAME)
+      val manifestPath = dir.resolve(MANIFEST_FILENAME)
+      writeBytesAtomically(soloPath, soloBytes)
+      writeBytesAtomically(multiPath, multiBytes)
+
+      val matchingManifest =
+        buildSyntheticManifest(
+          soloSha256 = ExpertModelFormat.sha256Hex(soloBytes),
+          soloBytes = soloBytes.size.toLong(),
+          soloParams = soloModel.parameterCount,
+          multiSha256 = ExpertModelFormat.sha256Hex(multiBytes),
+          multiBytes = multiBytes.size.toLong(),
+          multiParams = multiModel.parameterCount,
+        )
+
+      fun assertUpdateFailsFastUnchanged(
+        manifestToWrite: ExpertProvenanceManifest,
+        expectedErrorSubstring: String,
+      ) {
+        val serializedBytes =
+          ExpertProvenanceManifest.encodeJson(manifestToWrite).toByteArray(StandardCharsets.UTF_8)
+        writeBytesAtomically(manifestPath, serializedBytes)
+
+        val logs = mutableListOf<String>()
+        val evalOptions =
+          parseCliArgs(
+            arrayOf(
+              "eval",
+              "--model-dir",
+              dir.toString(),
+              "--deals",
+              "1",
+              "--solo-games",
+              "2",
+              "--update-manifest",
+            ),
+          )
+            as TrainerCliOptions.Eval
+        evalOptions.verifyManifest.shouldBeFalse()
+        evalOptions.updateManifest.shouldBeTrue()
+
+        shouldThrow<IllegalStateException> { runEval(evalOptions, logger = logs::add) }
+          .message shouldContain expectedErrorSubstring
+
+        // Fail fast before benchmark execution begins.
+        logs.none { it.contains("Running paired-dice benchmark suite") }.shouldBeTrue()
+        // Manifest must remain byte-for-byte untouched.
+        Files.readAllBytes(manifestPath).contentEquals(serializedBytes).shouldBeTrue()
+      }
+
+      // 1. Solo SHA-256 mismatch.
+      assertUpdateFailsFastUnchanged(
+        manifestToWrite =
+          matchingManifest.copy(
+            soloModel = matchingManifest.soloModel.copy(sha256 = "a".repeat(64)),
+          ),
+        expectedErrorSubstring = "Solo model SHA-256 mismatch",
+      )
+
+      // 2. Solo byte size mismatch.
+      assertUpdateFailsFastUnchanged(
+        manifestToWrite =
+          matchingManifest.copy(
+            soloModel = matchingManifest.soloModel.copy(bytes = soloBytes.size.toLong() + 1L),
+          ),
+        expectedErrorSubstring = "Solo model byte size mismatch",
+      )
+
+      // 3. Multiplayer SHA-256 mismatch.
+      assertUpdateFailsFastUnchanged(
+        manifestToWrite =
+          matchingManifest.copy(
+            multiplayerModel = matchingManifest.multiplayerModel.copy(sha256 = "b".repeat(64)),
+          ),
+        expectedErrorSubstring = "Multiplayer model SHA-256 mismatch",
+      )
+
+      // 4. Multiplayer byte size mismatch.
+      assertUpdateFailsFastUnchanged(
+        manifestToWrite =
+          matchingManifest.copy(
+            multiplayerModel =
+              matchingManifest.multiplayerModel.copy(bytes = multiBytes.size.toLong() + 1L),
+          ),
+        expectedErrorSubstring = "Multiplayer model byte size mismatch",
+      )
+
+      // 5. Replacing on-disk .ymodel weights against an otherwise valid manifest fails fast and
+      // leaves expert_manifest.json byte-for-byte unchanged.
+      val originalManifestBytes =
+        ExpertProvenanceManifest.encodeJson(matchingManifest).toByteArray(StandardCharsets.UTF_8)
+      writeBytesAtomically(manifestPath, originalManifestBytes)
+
+      val alteredMultiModel =
+        TrainableDeepSets.init(
+            selfDim = MultiplayerFeatures.SELF_DIM,
+            oppDim = MultiplayerFeatures.OPP_DIM,
+            globalDim = MultiplayerFeatures.GLOBAL_DIM,
+            oppEncoderHiddenDims = intArrayOf(8),
+            embDim = 4,
+            valueHeadHiddenDims = intArrayOf(8),
+            hiddenActivation = Activation.SILU,
+            outputActivation = Activation.SIGMOID,
+            rng = DeterministicRng(999L),
+          )
+          .toDeepSetsValueModel()
+      writeBytesAtomically(multiPath, ExpertModelFormat.toBytes(alteredMultiModel))
+
+      val swappedLogs = mutableListOf<String>()
+      shouldThrow<IllegalStateException> {
+          runEval(
+            TrainerCliOptions.Eval(
+              modelDir = dir,
+              deals = 1,
+              soloGames = 2,
+              verifyManifest = false,
+              updateManifest = true,
+            ),
+            logger = swappedLogs::add,
+          )
+        }
+        .message shouldContain "Multiplayer model SHA-256 mismatch"
+      swappedLogs.none { it.contains("Running paired-dice benchmark suite") }.shouldBeTrue()
+      Files.readAllBytes(manifestPath).contentEquals(originalManifestBytes).shouldBeTrue()
+
+      // 6. Restoring matching weights allows --update-manifest (alone) to verify & update cleanly.
+      writeBytesAtomically(multiPath, multiBytes)
+      val updatedSummary =
+        runEval(
+          TrainerCliOptions.Eval(
+            modelDir = dir,
+            deals = 1,
+            soloGames = 2,
+            seed = 7777L,
+            verifyManifest = false,
+            updateManifest = true,
+          ),
+          logger = {},
+        )
+      updatedSummary.manifestVerified.shouldBeTrue()
+      updatedSummary.manifestUpdated.shouldBeTrue()
+      val updatedManifest =
+        ExpertProvenanceManifest.decodeJson(Files.readString(manifestPath, StandardCharsets.UTF_8))
+      updatedManifest.soloModel shouldBe matchingManifest.soloModel
+      updatedManifest.multiplayerModel shouldBe matchingManifest.multiplayerModel
+      updatedManifest.benchmarks shouldBe updatedSummary.benchmarks
+      updatedManifest.benchmarks.soloStats.games shouldBe 2
+      (updatedManifest.benchmarks != matchingManifest.benchmarks).shouldBeTrue()
+
+      // 7. Missing manifest with --verify-manifest throws IllegalStateException before eval.
+      Files.delete(manifestPath)
+      val missingLogs = mutableListOf<String>()
+      shouldThrow<IllegalStateException> {
+          runEval(
+            TrainerCliOptions.Eval(
+              modelDir = dir,
+              deals = 1,
+              soloGames = 2,
+              verifyManifest = true,
+            ),
+            logger = missingLogs::add,
+          )
+        }
+        .message shouldContain "Manifest not found for --verify-manifest"
+      missingLogs.none { it.contains("Running paired-dice benchmark suite") }.shouldBeTrue()
+    } finally {
+      deleteRecursively(dir)
+    }
+  }
+
+  @Test
   fun engineAndBotClassesAreReachableFromTrainer() {
     val start =
       YahtzeeRules.startNewGame(
@@ -601,6 +810,100 @@ class MainTest {
     val strategy = BotStrategies.resolve(BotIntelligence.ADVANCED)
     val decision = strategy.decide(rolled, Random(2026))
     (decision is BotDecision.Score && decision.category == YahtzeeCategory.YAHTZEE).shouldBeTrue()
+  }
+
+  private fun buildSyntheticManifest(
+    soloSha256: String,
+    soloBytes: Long,
+    soloParams: Int,
+    multiSha256: String,
+    multiBytes: Long,
+    multiParams: Int,
+  ): ExpertProvenanceManifest {
+    fun dummyMatchup(label: String, players: Int, seats: Int): PairedMatchupMetrics =
+      PairedMatchupMetrics(
+        label = label,
+        playerCount = players,
+        candidateSeats = seats,
+        pairedDeals = 1,
+        totalGames = players,
+        seed = 1L,
+        candidateWinOrFirstRate = 0.5,
+        tieFirstRate = 0.0,
+        candidateAvgRank = (players + 1) / 2.0,
+        baselineAvgRank = (players + 1) / 2.0,
+        candidateAvgTopHeavy = 0.5,
+        baselineAvgTopHeavy = 0.5,
+        topHeavyDelta = 0.0,
+        topHeavyDeltaStdError = 0.0,
+        topHeavyZScore = 0.0,
+        candidateAvgScore = 200.0,
+        baselineAvgScore = 200.0,
+      )
+
+    return ExpertProvenanceManifest(
+      soloModelPath = SOLO_RESOURCE_PATH,
+      multiplayerModelPath = MULTI_RESOURCE_PATH,
+      exactDpBaseline =
+        ExactDpSummary(
+          optimalStartValue = 245.87,
+          reachableStates = 413_184,
+          solveMillis = 100L,
+        ),
+      soloModel =
+        SoloModelSummary(
+          sha256 = soloSha256,
+          bytes = soloBytes,
+          parameterCount = soloParams,
+          hiddenDims = listOf(8),
+          epochs = 1,
+          seed = 101L,
+          exactPolicyScore = 240.0,
+          dpGap = 5.87,
+          weightedRmsePoints = 1.0,
+          uniformRmsePoints = 1.5,
+          bestEpoch = 1,
+          trainMillis = 50L,
+        ),
+      multiplayerModel =
+        MultiplayerModelSummary(
+          sha256 = multiSha256,
+          bytes = multiBytes,
+          parameterCount = multiParams,
+          oppEncoderHiddenDims = listOf(8),
+          headHiddenDims = listOf(8),
+          warmStartGames = 10,
+          rlIterations = 1,
+          gamesPerIteration = 10,
+          totalGamesSimulated = 20L,
+          tdLambda = 0.8,
+          seed = 202L,
+          bestIteration = 1,
+          warmStartBce = 0.5,
+          finalBce = 0.4,
+          trainMillis = 50L,
+        ),
+      benchmarks =
+        BenchmarkSuiteSummary(
+          soloStats =
+            SoloBenchmarkMetrics(
+              games = 2,
+              seed = 1L,
+              avgGrandTotal = 200.0,
+              stdError = 1.0,
+              upperBonusRate = 0.5,
+              avgChance = 20.0,
+              avgZeros = 1.0,
+              advancedAvgGrandTotal = 195.0,
+            ),
+          twoPlayerVsAdvanced = dummyMatchup("2P Expert vs Advanced (1v1)", 2, 1),
+          twoPlayerMultiVsSolo = dummyMatchup("2P Multi vs Solo (1v1)", 2, 1),
+          threePlayerMultiVsSolo = dummyMatchup("3P Multi vs Solo (1v2)", 3, 1),
+          fourPlayer2v2VsAdvanced = dummyMatchup("4P Expert vs Advanced (2v2)", 4, 2),
+          fourPlayerMultiVsSolo = dummyMatchup("4P Multi vs Solo (1v3)", 4, 1),
+          sixPlayerMultiVsSolo = dummyMatchup("6P Multi vs Solo (1v5)", 6, 1),
+        ),
+    )
   }
 
   private fun deleteRecursively(root: Path) {

@@ -572,8 +572,8 @@ fun usageText(): String =
     --solo-games <int>          Paired solo games (default: $DEFAULT_THOROUGH_EVAL_SOLO_GAMES)
     --workers <int>             Worker threads for benchmark evaluation
     --seed <long>               Evaluation RNG seed (default: $DEFAULT_EVAL_SEED)
-    --verify-manifest           Verify model SHA-256 digests against $MANIFEST_FILENAME
-    --update-manifest           Update the benchmarks section of $MANIFEST_FILENAME in place if present
+    --verify-manifest           Verify model SHA-256 & byte size against $MANIFEST_FILENAME
+    --update-manifest           Verify weights & update benchmarks in $MANIFEST_FILENAME if present
   """
     .trimIndent()
 
@@ -883,33 +883,29 @@ fun runEval(
       "multi=${multiBytes.size}B sha256=${multiSha256.take(12)}...)",
   )
 
+  val manifestExists = Files.isRegularFile(manifestPath)
+  if (options.verifyManifest) {
+    check(manifestExists) { "Manifest not found for --verify-manifest: $manifestPath" }
+  }
+
   var existingManifest: ExpertProvenanceManifest? = null
   var manifestVerified = false
-  if (options.verifyManifest) {
-    require(Files.isRegularFile(manifestPath)) {
-      "Manifest not found for --verify-manifest: $manifestPath"
-    }
+  if (options.verifyManifest || (options.updateManifest && manifestExists)) {
     val manifest =
       ExpertProvenanceManifest.decodeJson(Files.readString(manifestPath, StandardCharsets.UTF_8))
-    check(manifest.soloModel.sha256 == soloSha256) {
-      "Solo model SHA-256 mismatch against $manifestPath: " +
-        "manifest=${manifest.soloModel.sha256}, actual=$soloSha256"
-    }
-    check(manifest.soloModel.bytes == soloBytes.size.toLong()) {
-      "Solo model byte size mismatch against $manifestPath: " +
-        "manifest=${manifest.soloModel.bytes}, actual=${soloBytes.size}"
-    }
-    check(manifest.multiplayerModel.sha256 == multiSha256) {
-      "Multiplayer model SHA-256 mismatch against $manifestPath: " +
-        "manifest=${manifest.multiplayerModel.sha256}, actual=$multiSha256"
-    }
-    check(manifest.multiplayerModel.bytes == multiBytes.size.toLong()) {
-      "Multiplayer model byte size mismatch against $manifestPath: " +
-        "manifest=${manifest.multiplayerModel.bytes}, actual=${multiBytes.size}"
-    }
+    verifyManifestMatchesWeights(
+      manifest = manifest,
+      soloSha256 = soloSha256,
+      soloBytes = soloBytes.size.toLong(),
+      multiSha256 = multiSha256,
+      multiBytes = multiBytes.size.toLong(),
+      manifestPath = manifestPath,
+    )
     existingManifest = manifest
     manifestVerified = true
-    logger("[eval] Verified solo & multiplayer SHA-256 digests against $manifestPath")
+    logger(
+      "[eval] Verified solo & multiplayer SHA-256 digests and byte sizes against $manifestPath",
+    )
   }
 
   val evalWorkers = options.workers ?: PairedDiceBenchmark.defaultWorkerCount()
@@ -944,21 +940,8 @@ fun runEval(
 
   var manifestUpdated = false
   if (options.updateManifest) {
-    if (Files.isRegularFile(manifestPath)) {
-      val baseManifest =
-        existingManifest
-          ?: ExpertProvenanceManifest.decodeJson(
-            Files.readString(manifestPath, StandardCharsets.UTF_8),
-          )
-      if (
-        baseManifest.soloModel.sha256 != soloSha256 ||
-          baseManifest.multiplayerModel.sha256 != multiSha256
-      ) {
-        logger(
-          "[eval] Warning: updating benchmarks in $manifestPath whose recorded model SHA-256 " +
-            "differs from evaluated weights.",
-        )
-      }
+    val baseManifest = existingManifest
+    if (baseManifest != null) {
       val updated = baseManifest.copy(benchmarks = suite)
       writeBytesAtomically(
         manifestPath,
@@ -1137,6 +1120,32 @@ private fun loadMatchingSoloMetadata(
     decoded.soloModel.takeIf { it.sha256 == expectedSha256 }
   } catch (_: Exception) {
     null
+  }
+}
+
+internal fun verifyManifestMatchesWeights(
+  manifest: ExpertProvenanceManifest,
+  soloSha256: String,
+  soloBytes: Long,
+  multiSha256: String,
+  multiBytes: Long,
+  manifestPath: Path,
+) {
+  check(manifest.soloModel.sha256 == soloSha256) {
+    "Solo model SHA-256 mismatch against $manifestPath: " +
+      "manifest=${manifest.soloModel.sha256}, actual=$soloSha256"
+  }
+  check(manifest.soloModel.bytes == soloBytes) {
+    "Solo model byte size mismatch against $manifestPath: " +
+      "manifest=${manifest.soloModel.bytes}, actual=$soloBytes"
+  }
+  check(manifest.multiplayerModel.sha256 == multiSha256) {
+    "Multiplayer model SHA-256 mismatch against $manifestPath: " +
+      "manifest=${manifest.multiplayerModel.sha256}, actual=$multiSha256"
+  }
+  check(manifest.multiplayerModel.bytes == multiBytes) {
+    "Multiplayer model byte size mismatch against $manifestPath: " +
+      "manifest=${manifest.multiplayerModel.bytes}, actual=$multiBytes"
   }
 }
 
