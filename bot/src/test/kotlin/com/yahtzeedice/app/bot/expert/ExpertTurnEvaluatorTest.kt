@@ -1099,4 +1099,142 @@ class ExpertTurnEvaluatorTest {
       )
     }
   }
+
+  @Test
+  fun counterfactualHelpersReturnExactDeterministicEvsAcrossRollsAndValidateInputs() {
+    val chanceMask = 1 shl YahtzeeCategory.CHANCE.ordinal
+    val scratch = ExpertTurnScratch()
+    val chanceOutcomes =
+      ExpertTurnEvaluator.soloOutcomeTable(
+        openMask = chanceMask,
+        cappedUpper = 0,
+        outcomeValues =
+          FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS),
+      ) { _, _ ->
+        error("Terminal Round 13 must not query afterstateValue")
+      }
+
+    // Dice = [6, 6, 4, 3, 2] (Chance = 21):
+    // Roll 2: best hold [6, 6, 4] has EV = 6+6+4+3.5+3.5 = 23.0; hold [6, 6] has EV = 6+6+3*3.5 =
+    // 22.5.
+    // Roll 1: best hold [6, 6] has EV = 6+6+3*4.25 = 24.75; hold [6, 6, 4] has EV = 6+6+4+2*4.25 =
+    // 24.5.
+    val diceIdx = YahtzeeDiceMath.diceToIndex(6, 6, 4, 3, 2)
+    val hold66 = YahtzeeDiceMath.holdToIndex(listOf(6, 6))
+    val hold664 = YahtzeeDiceMath.holdToIndex(listOf(6, 6, 4))
+
+    val roll2HoldCf =
+      ExpertTurnEvaluator.evaluateHoldCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 2,
+        openMask = chanceMask,
+        chosenHoldIndex = hold66,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    roll2HoldCf.stopVal shouldBe 21.0f
+    (abs(roll2HoldCf.bestHoldEv - 23.0f) <= eps).shouldBeTrue()
+    (abs(roll2HoldCf.chosenHoldEv - 22.5f) <= eps).shouldBeTrue()
+
+    val roll1HoldCf =
+      ExpertTurnEvaluator.evaluateHoldCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 1,
+        openMask = chanceMask,
+        chosenHoldIndex = hold664,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    roll1HoldCf.stopVal shouldBe 21.0f
+    (abs(roll1HoldCf.bestHoldEv - 24.75f) <= eps).shouldBeTrue()
+    (abs(roll1HoldCf.chosenHoldEv - 24.5f) <= eps).shouldBeTrue()
+
+    val roll1ScoreCf =
+      ExpertTurnEvaluator.evaluateScoreCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 1,
+        openMask = chanceMask,
+        chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    roll1ScoreCf.chosenCatEv shouldBe 21.0f
+    roll1ScoreCf.bestCatOrdinal shouldBe YahtzeeCategory.CHANCE.ordinal
+    roll1ScoreCf.bestCatEv shouldBe 21.0f
+    roll1ScoreCf.stopVal shouldBe 21.0f
+    (abs(roll1ScoreCf.bestHoldEv - 24.75f) <= eps).shouldBeTrue()
+
+    val roll2ScoreCf =
+      ExpertTurnEvaluator.evaluateScoreCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 2,
+        openMask = chanceMask,
+        chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    roll2ScoreCf.stopVal shouldBe 21.0f
+    (abs(roll2ScoreCf.bestHoldEv - 23.0f) <= eps).shouldBeTrue()
+
+    // Multi-category Roll 3 counterfactual: SIXES (12 + future 23 = 35) vs CHANCE (21 + future 10 =
+    // 31).
+    val twoOpenMask =
+      (1 shl YahtzeeCategory.SIXES.ordinal) or (1 shl YahtzeeCategory.CHANCE.ordinal)
+    val multiCatOutcomes =
+      ExpertTurnEvaluator.soloOutcomeTable(
+        openMask = twoOpenMask,
+        cappedUpper = 63,
+        outcomeValues =
+          FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS),
+      ) { nextMask, _ ->
+        if (nextMask == chanceMask) 23f else 10f
+      }
+    val roll3ScoreCf =
+      ExpertTurnEvaluator.evaluateScoreCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 3,
+        openMask = twoOpenMask,
+        chosenCategoryOrdinal = YahtzeeCategory.CHANCE.ordinal,
+        outcomeValues = multiCatOutcomes,
+        scratch = scratch,
+      )
+    roll3ScoreCf.chosenCatEv shouldBe 31.0f
+    roll3ScoreCf.bestCatOrdinal shouldBe YahtzeeCategory.SIXES.ordinal
+    roll3ScoreCf.bestCatEv shouldBe 35.0f
+    roll3ScoreCf.stopVal shouldBe 35.0f
+    roll3ScoreCf.bestHoldEv shouldBe Float.NEGATIVE_INFINITY
+
+    // Validation failures.
+    shouldThrow<IllegalArgumentException> {
+      ExpertTurnEvaluator.evaluateScoreCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 3,
+        openMask = chanceMask,
+        chosenCategoryOrdinal = YahtzeeCategory.SIXES.ordinal,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      ExpertTurnEvaluator.evaluateHoldCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 3,
+        openMask = chanceMask,
+        chosenHoldIndex = hold66,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    }
+    val invalidHoldForDice = YahtzeeDiceMath.holdToIndex(listOf(5, 5))
+    shouldThrow<IllegalArgumentException> {
+      ExpertTurnEvaluator.evaluateHoldCounterfactual(
+        diceIndex = diceIdx,
+        rollCount = 2,
+        openMask = chanceMask,
+        chosenHoldIndex = invalidHoldForDice,
+        outcomeValues = chanceOutcomes,
+        scratch = scratch,
+      )
+    }
+  }
 }

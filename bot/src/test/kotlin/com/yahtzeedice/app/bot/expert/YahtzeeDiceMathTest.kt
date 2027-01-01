@@ -215,6 +215,36 @@ class YahtzeeDiceMathTest {
   }
 
   @Test
+  fun holdToIndexMapsAll462MultisetsAndDiceHoldMasksAndValidatesInputs() {
+    for (h in 0 until YahtzeeDiceMath.HOLD_MULTISET_COUNT) {
+      val multiset = YahtzeeDiceMath.holdMultisets[h].toList()
+      YahtzeeDiceMath.holdToIndex(multiset) shouldBe h
+      YahtzeeDiceMath.holdToIndex(multiset.reversed()) shouldBe h
+    }
+
+    // (dice, held) overload matches unsorted dice and empty/partial/full hold masks.
+    val dice = listOf(6, 2, 5, 2, 1)
+    YahtzeeDiceMath.holdToIndex(dice, listOf(false, false, false, false, false)) shouldBe 0
+    YahtzeeDiceMath.holdToIndex(dice, listOf(true, true, false, true, false)) shouldBe
+      YahtzeeDiceMath.holdToIndex(listOf(2, 2, 6))
+    YahtzeeDiceMath.holdToIndex(dice, listOf(true, true, true, true, true)) shouldBe
+      YahtzeeDiceMath.holdToIndex(listOf(1, 2, 2, 5, 6))
+
+    shouldThrow<IllegalArgumentException> { YahtzeeDiceMath.holdToIndex(listOf(1, 2, 3, 4, 5, 6)) }
+    shouldThrow<IllegalArgumentException> { YahtzeeDiceMath.holdToIndex(listOf(0)) }
+    shouldThrow<IllegalArgumentException> { YahtzeeDiceMath.holdToIndex(listOf(7)) }
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeDiceMath.holdToIndex(listOf(1, 2, 3, 4), listOf(true, false, false, false, false))
+    }
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeDiceMath.holdToIndex(listOf(1, 2, 3, 4, 5), listOf(true, false))
+    }
+    shouldThrow<IllegalArgumentException> {
+      YahtzeeDiceMath.holdToIndex(listOf(1, 2, 3, 4, 7), listOf(true, false, false, false, false))
+    }
+  }
+
+  @Test
   fun scorecardBitmaskHelpersAndLookupTablesAreExact() {
     val emptyCard = PlayerScorecard(name = "P1")
     YahtzeeDiceMath.openMaskOf(emptyCard) shouldBe YahtzeeDiceMath.ALL_OPEN_MASK

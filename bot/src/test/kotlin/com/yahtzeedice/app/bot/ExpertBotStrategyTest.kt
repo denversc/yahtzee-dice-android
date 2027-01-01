@@ -366,9 +366,16 @@ class ExpertBotStrategyTest {
               )
             }
 
-          actual shouldBe expected
-          actual.pacing shouldBe BotDecisionPacing.ROUTINE
-          actual.intent shouldBe null
+          when (expected) {
+            is BotDecision.HoldAndRoll -> {
+              val actualHold = actual.shouldBeInstanceOf<BotDecision.HoldAndRoll>()
+              actualHold.targetHeld shouldBe expected.targetHeld
+            }
+            is BotDecision.Score -> {
+              val actualScore = actual.shouldBeInstanceOf<BotDecision.Score>()
+              actualScore.category shouldBe expected.category
+            }
+          }
 
           when (actual) {
             is BotDecision.HoldAndRoll -> {
@@ -399,7 +406,7 @@ class ExpertBotStrategyTest {
   }
 
   @Test
-  fun everyDecisionAcrossFull1PAnd2PGamesUsesRoutinePacingAndNullIntent() {
+  fun full1PAnd2PGamesEmitIntentsOnEveryHoldAndElevatedSuspensePacing() {
     val strategy = ExpertBotStrategy.DEFAULT
     for (playerCount in listOf(1, 2)) {
       val players =
@@ -407,16 +414,23 @@ class ExpertBotStrategyTest {
           SetupPlayer("Expert ${idx + 1}", PlayerType.Bot(BotIntelligence.EXPERT))
         }
       var decisionsChecked = 0
+      var nonNullIntents = 0
+      var elevatedPacingCount = 0
       val inspectingStrategy = BotStrategy { state, rng ->
         val decision = strategy.decide(state, rng)
-        decision.pacing shouldBe BotDecisionPacing.ROUTINE
-        decision.intent shouldBe null
+        if (decision is BotDecision.HoldAndRoll) {
+          decision.intent.shouldNotBeNull()
+        }
+        if (decision.intent != null) nonNullIntents += 1
+        if (decision.pacing > BotDecisionPacing.ROUTINE) elevatedPacingCount += 1
         decisionsChecked += 1
         decision
       }
       val result = simulateBotGame(players, Random(777 + playerCount)) { inspectingStrategy }
       result.finalState.phase shouldBe GamePhase.GAME_OVER
       (decisionsChecked >= playerCount * YahtzeeCategory.entries.size).shouldBeTrue()
+      (nonNullIntents > 0).shouldBeTrue()
+      (elevatedPacingCount > 0).shouldBeTrue()
     }
   }
 
@@ -432,7 +446,7 @@ class ExpertBotStrategyTest {
         intelligence = BotIntelligence.EXPERT,
       )
     strategy.decide(soloYahtzee, Random(11)) shouldBe
-      BotDecision.Score(YahtzeeCategory.YAHTZEE, BotDecisionPacing.ROUTINE, null)
+      BotDecision.Score(YahtzeeCategory.YAHTZEE, BotDecisionPacing.PEAK, BotIntent.ScoreYahtzee)
 
     val twoPlayerYahtzee =
       YahtzeeGameState(
@@ -448,7 +462,7 @@ class ExpertBotStrategyTest {
         rollCount = 1,
       )
     strategy.decide(twoPlayerYahtzee, Random(12)) shouldBe
-      BotDecision.Score(YahtzeeCategory.YAHTZEE, BotDecisionPacing.ROUTINE, null)
+      BotDecision.Score(YahtzeeCategory.YAHTZEE, BotDecisionPacing.PEAK, BotIntent.ScoreYahtzee)
 
     // 1P and 2P: Large Straight [2, 3, 4, 5, 6] on Roll 1 when open -> immediate LARGE_STRAIGHT.
     val soloLargeStraight =
@@ -458,11 +472,19 @@ class ExpertBotStrategyTest {
         intelligence = BotIntelligence.EXPERT,
       )
     strategy.decide(soloLargeStraight, Random(13)) shouldBe
-      BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT, BotDecisionPacing.ROUTINE, null)
+      BotDecision.Score(
+        YahtzeeCategory.LARGE_STRAIGHT,
+        BotDecisionPacing.HIGH,
+        BotIntent.ScoreLargeStraight,
+      )
 
     val twoPlayerLargeStraight = twoPlayerYahtzee.copy(dice = listOf(2, 3, 4, 5, 6))
     strategy.decide(twoPlayerLargeStraight, Random(14)) shouldBe
-      BotDecision.Score(YahtzeeCategory.LARGE_STRAIGHT, BotDecisionPacing.ROUTINE, null)
+      BotDecision.Score(
+        YahtzeeCategory.LARGE_STRAIGHT,
+        BotDecisionPacing.HIGH,
+        BotIntent.ScoreLargeStraight,
+      )
   }
 
   @Test
@@ -511,7 +533,7 @@ class ExpertBotStrategyTest {
     lockOnePointWinState.players[1].grandTotal shouldBe 215
     lockOnePointWinState.players[1].isComplete shouldBe true
     strategy.decide(lockOnePointWinState, Random(21)) shouldBe
-      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
+      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.PEAK, BotIntent.SealWin)
 
     // 2. Round 13 (allOpponentsComplete) trailing by 28 with SIXES open and Full House [6,6,6,2,2]:
     //    Expert has grandTotal = 200 (upperSubtotal = 65 -> bonus already clinched), Opp complete
@@ -600,6 +622,8 @@ class ExpertBotStrategyTest {
         .decide(trailing28WithFhOpen, Random(23))
         .shouldBeInstanceOf<BotDecision.HoldAndRoll>()
     breakFhDecision.targetHeld shouldBe listOf(true, true, true, false, false)
+    breakFhDecision.pacing shouldBe BotDecisionPacing.HIGH
+    breakFhDecision.intent shouldBe BotIntent.BreakFullHouse(6)
   }
 
   @Test
@@ -668,7 +692,7 @@ class ExpertBotStrategyTest {
     lockSecondState.players[1].grandTotal shouldBe 290
     lockSecondState.players[2].grandTotal shouldBe 215
     strategy.decide(lockSecondState, Random(31)) shouldBe
-      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.ROUTINE, null)
+      BotDecision.Score(YahtzeeCategory.CHANCE, BotDecisionPacing.MODERATE, BotIntent.ProtectLead)
 
     // Case B: Roll 1 [6, 6, 1, 1, 1] (Chance = 15 -> 215 == 215, tie for 2nd/3rd) -> refuses to
     // settle for a tie and holds [6, 6] to push for outright 2nd place over 3rd!
@@ -760,6 +784,7 @@ class ExpertBotStrategyTest {
         MultiplayerFeatures::class.java.name,
         ExpertModelFormat::class.java.name,
         ExpertTurnEvaluator::class.java.name,
+        ExpertDecisionAnnotator::class.java.name,
       )
     val loadedBotClasses = mutableSetOf<String>()
 

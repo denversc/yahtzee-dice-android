@@ -1,5 +1,6 @@
 package com.yahtzeedice.app.ui
 
+import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotStrategies
 import com.yahtzeedice.app.bot.BotStrategy
 import com.yahtzeedice.app.bot.BotStrategyResolver
@@ -14,6 +15,7 @@ import com.yahtzeedice.app.engine.PlayerType
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeRules
+import com.yahtzeedice.app.ui.bot.CuratedBotIntentFormatter
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlin.random.Random
@@ -32,13 +34,14 @@ class YahtzeeViewModelExpertBotTest {
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
   @Test
-  fun animatedExpertTurnExecutesCleanlyWithNoStatusTextAndZeroExtraSuspenseDelay() = runTest {
+  fun animatedExpertTurnPublishesCommentaryAndSuspenseDelaysOnYahtzeeChaseAndScore() = runTest {
     val timing = BotTurnTiming()
     // Open board (Expert vs Human):
-    // Roll 1: [6, 6, 6, 6, 2] -> holds 6-6-6-6 sequentially with ROUTINE pacing (0 ms suspense
-    //   after afterHoldsBeforeRollDelayMs) and null commentary.
-    // Roll 2 (rerolling index 4): rolls 6 -> [6, 6, 6, 6, 6] -> immediately commits Yahtzee = 50
-    //   at postSettleDelayMs with ROUTINE pacing (0 ms extra peak suspense) and null commentary.
+    // Roll 1: [6, 6, 6, 6, 2] -> publishes ChaseYahtzee, holds 6-6-6-6 sequentially, waits
+    //   afterHoldsBeforeRollDelayMs + HIGH (+400 ms) suspense, and preserves commentary while Roll
+    //   2 tumbles.
+    // Roll 2 (rerolling index 4): rolls 6 -> [6, 6, 6, 6, 6] -> publishes ScoreYahtzee, waits
+    //   PEAK (+600 ms) suspense, then commits Yahtzee = 50 and clears commentary on handoff.
     val rolls = ArrayDeque(listOf(6, 6, 6, 6, 2, 6))
     val initialGame =
       YahtzeeRules.startNewGame(
@@ -70,46 +73,53 @@ class YahtzeeViewModelExpertBotTest {
     viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 2)
     viewModel.uiState.value.botStatusText shouldBe null
 
-    // Roll 1 settles -> holds indices 0..3 sequentially with botStatusText == null throughout.
+    // Roll 1 settles -> publishes ChaseYahtzee and holds indices 0..3 sequentially.
     viewModel.onRollAnimationSettled(1)
     advanceTimeBy(timing.postSettleDelayMs)
     runCurrent()
+    val chasePhrase = requireNotNull(viewModel.uiState.value.botStatusText)
+    (chasePhrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.ChaseYahtzee)) shouldBe true
     viewModel.uiState.value.game.held shouldBe listOf(true, false, false, false, false)
-    viewModel.uiState.value.botStatusText shouldBe null
 
     advanceTimeBy(timing.betweenHoldTogglesDelayMs)
     runCurrent()
     viewModel.uiState.value.game.held shouldBe listOf(true, true, false, false, false)
-    viewModel.uiState.value.botStatusText shouldBe null
+    viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
     advanceTimeBy(timing.betweenHoldTogglesDelayMs)
     runCurrent()
     viewModel.uiState.value.game.held shouldBe listOf(true, true, true, false, false)
-    viewModel.uiState.value.botStatusText shouldBe null
+    viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
     advanceTimeBy(timing.betweenHoldTogglesDelayMs)
     runCurrent()
     viewModel.uiState.value.game.held shouldBe listOf(true, true, true, true, false)
-    viewModel.uiState.value.botStatusText shouldBe null
+    viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
-    // Zero extra suspense delay: Roll 2 fires immediately at afterHoldsBeforeRollDelayMs.
-    advanceTimeBy(timing.afterHoldsBeforeRollDelayMs - 1)
+    // Waits afterHoldsBeforeRollDelayMs + HIGH (+400 ms) suspense before firing Roll 2.
+    advanceTimeBy(timing.afterHoldsBeforeRollDelayMs + timing.highSuspenseDelayMs - 1)
     runCurrent()
     viewModel.uiState.value.game.rollCount shouldBe 1
-    viewModel.uiState.value.botStatusText shouldBe null
+    viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
     advanceTimeBy(1)
     runCurrent()
     viewModel.uiState.value.game.rollCount shouldBe 2
     viewModel.uiState.value.game.dice shouldBe listOf(6, 6, 6, 6, 6)
-    viewModel.uiState.value.botStatusText shouldBe null
+    viewModel.uiState.value.botStatusText shouldBe chasePhrase
 
-    // Roll 2 settles -> commits Yahtzee = 50 immediately at postSettleDelayMs (0 ms peak suspense).
+    // Roll 2 settles -> publishes ScoreYahtzee, waits PEAK (+600 ms) suspense, then commits 50.
     viewModel.onRollAnimationSettled(2)
-    advanceTimeBy(timing.postSettleDelayMs - 1)
+    advanceTimeBy(timing.postSettleDelayMs)
+    runCurrent()
+    val scorePhrase = requireNotNull(viewModel.uiState.value.botStatusText)
+    (scorePhrase in CuratedBotIntentFormatter.phrasesFor(BotIntent.ScoreYahtzee)) shouldBe true
+    viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
+
+    advanceTimeBy(timing.peakSuspenseDelayMs - 1)
     runCurrent()
     viewModel.uiState.value.game.currentPlayerIndex shouldBe 0
-    viewModel.uiState.value.botStatusText shouldBe null
+    viewModel.uiState.value.botStatusText shouldBe scorePhrase
 
     advanceTimeBy(1)
     runCurrent()
