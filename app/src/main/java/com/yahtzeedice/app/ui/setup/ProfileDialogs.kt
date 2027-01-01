@@ -158,7 +158,7 @@ private fun ProfilePickerRow(
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(12.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    color = MaterialTheme.colorScheme.surfaceContainerHighest,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
