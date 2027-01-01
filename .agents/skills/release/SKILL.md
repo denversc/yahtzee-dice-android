@@ -80,20 +80,20 @@ checklist artifact.)_
 1.  Dispatch `.github/workflows/release.yml` from `main` with the 40-character merge commit SHA as
     the `commit` input.
 2.  In parallel while polling `release.yml`, delegate drafting the user-facing release-note bullets
-    for `v<X.Y.Z>` to a **background subagent** (all of this release-notes drafting must run in
-    the subagent):
+    for `v<X.Y.Z>` to a **background subagent** (all of this release-notes drafting must run in the
+    subagent):
     - Inspect previous published GitHub releases for `denversc/yahtzee-dice-android`
       (`gh release list` / `gh release view`) to match their exact style, tone, formatting, and
       level of detail.
     - Review all commits and PRs between the most recent prior published release tag and the
       40-character release commit SHA (excluding internal-only changes such as version bumps,
-      CI/workflow updates, refactors, and tests), along with any GitHub issues explicitly
-      referenced or closed by those PRs or commits.
-    - Write **much terser, scannable one-line bullets** (using `- `) strictly for **end users of
-      the app** (not developers — avoid code identifiers, Gradle flags, CI internals, or test
-      names). Elide fine-grained implementation details, individual sub-toggles, and edge-case
-      behaviors so the list is quick for a human to digest. Follow the contrastive examples below
-      (match the terse style and avoid the wordy style):
+      CI/workflow updates, refactors, and tests), along with any GitHub issues explicitly referenced
+      or closed by those PRs or commits.
+    - Write **much terser, scannable one-line bullets** (using `- `) strictly for **end users of the
+      app** (not developers — avoid code identifiers, Gradle flags, CI internals, or test names).
+      Elide fine-grained implementation details, individual sub-toggles, and edge-case behaviors so
+      the list is quick for a human to digest. Follow the contrastive examples below (match the
+      terse style and avoid the wordy style):
       - **Good (terse, preferred)**:
         [`assets/release-notes-good-terse.md`](assets/release-notes-good-terse.md)
       - **Too wordy (avoid)**:
@@ -112,17 +112,18 @@ checklist artifact.)_
 3.  Locate the dispatched workflow run and poll every **2 minutes** until it completes.
 4.  If `conclusion != "success"`, follow `StopAndReport`.
 5.  Once both `release.yml` succeeds and the drafting subagent returns its bullets, append the
-    drafted bullets to the draft release's `## What's Changed` section (do **not** create a
-    separate `release-notes-v<X.Y.Z>.md` artifact):
-    - Fetch the draft release (`gh release view v<X.Y.Z> --repo denversc/yahtzee-dice-android --json body,isDraft`)
-      and confirm `isDraft` is `true`.
+    drafted bullets to the draft release's `## What's Changed` section (do **not** create a separate
+    `release-notes-v<X.Y.Z>.md` artifact):
+    - Fetch the draft release
+      (`gh release view v<X.Y.Z> --repo denversc/yahtzee-dice-android --json body,isDraft`) and
+      confirm `isDraft` is `true`.
     - Preserve all existing auto-generated bullets and the `**Full Changelog**: ...` line intact.
     - Inside `## What's Changed` (immediately **after** the last auto-generated bullet and **above**
       `**Full Changelog**: ...`), insert a blank line, the marker comment
       `<!-- Drafted user-facing release notes (deduplicate before publishing) -->`, and then the
       subagent's drafted `- ` bullets. (If the draft body lacks a `## What's Changed` heading,
-      insert `## What's Changed` plus the marker comment and bullets before `**Full Changelog**:`
-      or at the end of the body.)
+      insert `## What's Changed` plus the marker comment and bullets before `**Full Changelog**:` or
+      at the end of the body.)
     - Write the updated body to a temporary file outside the repository (e.g., in the artifact
       scratch directory) and apply it with
       `gh release edit v<X.Y.Z> --repo denversc/yahtzee-dice-android --draft --notes-file <temp_file>`.
