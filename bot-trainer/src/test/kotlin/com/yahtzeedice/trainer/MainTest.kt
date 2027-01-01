@@ -59,8 +59,9 @@ class MainTest {
     thorough.multiOnly.shouldBeFalse()
     thorough.soloModelPath shouldBe null
     thorough.workers shouldBe null
-    thorough.evalDeals shouldBe DEFAULT_THOROUGH_EVAL_DEALS
-    thorough.evalSoloGames shouldBe DEFAULT_THOROUGH_EVAL_SOLO_GAMES
+    thorough.evalDeals shouldBe null
+    resolveEvalDeals(thorough) shouldBe EvalDealSchedule(2_500, 1_500, 1_500, 1_000)
+    thorough.evalSoloGames shouldBe 5_000
     thorough.evalSeed shouldBe DEFAULT_EVAL_SEED
     thorough.skipEval.shouldBeFalse()
 
@@ -70,8 +71,9 @@ class MainTest {
     smokeDefault.preset shouldBe TrainerPreset.SMOKE
     smokeDefault.outDir shouldBe Path.of(DEFAULT_SMOKE_OUT_DIR)
     (smokeDefault.outDir != Path.of(DEFAULT_RESOURCE_DIR)).shouldBeTrue()
-    smokeDefault.evalDeals shouldBe DEFAULT_SMOKE_EVAL_DEALS
-    smokeDefault.evalSoloGames shouldBe DEFAULT_SMOKE_EVAL_SOLO_GAMES
+    smokeDefault.evalDeals shouldBe null
+    resolveEvalDeals(smokeDefault) shouldBe EvalDealSchedule(10, 6, 6, 4)
+    smokeDefault.evalSoloGames shouldBe 20
 
     // Flag order independence: explicit --out-dir and --eval-deals before --preset smoke are kept.
     val smokeExplicitBefore =
@@ -89,7 +91,29 @@ class MainTest {
     smokeExplicitBefore.preset shouldBe TrainerPreset.SMOKE
     smokeExplicitBefore.outDir shouldBe Path.of("custom/smoke-dir")
     smokeExplicitBefore.evalDeals shouldBe 42
+    resolveEvalDeals(smokeExplicitBefore) shouldBe EvalDealSchedule(42, 25, 25, 16)
     smokeExplicitBefore.evalSoloGames shouldBe DEFAULT_SMOKE_EVAL_SOLO_GAMES
+  }
+
+  @Test
+  fun scaledAndResolvedEvalDealsApplyCalibratedPlayerCountScaling() {
+    scaledEvalDeals(2_500) shouldBe DEFAULT_THOROUGH_EVAL_SCHEDULE
+    scaledEvalDeals(2_500) shouldBe EvalDealSchedule(2_500, 1_500, 1_500, 1_000)
+    scaledEvalDeals(1_000) shouldBe EvalDealSchedule(1_000, 600, 600, 400)
+    scaledEvalDeals(10) shouldBe EvalDealSchedule(10, 6, 6, 4)
+    scaledEvalDeals(4) shouldBe EvalDealSchedule(4, 2, 2, 1)
+    scaledEvalDeals(2) shouldBe EvalDealSchedule(2, 1, 1, 1)
+    scaledEvalDeals(1) shouldBe EvalDealSchedule(1, 1, 1, 1)
+    shouldThrow<IllegalArgumentException> { scaledEvalDeals(0) }
+
+    val evalDefault = parseCliArgs(arrayOf("eval")) as TrainerCliOptions.Eval
+    evalDefault.deals shouldBe null
+    resolveEvalDeals(evalDefault) shouldBe EvalDealSchedule(2_500, 1_500, 1_500, 1_000)
+    evalDefault.soloGames shouldBe 5_000
+
+    val evalExplicit = parseCliArgs(arrayOf("eval", "--deals", "500")) as TrainerCliOptions.Eval
+    evalExplicit.deals shouldBe 500
+    resolveEvalDeals(evalExplicit) shouldBe EvalDealSchedule(500, 300, 300, 200)
   }
 
   @Test
@@ -174,7 +198,8 @@ class MainTest {
 
     val evalDefault = parseCliArgs(arrayOf("Eval")) as TrainerCliOptions.Eval
     evalDefault.modelDir shouldBe Path.of(DEFAULT_RESOURCE_DIR)
-    evalDefault.deals shouldBe DEFAULT_THOROUGH_EVAL_DEALS
+    evalDefault.deals shouldBe null
+    resolveEvalDeals(evalDefault) shouldBe DEFAULT_THOROUGH_EVAL_SCHEDULE
     evalDefault.soloGames shouldBe DEFAULT_THOROUGH_EVAL_SOLO_GAMES
     evalDefault.workers shouldBe null
     evalDefault.seed shouldBe DEFAULT_EVAL_SEED
@@ -340,7 +365,11 @@ class MainTest {
       manifest.exactDpBaseline.optimalStartValue shouldBeGreaterThan 245.0
       manifest.benchmarks.soloStats.games shouldBe 8
       manifest.benchmarks.twoPlayerVsAdvanced.pairedDeals shouldBe 4
-      manifest.benchmarks.sixPlayerMultiVsSolo.pairedDeals shouldBe 4
+      manifest.benchmarks.twoPlayerMultiVsSolo.pairedDeals shouldBe 4
+      manifest.benchmarks.threePlayerMultiVsSolo.pairedDeals shouldBe 2
+      manifest.benchmarks.fourPlayer2v2VsAdvanced.pairedDeals shouldBe 2
+      manifest.benchmarks.fourPlayerMultiVsSolo.pairedDeals shouldBe 2
+      manifest.benchmarks.sixPlayerMultiVsSolo.pairedDeals shouldBe 1
 
       val joinedLogs = trainLogs.joinToString("\n")
       joinedLogs shouldContain "### Expert Bot Benchmark Summary"

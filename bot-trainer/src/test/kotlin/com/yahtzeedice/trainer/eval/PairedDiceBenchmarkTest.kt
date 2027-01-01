@@ -24,6 +24,7 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.trainer.nn.DeterministicRng
 import com.yahtzeedice.trainer.nn.TrainableDeepSets
 import com.yahtzeedice.trainer.nn.TrainableMlp
+import com.yahtzeedice.trainer.solo.precomputeSoloPredTable
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -634,6 +635,124 @@ class PairedDiceBenchmarkTest {
       sanity.topHeavyDelta / sanity.topHeavyDeltaStdError,
       1e-9,
     )
+  }
+
+  @Test
+  fun precomputedSoloPredTableStrategiesMatchDirectStrategiesBitForBit() {
+    val soloModel = buildTinySoloModel(seed = 505L)
+    val multiModel = buildTinyMultiModel(seed = 606L)
+    val soloPredTable = precomputeSoloPredTable(soloModel, workerCount = 4)
+
+    // 1. SoloModelStrategy with soloPredTable matches direct SoloModelStrategy bit-for-bit.
+    val soloDirect =
+      PairedDiceBenchmark.evaluateSolo(
+        strategyFactory = PairedDiceBenchmark.soloModelStrategyFactory(soloModel),
+        games = 12,
+        seed = 7777L,
+        workerCount = 2,
+      )
+    val soloTable =
+      PairedDiceBenchmark.evaluateSolo(
+        strategyFactory = PairedDiceBenchmark.soloModelStrategyFactory(soloModel, soloPredTable),
+        games = 12,
+        seed = 7777L,
+        workerCount = 2,
+      )
+    soloTable shouldBe soloDirect
+
+    // 2. MultiplayerModelStrategy solo fallback with soloPredTable matches direct fallback.
+    val soloFallbackDirect =
+      PairedDiceBenchmark.evaluateSolo(
+        strategyFactory =
+          PairedDiceBenchmark.multiplayerModelStrategyFactory(soloModel, multiModel),
+        games = 8,
+        seed = 8888L,
+        workerCount = 2,
+      )
+    val soloFallbackTable =
+      PairedDiceBenchmark.evaluateSolo(
+        strategyFactory =
+          PairedDiceBenchmark.multiplayerModelStrategyFactory(soloModel, multiModel, soloPredTable),
+        games = 8,
+        seed = 8888L,
+        workerCount = 2,
+      )
+    soloFallbackTable shouldBe soloFallbackDirect
+
+    // 3. Multiplayer matchup with soloPredTable matches direct matchup bit-for-bit.
+    val matchupDirect =
+      PairedDiceBenchmark.evaluateMatchup(
+        label = "3P Multi vs Solo (1v2)",
+        playerCount = 3,
+        candidateSeats = 1,
+        candidateFactory =
+          PairedDiceBenchmark.multiplayerModelStrategyFactory(soloModel, multiModel),
+        baselineFactory = PairedDiceBenchmark.soloModelStrategyFactory(soloModel),
+        pairedDeals = 6,
+        seed = 9999L,
+        workerCount = 2,
+      )
+    val matchupTable =
+      PairedDiceBenchmark.evaluateMatchup(
+        label = "3P Multi vs Solo (1v2)",
+        playerCount = 3,
+        candidateSeats = 1,
+        candidateFactory =
+          PairedDiceBenchmark.multiplayerModelStrategyFactory(soloModel, multiModel, soloPredTable),
+        baselineFactory = PairedDiceBenchmark.soloModelStrategyFactory(soloModel, soloPredTable),
+        pairedDeals = 6,
+        seed = 9999L,
+        workerCount = 2,
+      )
+    matchupTable shouldBe matchupDirect
+
+    // 4. evaluateSuite with precomputed table matches evaluateSuite auto-precompute bit-for-bit.
+    val suiteAuto =
+      PairedDiceBenchmark.evaluateSuite(
+        soloModel = soloModel,
+        multiModel = multiModel,
+        soloGames = 4,
+        pairedDeals2p = 2,
+        pairedDeals3p = 2,
+        pairedDeals4p = 2,
+        pairedDeals6p = 1,
+        seed = 112233L,
+        workerCount = 2,
+      )
+    val suitePassed =
+      PairedDiceBenchmark.evaluateSuite(
+        soloModel = soloModel,
+        multiModel = multiModel,
+        soloGames = 4,
+        pairedDeals2p = 2,
+        pairedDeals3p = 2,
+        pairedDeals4p = 2,
+        pairedDeals6p = 1,
+        seed = 112233L,
+        workerCount = 2,
+        soloPredTable = soloPredTable,
+      )
+    suitePassed shouldBe suiteAuto
+
+    // 5. Invalid soloPredTable length rejected eagerly by factories and strategies.
+    shouldThrow<IllegalArgumentException> {
+      PairedDiceBenchmark.soloModelStrategyFactory(soloModel, FloatArray(16))
+    }
+    shouldThrow<IllegalArgumentException> {
+      PairedDiceBenchmark.multiplayerModelStrategyFactory(soloModel, multiModel, FloatArray(16))
+    }
+    shouldThrow<IllegalArgumentException> {
+      PairedDiceBenchmark.evaluateSuite(
+        soloModel = soloModel,
+        multiModel = multiModel,
+        soloGames = 1,
+        pairedDeals2p = 1,
+        pairedDeals3p = 1,
+        pairedDeals4p = 1,
+        pairedDeals6p = 1,
+        soloPredTable = FloatArray(16),
+      )
+    }
   }
 
   private fun buildTinySoloModel(seed: Long): MlpModel =

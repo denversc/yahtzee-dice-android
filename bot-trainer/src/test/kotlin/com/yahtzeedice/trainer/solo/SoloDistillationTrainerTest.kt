@@ -370,6 +370,80 @@ class SoloDistillationTrainerTest {
     }
   }
 
+  @Test
+  fun precomputeSoloPredTableMatchesPredictSoloRemainingBitForBitAcrossWorkers() {
+    val model =
+      TrainableMlp.init(
+          layerDims = intArrayOf(SoloFeatures.DIM, 16, 1),
+          hiddenActivation = Activation.SILU,
+          outputActivation = Activation.LINEAR,
+          rng = DeterministicRng(4242L),
+        )
+        .toMlpModel()
+
+    val tableSingle = precomputeSoloPredTable(model, workerCount = 1)
+    val tableMulti = precomputeSoloPredTable(model, workerCount = 4)
+
+    tableSingle.size shouldBe ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE
+    tableMulti.size shouldBe ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE
+    tableMulti.contentEquals(tableSingle).shouldBeTrue()
+
+    // Terminal openMask == 0 entries must be exact +0.0f.
+    for (u in 0..YahtzeeDiceMath.UPPER_BONUS_CAP) {
+      tableMulti[u].toRawBits() shouldBe 0f.toRawBits()
+    }
+
+    // Verify bit-for-bit parity against ExpertTurnEvaluator.predictSoloRemaining across
+    // boundary masks and deterministic sampled states.
+    val featBuf = FloatArray(SoloFeatures.DIM)
+    val scratchA = FloatArray(model.maxLayerWidth)
+    val scratchB = FloatArray(model.maxLayerWidth)
+    val probeMasks =
+      intArrayOf(
+        1,
+        1 shl 5,
+        1 shl 12,
+        0x3F,
+        0x1FC0,
+        YahtzeeDiceMath.ALL_OPEN_MASK,
+        YahtzeeDiceMath.ALL_OPEN_MASK xor 1,
+        0x1555,
+        0x0AAA,
+      )
+    for (mask in probeMasks) {
+      for (u in intArrayOf(0, 1, 31, 51, 62, 63)) {
+        val expected =
+          ExpertTurnEvaluator.predictSoloRemaining(
+            soloModel = model,
+            openMask = mask,
+            cappedUpper = u,
+            featureBuf = featBuf,
+            scratchA = scratchA,
+            scratchB = scratchB,
+          )
+        tableMulti[(mask shl 6) or u].toRawBits() shouldBe expected.toRawBits()
+      }
+    }
+
+    val rng = DeterministicRng(98765L)
+    repeat(1_000) {
+      val mask = 1 + rng.nextInt(YahtzeeDiceMath.ALL_OPEN_MASK)
+      val u = rng.nextInt(YahtzeeDiceMath.UPPER_BONUS_CAP + 1)
+      val expected =
+        ExpertTurnEvaluator.predictSoloRemaining(
+          soloModel = model,
+          openMask = mask,
+          cappedUpper = u,
+          featureBuf = featBuf,
+          scratchA = scratchA,
+          scratchB = scratchB,
+        )
+      tableMulti[(mask shl 6) or u].toRawBits() shouldBe expected.toRawBits()
+    }
+
+    shouldThrow<IllegalArgumentException> { precomputeSoloPredTable(model, workerCount = 0) }
+  }
+
   private fun extractLoggedEpochLosses(logs: List<String>): List<Float> {
     val regex = Regex("""epoch=\d+/\d+\s+loss=([0-9.eE+-]+)""")
     return logs.mapNotNull { line -> regex.find(line)?.groupValues?.get(1)?.toFloat() }

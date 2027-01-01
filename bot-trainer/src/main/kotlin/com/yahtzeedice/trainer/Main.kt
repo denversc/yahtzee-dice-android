@@ -21,6 +21,7 @@ import com.yahtzeedice.trainer.nn.DeterministicRng
 import com.yahtzeedice.trainer.solo.ExactSoloPolicyEvaluator
 import com.yahtzeedice.trainer.solo.SoloDistillationTrainer
 import com.yahtzeedice.trainer.solo.SoloTrainingConfig
+import com.yahtzeedice.trainer.solo.precomputeSoloPredTable
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -45,12 +46,39 @@ const val SOLO_RESOURCE_PATH: String = "com/yahtzeedice/app/bot/expert/expert_so
 const val MULTI_RESOURCE_PATH: String = "com/yahtzeedice/app/bot/expert/expert_multi.ymodel"
 
 const val DEFAULT_EVAL_SEED: Long = 20260303L
-const val DEFAULT_THOROUGH_EVAL_DEALS: Int = 5_000
+const val DEFAULT_THOROUGH_EVAL_DEALS_2P: Int = 2_500
+const val DEFAULT_THOROUGH_EVAL_DEALS_3P: Int = 1_500
+const val DEFAULT_THOROUGH_EVAL_DEALS_4P: Int = 1_500
+const val DEFAULT_THOROUGH_EVAL_DEALS_6P: Int = 1_000
+const val DEFAULT_THOROUGH_EVAL_DEALS: Int = DEFAULT_THOROUGH_EVAL_DEALS_2P
 const val DEFAULT_SMOKE_EVAL_DEALS: Int = 10
-const val DEFAULT_THOROUGH_EVAL_SOLO_GAMES: Int = 10_000
+const val DEFAULT_THOROUGH_EVAL_SOLO_GAMES: Int = 5_000
 const val DEFAULT_SMOKE_EVAL_SOLO_GAMES: Int = 20
 
 private const val SOLO_SEED_SALT_VISITS: Long = 0x51A1_0001L
+
+/** Per-player-count paired-deal counts passed to [PairedDiceBenchmark.evaluateSuite]. */
+data class EvalDealSchedule(
+  val pairedDeals2p: Int,
+  val pairedDeals3p: Int,
+  val pairedDeals4p: Int,
+  val pairedDeals6p: Int,
+) {
+  init {
+    require(pairedDeals2p >= 1) { "pairedDeals2p must be >= 1, got $pairedDeals2p." }
+    require(pairedDeals3p >= 1) { "pairedDeals3p must be >= 1, got $pairedDeals3p." }
+    require(pairedDeals4p >= 1) { "pairedDeals4p must be >= 1, got $pairedDeals4p." }
+    require(pairedDeals6p >= 1) { "pairedDeals6p must be >= 1, got $pairedDeals6p." }
+  }
+}
+
+val DEFAULT_THOROUGH_EVAL_SCHEDULE: EvalDealSchedule =
+  EvalDealSchedule(
+    pairedDeals2p = DEFAULT_THOROUGH_EVAL_DEALS_2P,
+    pairedDeals3p = DEFAULT_THOROUGH_EVAL_DEALS_3P,
+    pairedDeals4p = DEFAULT_THOROUGH_EVAL_DEALS_4P,
+    pairedDeals6p = DEFAULT_THOROUGH_EVAL_DEALS_6P,
+  )
 
 /** Training preset selecting production-strength (`THOROUGH`) vs fast pipeline smoke (`SMOKE`). */
 enum class TrainerPreset(val cliName: String) {
@@ -73,7 +101,7 @@ sealed interface TrainerCliOptions {
     val rlIters: Int? = null,
     val rlGamesPerIter: Int? = null,
     val multiSeed: Long? = null,
-    val evalDeals: Int = defaultEvalDealsFor(preset),
+    val evalDeals: Int? = null,
     val evalSoloGames: Int = defaultEvalSoloGamesFor(preset),
     val evalSeed: Long = DEFAULT_EVAL_SEED,
     val skipEval: Boolean = false,
@@ -99,14 +127,14 @@ sealed interface TrainerCliOptions {
       warmStartGames?.let { require(it >= 1) { "--warm-start-games must be >= 1, got $it." } }
       rlIters?.let { require(it >= 0) { "--rl-iters must be >= 0, got $it." } }
       rlGamesPerIter?.let { require(it >= 1) { "--rl-games-per-iter must be >= 1, got $it." } }
-      require(evalDeals >= 1) { "--eval-deals must be >= 1, got $evalDeals." }
+      evalDeals?.let { require(it >= 1) { "--eval-deals must be >= 1, got $it." } }
       require(evalSoloGames >= 1) { "--eval-solo-games must be >= 1, got $evalSoloGames." }
     }
   }
 
   data class Eval(
     val modelDir: Path = Path.of(DEFAULT_RESOURCE_DIR),
-    val deals: Int = DEFAULT_THOROUGH_EVAL_DEALS,
+    val deals: Int? = null,
     val soloGames: Int = DEFAULT_THOROUGH_EVAL_SOLO_GAMES,
     val workers: Int? = null,
     val seed: Long = DEFAULT_EVAL_SEED,
@@ -114,7 +142,7 @@ sealed interface TrainerCliOptions {
     val updateManifest: Boolean = false,
   ) : TrainerCliOptions {
     init {
-      require(deals >= 1) { "--deals must be >= 1, got $deals." }
+      deals?.let { require(it >= 1) { "--deals must be >= 1, got $it." } }
       require(soloGames >= 1) { "--solo-games must be >= 1, got $soloGames." }
       workers?.let { require(it >= 1) { "--workers must be >= 1, got $it." } }
     }
@@ -163,6 +191,36 @@ fun defaultEvalSoloGamesFor(preset: TrainerPreset): Int =
   when (preset) {
     TrainerPreset.THOROUGH -> DEFAULT_THOROUGH_EVAL_SOLO_GAMES
     TrainerPreset.SMOKE -> DEFAULT_SMOKE_EVAL_SOLO_GAMES
+  }
+
+/**
+ * Computes calibrated per-player-count deal counts scaled from a 2P base deal count [baseDeals2p]:
+ * `2P: N`, `3P: max(1, 3*N/5)`, `4P: max(1, 3*N/5)`, `6P: max(1, 2*N/5)`.
+ */
+fun scaledEvalDeals(baseDeals2p: Int): EvalDealSchedule {
+  require(baseDeals2p >= 1) { "baseDeals2p must be >= 1, got $baseDeals2p." }
+  return EvalDealSchedule(
+    pairedDeals2p = baseDeals2p,
+    pairedDeals3p = ((baseDeals2p.toLong() * 3L) / 5L).coerceAtLeast(1L).toInt(),
+    pairedDeals4p = ((baseDeals2p.toLong() * 3L) / 5L).coerceAtLeast(1L).toInt(),
+    pairedDeals6p = ((baseDeals2p.toLong() * 2L) / 5L).coerceAtLeast(1L).toInt(),
+  )
+}
+
+/** Resolves the per-player-count evaluation deal schedule for [options]. */
+fun resolveEvalDeals(options: TrainerCliOptions.Train): EvalDealSchedule =
+  when {
+    options.evalDeals != null -> scaledEvalDeals(options.evalDeals)
+    options.preset == TrainerPreset.THOROUGH -> DEFAULT_THOROUGH_EVAL_SCHEDULE
+    else -> scaledEvalDeals(DEFAULT_SMOKE_EVAL_DEALS)
+  }
+
+/** Resolves the per-player-count evaluation deal schedule for [options]. */
+fun resolveEvalDeals(options: TrainerCliOptions.Eval): EvalDealSchedule =
+  if (options.deals != null) {
+    scaledEvalDeals(options.deals)
+  } else {
+    DEFAULT_THOROUGH_EVAL_SCHEDULE
   }
 
 /**
@@ -312,7 +370,7 @@ private fun parseTrainArgs(args: Array<String>): TrainerCliOptions {
     rlIters = rlIters,
     rlGamesPerIter = rlGamesPerIter,
     multiSeed = multiSeed,
-    evalDeals = explicitEvalDeals ?: defaultEvalDealsFor(preset),
+    evalDeals = explicitEvalDeals,
     evalSoloGames = explicitEvalSoloGames ?: defaultEvalSoloGamesFor(preset),
     evalSeed = evalSeed,
     skipEval = skipEval,
@@ -327,7 +385,7 @@ private fun parseEvalArgs(args: Array<String>): TrainerCliOptions {
   }
 
   var modelDir = Path.of(DEFAULT_RESOURCE_DIR)
-  var deals = DEFAULT_THOROUGH_EVAL_DEALS
+  var deals: Int? = null
   var soloGames = DEFAULT_THOROUGH_EVAL_SOLO_GAMES
   var workers: Int? = null
   var seed = DEFAULT_EVAL_SEED
@@ -501,14 +559,16 @@ fun usageText(): String =
     --rl-iters <int>            Override Stage 2b RL iterations
     --rl-games-per-iter <int>   Override Stage 2b simulated games per iteration
     --multi-seed <long>         Override Stage 2 RNG seed
-    --eval-deals <int>          Paired deals per matchup (default: $DEFAULT_THOROUGH_EVAL_DEALS thorough, $DEFAULT_SMOKE_EVAL_DEALS smoke)
+    --eval-deals <int>          2P paired deals (3P/4P scale 3/5x, 6P scales 2/5x, min 1;
+                                default: $DEFAULT_THOROUGH_EVAL_DEALS_2P/$DEFAULT_THOROUGH_EVAL_DEALS_3P/$DEFAULT_THOROUGH_EVAL_DEALS_4P/$DEFAULT_THOROUGH_EVAL_DEALS_6P thorough, $DEFAULT_SMOKE_EVAL_DEALS/6/6/4 smoke)
     --eval-solo-games <int>     Paired solo games (default: $DEFAULT_THOROUGH_EVAL_SOLO_GAMES thorough, $DEFAULT_SMOKE_EVAL_SOLO_GAMES smoke)
     --eval-seed <long>          Evaluation RNG seed (default: $DEFAULT_EVAL_SEED)
     --skip-eval                 Skip final paired-dice evaluation and manifest write
 
   Eval options:
     --model-dir <path>          Directory containing .ymodel files (default: $DEFAULT_RESOURCE_DIR)
-    --deals <int>               Paired deals per matchup (default: $DEFAULT_THOROUGH_EVAL_DEALS)
+    --deals <int>               2P paired deals (3P/4P scale 3/5x, 6P scales 2/5x, min 1;
+                                default: $DEFAULT_THOROUGH_EVAL_DEALS_2P/$DEFAULT_THOROUGH_EVAL_DEALS_3P/$DEFAULT_THOROUGH_EVAL_DEALS_4P/$DEFAULT_THOROUGH_EVAL_DEALS_6P)
     --solo-games <int>          Paired solo games (default: $DEFAULT_THOROUGH_EVAL_SOLO_GAMES)
     --workers <int>             Worker threads for benchmark evaluation
     --seed <long>               Evaluation RNG seed (default: $DEFAULT_EVAL_SEED)
@@ -660,8 +720,20 @@ fun runTrain(
     )
   }
 
-  // 4 & 5. Stage 2 Multiplayer RL + atomic export.
+  // 4 & 5. Precompute O(1) solo lookup table + Stage 2 Multiplayer RL + atomic export.
   val multiConfig = buildMultiplayerConfig(options)
+  val precomputeStartNs = System.nanoTime()
+  val soloPredTable =
+    precomputeSoloPredTable(soloModel = soloModel, workerCount = multiConfig.workerCount)
+  val precomputeMillis = ((System.nanoTime() - precomputeStartNs) / 1_000_000L).coerceAtLeast(0L)
+  logger(
+    String.format(
+      Locale.US,
+      "[train] Precomputed solo prediction table (%d entries) in %.2fs",
+      soloPredTable.size,
+      precomputeMillis / 1000.0,
+    ),
+  )
   logger(
     "[train] Stage 2 multiplayer RL: preset=${options.preset.cliName} " +
       "warmStartGames=${multiConfig.warmStartGames} rlIters=${multiConfig.rlIterations} " +
@@ -669,7 +741,12 @@ fun runTrain(
       "workers=${multiConfig.workerCount}",
   )
   val multiResult =
-    MultiplayerRlTrainer.train(soloModel = soloModel, config = multiConfig, logger = logger)
+    MultiplayerRlTrainer.train(
+      soloModel = soloModel,
+      config = multiConfig,
+      logger = logger,
+      soloPredTable = soloPredTable,
+    )
   val multiModel = multiResult.bestModel
   val multiBytes = ExpertModelFormat.toBytes(multiModel)
   val multiTargetPath = options.outDir.resolve(MULTI_MODEL_FILENAME)
@@ -722,21 +799,25 @@ fun runTrain(
 
   // 6. Paired-dice evaluation suite + provenance manifest.
   val evalWorkers = options.workers ?: PairedDiceBenchmark.defaultWorkerCount()
+  val dealSchedule = resolveEvalDeals(options)
   logger(
     "[train] Running paired-dice benchmark suite: soloGames=${options.evalSoloGames} " +
-      "deals=${options.evalDeals} seed=${options.evalSeed} workers=$evalWorkers",
+      "deals=2P:${dealSchedule.pairedDeals2p}/3P:${dealSchedule.pairedDeals3p}/" +
+      "4P:${dealSchedule.pairedDeals4p}/6P:${dealSchedule.pairedDeals6p} " +
+      "seed=${options.evalSeed} workers=$evalWorkers",
   )
   val suite =
     PairedDiceBenchmark.evaluateSuite(
       soloModel = soloModel,
       multiModel = multiModel,
       soloGames = options.evalSoloGames,
-      pairedDeals2p = options.evalDeals,
-      pairedDeals3p = options.evalDeals,
-      pairedDeals4p = options.evalDeals,
-      pairedDeals6p = options.evalDeals,
+      pairedDeals2p = dealSchedule.pairedDeals2p,
+      pairedDeals3p = dealSchedule.pairedDeals3p,
+      pairedDeals4p = dealSchedule.pairedDeals4p,
+      pairedDeals6p = dealSchedule.pairedDeals6p,
       seed = options.evalSeed,
       workerCount = evalWorkers,
+      soloPredTable = soloPredTable,
     )
   logger(
     formatBenchmarkSummaryTable(
@@ -832,21 +913,26 @@ fun runEval(
   }
 
   val evalWorkers = options.workers ?: PairedDiceBenchmark.defaultWorkerCount()
+  val dealSchedule = resolveEvalDeals(options)
+  val soloPredTable = precomputeSoloPredTable(soloModel = soloModel, workerCount = evalWorkers)
   logger(
     "[eval] Running paired-dice benchmark suite: soloGames=${options.soloGames} " +
-      "deals=${options.deals} seed=${options.seed} workers=$evalWorkers",
+      "deals=2P:${dealSchedule.pairedDeals2p}/3P:${dealSchedule.pairedDeals3p}/" +
+      "4P:${dealSchedule.pairedDeals4p}/6P:${dealSchedule.pairedDeals6p} " +
+      "seed=${options.seed} workers=$evalWorkers",
   )
   val suite =
     PairedDiceBenchmark.evaluateSuite(
       soloModel = soloModel,
       multiModel = multiModel,
       soloGames = options.soloGames,
-      pairedDeals2p = options.deals,
-      pairedDeals3p = options.deals,
-      pairedDeals4p = options.deals,
-      pairedDeals6p = options.deals,
+      pairedDeals2p = dealSchedule.pairedDeals2p,
+      pairedDeals3p = dealSchedule.pairedDeals3p,
+      pairedDeals4p = dealSchedule.pairedDeals4p,
+      pairedDeals6p = dealSchedule.pairedDeals6p,
       seed = options.seed,
       workerCount = evalWorkers,
+      soloPredTable = soloPredTable,
     )
   logger(
     formatBenchmarkSummaryTable(

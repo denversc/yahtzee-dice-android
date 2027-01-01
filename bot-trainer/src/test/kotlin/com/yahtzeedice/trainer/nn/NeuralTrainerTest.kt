@@ -339,6 +339,26 @@ class NeuralTrainerTest {
   fun exportToBotModelsIsBitForBitIdenticalAndDefensivelyCopied() {
     val rng = DeterministicRng(5555L)
 
+    // 0. Per-layer 4-way unrolled dot-product parity across all mod-4 remainders and prod widths.
+    for (inDim in intArrayOf(1, 2, 3, 4, 5, 7, 25, 26, 64, 170)) {
+      val outDim = 5
+      val tLayer = TrainableDenseLayer.init(inDim, outDim, Activation.SILU, rng)
+      for (o in 0 until outDim) tLayer.biases[o] = (rng.nextGaussian() * 0.25).toFloat()
+      val dLayer = tLayer.toDenseLayer()
+      val x = FloatArray(inDim) { (rng.nextGaussian() * 1.1).toFloat() }
+      val preAct = FloatArray(outDim)
+      val postAct = FloatArray(outDim)
+      val trainInf = FloatArray(outDim)
+      val denseOut = FloatArray(outDim)
+      tLayer.forward(x, preAct, postAct)
+      tLayer.forwardInference(x, trainInf)
+      dLayer.forward(x, denseOut)
+      for (o in 0 until outDim) {
+        postAct[o].toRawBits() shouldBe denseOut[o].toRawBits()
+        trainInf[o].toRawBits() shouldBe denseOut[o].toRawBits()
+      }
+    }
+
     // 1. TrainableMlp <-> MlpModel + .ymodel binary round-trip.
     val trainableMlp =
       TrainableMlp.init(

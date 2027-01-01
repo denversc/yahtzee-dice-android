@@ -889,4 +889,214 @@ class ExpertTurnEvaluatorTest {
       }
     }
   }
+
+  @Test
+  fun soloPredTableOverloadsMatchModelOverloadsBitForBitAndRejectInvalidLength() {
+    val rng = Random(4321)
+    val soloModel =
+      MlpModel(
+        listOf(
+          DenseLayer(
+            inDim = SoloFeatures.DIM,
+            outDim = 12,
+            weights = FloatArray(12 * SoloFeatures.DIM) { (rng.nextFloat() - 0.5f) * 0.3f },
+            biases = FloatArray(12) { (rng.nextFloat() - 0.5f) * 0.1f },
+            activation = Activation.SILU,
+          ),
+          DenseLayer(
+            inDim = 12,
+            outDim = 1,
+            weights = FloatArray(12) { (rng.nextFloat() - 0.5f) * 0.3f },
+            biases = floatArrayOf(0.4f),
+            activation = Activation.LINEAR,
+          ),
+        ),
+      )
+
+    val embDim = 6
+    val multiModel =
+      DeepSetsValueModel(
+        oppEncoder =
+          MlpModel(
+            listOf(
+              DenseLayer(
+                inDim = MultiplayerFeatures.OPP_DIM,
+                outDim = embDim,
+                weights =
+                  FloatArray(embDim * MultiplayerFeatures.OPP_DIM) {
+                    (rng.nextFloat() - 0.5f) * 0.25f
+                  },
+                biases = FloatArray(embDim),
+                activation = Activation.SILU,
+              ),
+            ),
+          ),
+        valueHead =
+          MlpModel(
+            listOf(
+              DenseLayer(
+                inDim = MultiplayerFeatures.SELF_DIM + 2 * embDim + MultiplayerFeatures.GLOBAL_DIM,
+                outDim = 1,
+                weights =
+                  FloatArray(
+                    MultiplayerFeatures.SELF_DIM + 2 * embDim + MultiplayerFeatures.GLOBAL_DIM,
+                  ) {
+                    (rng.nextFloat() - 0.5f) * 0.25f
+                  },
+                biases = floatArrayOf(-0.1f),
+                activation = Activation.SIGMOID,
+              ),
+            ),
+          ),
+        selfDim = MultiplayerFeatures.SELF_DIM,
+        oppDim = MultiplayerFeatures.OPP_DIM,
+        globalDim = MultiplayerFeatures.GLOBAL_DIM,
+      )
+
+    val soloScratch = SoloEvalScratch(soloModel)
+    val multiScratchModel = MultiplayerEvalScratch(soloModel, multiModel)
+    val multiScratchTable = MultiplayerEvalScratch(soloModel, multiModel)
+
+    // Populate soloPredTable entries needed for test states, plus deliberately poison terminal
+    // entries 0..63 to prove terminal nextMask == 0 is always forced to exact 0f.
+    val soloPredTable = FloatArray(ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE)
+    for (u in 0..YahtzeeDiceMath.UPPER_BONUS_CAP) {
+      soloPredTable[u] = 999.75f
+    }
+
+    val testCases =
+      listOf(
+        Triple(YahtzeeDiceMath.ALL_OPEN_MASK, 0, 0),
+        Triple(
+          (1 shl YahtzeeCategory.SIXES.ordinal) or (1 shl YahtzeeCategory.CHANCE.ordinal),
+          51,
+          180,
+        ),
+        Triple(
+          (1 shl YahtzeeCategory.FIVES.ordinal) or (1 shl YahtzeeCategory.YAHTZEE.ordinal),
+          63,
+          210,
+        ),
+        Triple(1 shl YahtzeeCategory.SIXES.ordinal, 51, 200),
+        Triple(1 shl YahtzeeCategory.CHANCE.ordinal, 63, 195),
+      )
+
+    for ((mask, _, _) in testCases) {
+      for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+        if ((mask and (1 shl cat)) == 0) continue
+        val nextMask = mask xor (1 shl cat)
+        if (nextMask == 0) continue
+        for (u in 0..YahtzeeDiceMath.UPPER_BONUS_CAP) {
+          soloPredTable[(nextMask shl 6) or u] =
+            ExpertTurnEvaluator.predictSoloRemaining(
+              soloModel = soloModel,
+              openMask = nextMask,
+              cappedUpper = u,
+              featureBuf = soloScratch.featureBuf,
+              scratchA = soloScratch.mlpScratchA,
+              scratchB = soloScratch.mlpScratchB,
+            )
+        }
+      }
+    }
+
+    val incompleteOpps =
+      arrayOf(
+        OpponentSnapshot(
+          openMask = 1 shl YahtzeeCategory.CHANCE.ordinal,
+          cappedUpper = 50,
+          grandTotal = 190,
+          soloExpectedRemaining = 22.5f,
+        ),
+        OpponentSnapshot(
+          openMask = 0,
+          cappedUpper = 63,
+          grandTotal = 220,
+          soloExpectedRemaining = 0f,
+        ),
+      )
+    val completeOpps =
+      arrayOf(
+        OpponentSnapshot(
+          openMask = 0,
+          cappedUpper = 63,
+          grandTotal = 215,
+          soloExpectedRemaining = 0f,
+        ),
+      )
+
+    val tableSoloOut = FloatArray(YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS)
+
+    for ((openMask, cappedUpper, grandTotal) in testCases) {
+      val modelSoloOut =
+        ExpertTurnEvaluator.soloOutcomeTable(openMask, cappedUpper, soloModel, soloScratch)
+      tableSoloOut.fill(Float.NaN)
+      ExpertTurnEvaluator.soloOutcomeTable(openMask, cappedUpper, soloPredTable, tableSoloOut)
+
+      for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+        if ((openMask and (1 shl cat)) == 0) continue
+        val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
+        val slotCount = YahtzeeDiceMath.categoryAchievableScores(cat).size
+        for (slot in 0 until slotCount) {
+          tableSoloOut[base + slot].toRawBits() shouldBe modelSoloOut[base + slot].toRawBits()
+        }
+      }
+
+      for (opps in listOf(incompleteOpps, completeOpps)) {
+        val modelMultiOut =
+          ExpertTurnEvaluator.multiplayerOutcomeTable(
+            openMask = openMask,
+            cappedUpper = cappedUpper,
+            grandTotal = grandTotal,
+            opponents = opps,
+            oppCount = opps.size,
+            soloModel = soloModel,
+            multiModel = multiModel,
+            scratch = multiScratchModel,
+          )
+        multiScratchTable.turnScratch.outcomeValues.fill(Float.NaN)
+        val tableMultiOut =
+          ExpertTurnEvaluator.multiplayerOutcomeTable(
+            openMask = openMask,
+            cappedUpper = cappedUpper,
+            grandTotal = grandTotal,
+            opponents = opps,
+            oppCount = opps.size,
+            soloPredTable = soloPredTable,
+            multiModel = multiModel,
+            scratch = multiScratchTable,
+          )
+        for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+          if ((openMask and (1 shl cat)) == 0) continue
+          val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
+          val slotCount = YahtzeeDiceMath.categoryAchievableScores(cat).size
+          for (slot in 0 until slotCount) {
+            tableMultiOut[base + slot].toRawBits() shouldBe modelMultiOut[base + slot].toRawBits()
+          }
+        }
+      }
+    }
+
+    // Invalid soloPredTable sizes fail fast.
+    shouldThrow<IllegalArgumentException> {
+      ExpertTurnEvaluator.soloOutcomeTable(
+        openMask = YahtzeeDiceMath.ALL_OPEN_MASK,
+        cappedUpper = 0,
+        soloPredTable = FloatArray(100),
+        outcomeValues = tableSoloOut,
+      )
+    }
+    shouldThrow<IllegalArgumentException> {
+      ExpertTurnEvaluator.multiplayerOutcomeTable(
+        openMask = YahtzeeDiceMath.ALL_OPEN_MASK,
+        cappedUpper = 0,
+        grandTotal = 0,
+        opponents = incompleteOpps,
+        oppCount = incompleteOpps.size,
+        soloPredTable = FloatArray(ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE - 1),
+        multiModel = multiModel,
+        scratch = multiScratchTable,
+      )
+    }
+  }
 }

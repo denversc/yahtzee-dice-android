@@ -21,6 +21,7 @@ import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.trainer.nn.DeterministicRng
+import com.yahtzeedice.trainer.solo.precomputeSoloPredTable
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
@@ -34,15 +35,27 @@ import kotlin.random.Random
 
 /**
  * [BotStrategy] wrapper around a trained Stage 1 Solo [MlpModel] (`V_solo`) with reusable scratch
- * buffers and exact 1-turn outcome-table caching across Rolls 1–3.
+ * buffers, optional O(1) precomputed [soloPredTable] lookup, and exact 1-turn outcome-table caching
+ * across Rolls 1–3.
  *
  * Instances are NOT thread-safe; create one instance per worker thread via
  * [PairedDiceBenchmark.soloModelStrategyFactory].
  */
-class SoloModelStrategy(private val soloModel: MlpModel) : BotStrategy {
+class SoloModelStrategy(
+  private val soloModel: MlpModel,
+  private val soloPredTable: FloatArray? = null,
+) : BotStrategy {
   private val scratch: SoloEvalScratch = SoloEvalScratch(soloModel)
   private var cachedOpenMask: Int = -1
   private var cachedCappedUpper: Int = -1
+
+  init {
+    if (soloPredTable != null) {
+      require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+        "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+      }
+    }
+  }
 
   internal var outcomeTableComputations: Long = 0L
     private set
@@ -64,12 +77,21 @@ class SoloModelStrategy(private val soloModel: MlpModel) : BotStrategy {
 
     if (cachedOpenMask != openMask || cachedCappedUpper != cappedUpper) {
       cachedOpenMask = -1
-      ExpertTurnEvaluator.soloOutcomeTable(
-        openMask = openMask,
-        cappedUpper = cappedUpper,
-        soloModel = soloModel,
-        scratch = scratch,
-      )
+      if (soloPredTable != null) {
+        ExpertTurnEvaluator.soloOutcomeTable(
+          openMask = openMask,
+          cappedUpper = cappedUpper,
+          soloPredTable = soloPredTable,
+          outcomeValues = scratch.turnScratch.outcomeValues,
+        )
+      } else {
+        ExpertTurnEvaluator.soloOutcomeTable(
+          openMask = openMask,
+          cappedUpper = cappedUpper,
+          soloModel = soloModel,
+          scratch = scratch,
+        )
+      }
       cachedOpenMask = openMask
       cachedCappedUpper = cappedUpper
       outcomeTableComputations += 1L
@@ -89,8 +111,8 @@ class SoloModelStrategy(private val soloModel: MlpModel) : BotStrategy {
 
 /**
  * [BotStrategy] wrapper around a trained Stage 2 Multiplayer [DeepSetsValueModel] (`W_multi`) +
- * Stage 1 [MlpModel] (`V_solo`) with reusable scratch buffers and exact 1-turn outcome-table
- * caching across Rolls 1–3.
+ * Stage 1 [MlpModel] (`V_solo`) with reusable scratch buffers, optional O(1) precomputed
+ * [soloPredTable] lookup, and exact 1-turn outcome-table caching across Rolls 1–3.
  *
  * Falls back cleanly to [soloModel] when invoked on a 1-player game state. Instances are NOT
  * thread-safe; create one instance per worker thread via
@@ -99,10 +121,19 @@ class SoloModelStrategy(private val soloModel: MlpModel) : BotStrategy {
 class MultiplayerModelStrategy(
   private val soloModel: MlpModel,
   private val multiModel: DeepSetsValueModel,
+  private val soloPredTable: FloatArray? = null,
 ) : BotStrategy {
   private val scratch: MultiplayerEvalScratch = MultiplayerEvalScratch(soloModel, multiModel)
   private val opponentSnapshots: Array<OpponentSnapshot> =
     Array(YahtzeeRules.MAX_PLAYERS - 1) { OpponentSnapshot(0, 0, 0, 0f) }
+
+  init {
+    if (soloPredTable != null) {
+      require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+        "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+      }
+    }
+  }
 
   private var hasCache: Boolean = false
   private var cachedOppCount: Int = -1
@@ -144,19 +175,28 @@ class MultiplayerModelStrategy(
           cachedCappedUpper == cappedUpper
       if (!soloCacheHit) {
         hasCache = false
-        ExpertTurnEvaluator.soloOutcomeTable(
-          openMask = openMask,
-          cappedUpper = cappedUpper,
-          outcomeValues = scratch.turnScratch.outcomeValues,
-        ) { nextMask, nextUpper ->
-          ExpertTurnEvaluator.predictSoloRemaining(
-            soloModel = soloModel,
-            openMask = nextMask,
-            cappedUpper = nextUpper,
-            featureBuf = scratch.soloFeatureBuf,
-            scratchA = scratch.soloScratchA,
-            scratchB = scratch.soloScratchB,
+        if (soloPredTable != null) {
+          ExpertTurnEvaluator.soloOutcomeTable(
+            openMask = openMask,
+            cappedUpper = cappedUpper,
+            soloPredTable = soloPredTable,
+            outcomeValues = scratch.turnScratch.outcomeValues,
           )
+        } else {
+          ExpertTurnEvaluator.soloOutcomeTable(
+            openMask = openMask,
+            cappedUpper = cappedUpper,
+            outcomeValues = scratch.turnScratch.outcomeValues,
+          ) { nextMask, nextUpper ->
+            ExpertTurnEvaluator.predictSoloRemaining(
+              soloModel = soloModel,
+              openMask = nextMask,
+              cappedUpper = nextUpper,
+              featureBuf = scratch.soloFeatureBuf,
+              scratchA = scratch.soloScratchA,
+              scratchB = scratch.soloScratchB,
+            )
+          }
         }
         hasCache = true
         cachedOppCount = 0
@@ -200,30 +240,49 @@ class MultiplayerModelStrategy(
           val oppUpper = YahtzeeDiceMath.cappedUpperOf(opp)
           val oppTotal = opp.grandTotal
           val oppSoloRem =
-            ExpertTurnEvaluator.predictSoloRemaining(
-              soloModel = soloModel,
-              openMask = oppMask,
-              cappedUpper = oppUpper,
-              featureBuf = scratch.soloFeatureBuf,
-              scratchA = scratch.soloScratchA,
-              scratchB = scratch.soloScratchB,
-            )
+            if (oppMask == 0) {
+              0f
+            } else if (soloPredTable != null) {
+              soloPredTable[(oppMask shl 6) or oppUpper]
+            } else {
+              ExpertTurnEvaluator.predictSoloRemaining(
+                soloModel = soloModel,
+                openMask = oppMask,
+                cappedUpper = oppUpper,
+                featureBuf = scratch.soloFeatureBuf,
+                scratchA = scratch.soloScratchA,
+                scratchB = scratch.soloScratchB,
+              )
+            }
           opponentSnapshots[oppIdx] = OpponentSnapshot(oppMask, oppUpper, oppTotal, oppSoloRem)
           cachedOppOpenMasks[oppIdx] = oppMask
           cachedOppCappedUppers[oppIdx] = oppUpper
           cachedOppGrandTotals[oppIdx] = oppTotal
           oppIdx += 1
         }
-        ExpertTurnEvaluator.multiplayerOutcomeTable(
-          openMask = openMask,
-          cappedUpper = cappedUpper,
-          grandTotal = grandTotal,
-          opponents = opponentSnapshots,
-          oppCount = oppCount,
-          soloModel = soloModel,
-          multiModel = multiModel,
-          scratch = scratch,
-        )
+        if (soloPredTable != null) {
+          ExpertTurnEvaluator.multiplayerOutcomeTable(
+            openMask = openMask,
+            cappedUpper = cappedUpper,
+            grandTotal = grandTotal,
+            opponents = opponentSnapshots,
+            oppCount = oppCount,
+            soloPredTable = soloPredTable,
+            multiModel = multiModel,
+            scratch = scratch,
+          )
+        } else {
+          ExpertTurnEvaluator.multiplayerOutcomeTable(
+            openMask = openMask,
+            cappedUpper = cappedUpper,
+            grandTotal = grandTotal,
+            opponents = opponentSnapshots,
+            oppCount = oppCount,
+            soloModel = soloModel,
+            multiModel = multiModel,
+            scratch = scratch,
+          )
+        }
         hasCache = true
         cachedOppCount = oppCount
         cachedOpenMask = openMask
@@ -265,26 +324,35 @@ object PairedDiceBenchmark {
   private const val SPLITMIX_MUL2: Long = -0x6b2fb644ecceee15L
 
   /** Default worker thread count scaled to available CPU cores. */
-  fun defaultWorkerCount(): Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+  fun defaultWorkerCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
 
   /**
-   * Returns a per-worker [BotStrategy] factory wrapping [soloModel] with reusable scratch buffers
-   * and 1-turn outcome caching.
+   * Returns a per-worker [BotStrategy] factory wrapping [soloModel] with reusable scratch buffers,
+   * optional precomputed [soloPredTable], and 1-turn outcome caching.
    */
-  fun soloModelStrategyFactory(soloModel: MlpModel): () -> BotStrategy {
+  fun soloModelStrategyFactory(
+    soloModel: MlpModel,
+    soloPredTable: FloatArray? = null,
+  ): () -> BotStrategy {
     require(soloModel.inputDim == SoloFeatures.DIM && soloModel.outputDim == 1) {
       "soloModel schema must be (${SoloFeatures.DIM} -> 1), got (${soloModel.inputDim} -> ${soloModel.outputDim})"
     }
-    return { SoloModelStrategy(soloModel) }
+    if (soloPredTable != null) {
+      require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+        "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+      }
+    }
+    return { SoloModelStrategy(soloModel, soloPredTable) }
   }
 
   /**
    * Returns a per-worker [BotStrategy] factory wrapping [soloModel] + [multiModel] with reusable
-   * scratch buffers and 1-turn outcome caching.
+   * scratch buffers, optional precomputed [soloPredTable], and 1-turn outcome caching.
    */
   fun multiplayerModelStrategyFactory(
     soloModel: MlpModel,
     multiModel: DeepSetsValueModel,
+    soloPredTable: FloatArray? = null,
   ): () -> BotStrategy {
     require(soloModel.inputDim == SoloFeatures.DIM && soloModel.outputDim == 1) {
       "soloModel schema must be (${SoloFeatures.DIM} -> 1), got (${soloModel.inputDim} -> ${soloModel.outputDim})"
@@ -296,7 +364,12 @@ object PairedDiceBenchmark {
     ) {
       "multiModel schema must be (selfDim=${MultiplayerFeatures.SELF_DIM}, oppDim=${MultiplayerFeatures.OPP_DIM}, globalDim=${MultiplayerFeatures.GLOBAL_DIM}), got (selfDim=${multiModel.selfDim}, oppDim=${multiModel.oppDim}, globalDim=${multiModel.globalDim})"
     }
-    return { MultiplayerModelStrategy(soloModel, multiModel) }
+    if (soloPredTable != null) {
+      require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+        "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+      }
+    }
+    return { MultiplayerModelStrategy(soloModel, multiModel, soloPredTable) }
   }
 
   /**
@@ -673,6 +746,9 @@ object PairedDiceBenchmark {
   /**
    * Runs the full 7-benchmark evaluation suite populating [BenchmarkSuiteSummary] for a trained
    * ([soloModel], [multiModel]) pair.
+   *
+   * When [soloPredTable] is omitted, precomputes an O(1) lookup table for [soloModel] once up front
+   * so all 7 benchmarks execute zero redundant `V_solo` MLP forward passes.
    */
   fun evaluateSuite(
     soloModel: MlpModel,
@@ -684,9 +760,20 @@ object PairedDiceBenchmark {
     pairedDeals6p: Int = 1_000,
     seed: Long = 20260101L,
     workerCount: Int = defaultWorkerCount(),
+    soloPredTable: FloatArray? = null,
   ): BenchmarkSuiteSummary {
-    val soloFactory = soloModelStrategyFactory(soloModel)
-    val multiFactory = multiplayerModelStrategyFactory(soloModel, multiModel)
+    require(workerCount >= 1) { "workerCount must be at least 1, got $workerCount" }
+    val resolvedSoloPredTable =
+      if (soloPredTable != null) {
+        require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+          "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+        }
+        soloPredTable
+      } else {
+        precomputeSoloPredTable(soloModel = soloModel, workerCount = workerCount)
+      }
+    val soloFactory = soloModelStrategyFactory(soloModel, resolvedSoloPredTable)
+    val multiFactory = multiplayerModelStrategyFactory(soloModel, multiModel, resolvedSoloPredTable)
     val advancedFactory: () -> BotStrategy = { AdvancedBotStrategy.DEFAULT }
 
     return BenchmarkSuiteSummary(

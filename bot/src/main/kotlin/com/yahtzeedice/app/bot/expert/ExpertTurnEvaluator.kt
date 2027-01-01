@@ -74,6 +74,13 @@ private fun validateMultiplayerModelSchema(multiModel: DeepSetsValueModel) {
 object ExpertTurnEvaluator {
   const val TIE_EPSILON: Float = 1e-6f
 
+  /**
+   * Required length of a precomputed flat solo remaining-value lookup table indexed by `(openMask
+   * shl 6) or cappedUpper` (`8192 * 64 = 524,288`).
+   */
+  const val SOLO_PRED_TABLE_SIZE: Int =
+    YahtzeeDiceMath.MASK_COUNT * (YahtzeeDiceMath.UPPER_BONUS_CAP + 1)
+
   private const val OUTCOME_TABLE_SIZE: Int =
     YahtzeeDiceMath.CATEGORY_COUNT * YahtzeeDiceMath.MAX_SCORE_SLOTS
 
@@ -180,6 +187,54 @@ object ExpertTurnEvaluator {
   }
 
   /**
+   * Populates [outcomeValues] for a Solo turn from ([openMask], [cappedUpper]) using an O(1)
+   * precomputed [soloPredTable] indexed by `(openMask shl 6) or cappedUpper` (length
+   * [SOLO_PRED_TABLE_SIZE]).
+   *
+   * Forces terminal `nextMask == 0` remaining value to exact `0f` and is bit-for-bit identical to
+   * the [MlpModel] overload when [soloPredTable] is populated with [predictSoloRemaining].
+   */
+  fun soloOutcomeTable(
+    openMask: Int,
+    cappedUpper: Int,
+    soloPredTable: FloatArray,
+    outcomeValues: FloatArray,
+  ): FloatArray {
+    validateSoloPredTable(soloPredTable)
+    validateOpenMask(openMask)
+    require(cappedUpper in 0..YahtzeeDiceMath.UPPER_BONUS_CAP) {
+      "cappedUpper must be in 0..${YahtzeeDiceMath.UPPER_BONUS_CAP}, got $cappedUpper"
+    }
+    require(outcomeValues.size >= OUTCOME_TABLE_SIZE) {
+      "outcomeValues length (${outcomeValues.size}) < $OUTCOME_TABLE_SIZE"
+    }
+
+    for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+      if ((openMask and (1 shl cat)) == 0) continue
+      val nextMask = openMask xor (1 shl cat)
+      val nextRowBase = nextMask shl 6
+      val scores = YahtzeeDiceMath.categoryAchievableScores(cat)
+      val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
+
+      if (YahtzeeDiceMath.isUpperCategory(cat) && cappedUpper < YahtzeeDiceMath.UPPER_BONUS_CAP) {
+        for (slot in scores.indices) {
+          val points = scores[slot]
+          val bonusDelta = YahtzeeDiceMath.upperBonusDelta(cappedUpper, cat, points)
+          val nextUpper = YahtzeeDiceMath.nextUpper(cappedUpper, cat, points)
+          val futureValue = if (nextMask == 0) 0f else soloPredTable[nextRowBase or nextUpper]
+          outcomeValues[base + slot] = points + bonusDelta + futureValue
+        }
+      } else {
+        val futureValue = if (nextMask == 0) 0f else soloPredTable[nextRowBase or cappedUpper]
+        for (slot in scores.indices) {
+          outcomeValues[base + slot] = scores[slot] + futureValue
+        }
+      }
+    }
+    return outcomeValues
+  }
+
+  /**
    * Populates [outcomeValues] for a Multiplayer turn using exact [TopHeavyRewards] when on the
    * final turn (`openCount == 1`) with all opponents already finished, or [multiAfterstateUtility]
    * otherwise.
@@ -203,58 +258,25 @@ object ExpertTurnEvaluator {
         nextSoloRemaining: Float,
       ) -> Float,
   ): FloatArray {
-    validateOpenMask(openMask)
-    require(cappedUpper in 0..YahtzeeDiceMath.UPPER_BONUS_CAP) {
-      "cappedUpper must be in 0..${YahtzeeDiceMath.UPPER_BONUS_CAP}, got $cappedUpper"
-    }
-    require(grandTotal >= 0) { "grandTotal must be non-negative, got $grandTotal" }
-    require(oppCount in 1 until YahtzeeRules.MAX_PLAYERS) {
-      "oppCount must be in 1..${YahtzeeRules.MAX_PLAYERS - 1}, got $oppCount"
-    }
-    require(opponents.size >= oppCount) {
-      "opponents.size (${opponents.size}) < oppCount ($oppCount)"
-    }
-    require(outcomeValues.size >= OUTCOME_TABLE_SIZE) {
-      "outcomeValues length (${outcomeValues.size}) < $OUTCOME_TABLE_SIZE"
-    }
+    validateMultiplayerOutcomeInputs(
+      openMask = openMask,
+      cappedUpper = cappedUpper,
+      grandTotal = grandTotal,
+      opponents = opponents,
+      oppCount = oppCount,
+      outcomeValues = outcomeValues,
+    )
 
     val openCount = YahtzeeDiceMath.openCountTable[openMask]
-    var allOpponentsComplete = true
-    for (i in 0 until oppCount) {
-      if (opponents[i].openMask != 0) {
-        allOpponentsComplete = false
-        break
-      }
-    }
-
-    if (openCount == 1 && allOpponentsComplete) {
-      val playerCount = oppCount + 1
-      for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
-        if ((openMask and (1 shl cat)) == 0) continue
-        val scores = YahtzeeDiceMath.categoryAchievableScores(cat)
-        val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
-        for (slot in scores.indices) {
-          val points = scores[slot]
-          val bonusDelta = YahtzeeDiceMath.upperBonusDelta(cappedUpper, cat, points)
-          val nextTotal = grandTotal + points + bonusDelta
-          var higherCount = 0
-          var tieCount = 0
-          for (i in 0 until oppCount) {
-            val oppTotal = opponents[i].grandTotal
-            if (oppTotal > nextTotal) {
-              higherCount += 1
-            } else if (oppTotal == nextTotal) {
-              tieCount += 1
-            }
-          }
-          outcomeValues[base + slot] =
-            TopHeavyRewards.computePlayerTerminalRewardFromCounts(
-              playerCount = playerCount,
-              higherCount = higherCount,
-              tieCount = tieCount,
-            )
-        }
-      }
+    if (openCount == 1 && areAllOpponentsComplete(opponents, oppCount)) {
+      fillTerminalMultiplayerOutcomes(
+        openMask = openMask,
+        cappedUpper = cappedUpper,
+        grandTotal = grandTotal,
+        opponents = opponents,
+        oppCount = oppCount,
+        outcomeValues = outcomeValues,
+      )
       return outcomeValues
     }
 
@@ -316,61 +338,217 @@ object ExpertTurnEvaluator {
   ): FloatArray {
     validateSoloModelSchema(soloModel)
     validateMultiplayerModelSchema(multiModel)
-    val playerCount = oppCount + 1
-    return multiplayerOutcomeTable(
+    val outcomeValues = scratch.turnScratch.outcomeValues
+    validateMultiplayerOutcomeInputs(
       openMask = openMask,
       cappedUpper = cappedUpper,
       grandTotal = grandTotal,
       opponents = opponents,
       oppCount = oppCount,
-      outcomeValues = scratch.turnScratch.outcomeValues,
-      soloAfterstateValue = { nextMask, nextUpper ->
-        predictSoloRemaining(
-          soloModel = soloModel,
-          openMask = nextMask,
-          cappedUpper = nextUpper,
-          featureBuf = scratch.soloFeatureBuf,
-          scratchA = scratch.soloScratchA,
-          scratchB = scratch.soloScratchB,
-        )
-      },
-      multiAfterstateUtility = { nextMask, nextUpper, nextTotal, nextSoloRemaining ->
-        val myNextProj = nextTotal + nextSoloRemaining
-        val myNextTurnsLeft = YahtzeeDiceMath.openCountTable[nextMask]
-        MultiplayerFeatures.fillSelf(
-          openMask = nextMask,
-          cappedUpper = nextUpper,
-          grandTotal = nextTotal,
-          soloExpectedRemaining = nextSoloRemaining,
-          out = scratch.selfFeatures,
-        )
-        for (i in 0 until oppCount) {
-          MultiplayerFeatures.fillOpponent(
-            opp = opponents[i],
-            myNextTotal = nextTotal,
-            myNextProj = myNextProj,
-            myNextTurnsLeft = myNextTurnsLeft,
-            out = scratch.oppFeatures[i],
-          )
-        }
-        MultiplayerFeatures.fillGlobal(
-          playerCount = playerCount,
-          myNextTotal = nextTotal,
-          myNextProj = myNextProj,
-          myNextTurnsLeft = myNextTurnsLeft,
-          opponents = opponents,
-          oppCount = oppCount,
-          out = scratch.globalFeatures,
-        )
-        multiModel.predictUtility(
-          selfFeatures = scratch.selfFeatures,
-          oppFeatures = scratch.oppFeatures,
-          oppCount = oppCount,
-          globalFeatures = scratch.globalFeatures,
-          scratch = scratch.deepSetsScratch,
-        )
-      },
+      outcomeValues = outcomeValues,
     )
+
+    val openCount = YahtzeeDiceMath.openCountTable[openMask]
+    if (openCount == 1 && areAllOpponentsComplete(opponents, oppCount)) {
+      fillTerminalMultiplayerOutcomes(
+        openMask = openMask,
+        cappedUpper = cappedUpper,
+        grandTotal = grandTotal,
+        opponents = opponents,
+        oppCount = oppCount,
+        outcomeValues = outcomeValues,
+      )
+      return outcomeValues
+    }
+
+    val playerCount = oppCount + 1
+    val myNextTurnsLeft = openCount - 1
+    for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+      if ((openMask and (1 shl cat)) == 0) continue
+      val nextMask = openMask xor (1 shl cat)
+      val scores = YahtzeeDiceMath.categoryAchievableScores(cat)
+      val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
+
+      if (YahtzeeDiceMath.isUpperCategory(cat) && cappedUpper < YahtzeeDiceMath.UPPER_BONUS_CAP) {
+        var hasCachedCappedSolo = false
+        var cachedCappedSolo = 0f
+        for (slot in scores.indices) {
+          val points = scores[slot]
+          val bonusDelta = YahtzeeDiceMath.upperBonusDelta(cappedUpper, cat, points)
+          val nextUpper = YahtzeeDiceMath.nextUpper(cappedUpper, cat, points)
+          val nextTotal = grandTotal + points + bonusDelta
+          val nextSoloRem =
+            if (nextMask == 0) {
+              0f
+            } else if (nextUpper == YahtzeeDiceMath.UPPER_BONUS_CAP) {
+              if (!hasCachedCappedSolo) {
+                cachedCappedSolo =
+                  predictSoloRemaining(
+                    soloModel = soloModel,
+                    openMask = nextMask,
+                    cappedUpper = YahtzeeDiceMath.UPPER_BONUS_CAP,
+                    featureBuf = scratch.soloFeatureBuf,
+                    scratchA = scratch.soloScratchA,
+                    scratchB = scratch.soloScratchB,
+                  )
+                hasCachedCappedSolo = true
+              }
+              cachedCappedSolo
+            } else {
+              predictSoloRemaining(
+                soloModel = soloModel,
+                openMask = nextMask,
+                cappedUpper = nextUpper,
+                featureBuf = scratch.soloFeatureBuf,
+                scratchA = scratch.soloScratchA,
+                scratchB = scratch.soloScratchB,
+              )
+            }
+          outcomeValues[base + slot] =
+            evaluateMultiAfterstateUtility(
+              playerCount = playerCount,
+              nextMask = nextMask,
+              nextUpper = nextUpper,
+              nextTotal = nextTotal,
+              nextSoloRemaining = nextSoloRem,
+              myNextTurnsLeft = myNextTurnsLeft,
+              opponents = opponents,
+              oppCount = oppCount,
+              multiModel = multiModel,
+              scratch = scratch,
+            )
+        }
+      } else {
+        val nextSoloRem =
+          if (nextMask == 0) {
+            0f
+          } else {
+            predictSoloRemaining(
+              soloModel = soloModel,
+              openMask = nextMask,
+              cappedUpper = cappedUpper,
+              featureBuf = scratch.soloFeatureBuf,
+              scratchA = scratch.soloScratchA,
+              scratchB = scratch.soloScratchB,
+            )
+          }
+        for (slot in scores.indices) {
+          val points = scores[slot]
+          val nextTotal = grandTotal + points
+          outcomeValues[base + slot] =
+            evaluateMultiAfterstateUtility(
+              playerCount = playerCount,
+              nextMask = nextMask,
+              nextUpper = cappedUpper,
+              nextTotal = nextTotal,
+              nextSoloRemaining = nextSoloRem,
+              myNextTurnsLeft = myNextTurnsLeft,
+              opponents = opponents,
+              oppCount = oppCount,
+              multiModel = multiModel,
+              scratch = scratch,
+            )
+        }
+      }
+    }
+    return outcomeValues
+  }
+
+  /**
+   * Populates `scratch.turnScratch.outcomeValues` for a Multiplayer turn backed by an O(1)
+   * precomputed [soloPredTable] (indexed by `(openMask shl 6) or cappedUpper`, length
+   * [SOLO_PRED_TABLE_SIZE]) and [multiModel] with zero heap allocations.
+   *
+   * Bit-for-bit identical to the [MlpModel] overload when [soloPredTable] is populated with
+   * [predictSoloRemaining].
+   */
+  fun multiplayerOutcomeTable(
+    openMask: Int,
+    cappedUpper: Int,
+    grandTotal: Int,
+    opponents: Array<OpponentSnapshot>,
+    oppCount: Int,
+    soloPredTable: FloatArray,
+    multiModel: DeepSetsValueModel,
+    scratch: MultiplayerEvalScratch,
+  ): FloatArray {
+    validateSoloPredTable(soloPredTable)
+    validateMultiplayerModelSchema(multiModel)
+    val outcomeValues = scratch.turnScratch.outcomeValues
+    validateMultiplayerOutcomeInputs(
+      openMask = openMask,
+      cappedUpper = cappedUpper,
+      grandTotal = grandTotal,
+      opponents = opponents,
+      oppCount = oppCount,
+      outcomeValues = outcomeValues,
+    )
+
+    val openCount = YahtzeeDiceMath.openCountTable[openMask]
+    if (openCount == 1 && areAllOpponentsComplete(opponents, oppCount)) {
+      fillTerminalMultiplayerOutcomes(
+        openMask = openMask,
+        cappedUpper = cappedUpper,
+        grandTotal = grandTotal,
+        opponents = opponents,
+        oppCount = oppCount,
+        outcomeValues = outcomeValues,
+      )
+      return outcomeValues
+    }
+
+    val playerCount = oppCount + 1
+    val myNextTurnsLeft = openCount - 1
+    for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+      if ((openMask and (1 shl cat)) == 0) continue
+      val nextMask = openMask xor (1 shl cat)
+      val nextRowBase = nextMask shl 6
+      val scores = YahtzeeDiceMath.categoryAchievableScores(cat)
+      val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
+
+      if (YahtzeeDiceMath.isUpperCategory(cat) && cappedUpper < YahtzeeDiceMath.UPPER_BONUS_CAP) {
+        for (slot in scores.indices) {
+          val points = scores[slot]
+          val bonusDelta = YahtzeeDiceMath.upperBonusDelta(cappedUpper, cat, points)
+          val nextUpper = YahtzeeDiceMath.nextUpper(cappedUpper, cat, points)
+          val nextTotal = grandTotal + points + bonusDelta
+          val nextSoloRem = if (nextMask == 0) 0f else soloPredTable[nextRowBase or nextUpper]
+          outcomeValues[base + slot] =
+            evaluateMultiAfterstateUtility(
+              playerCount = playerCount,
+              nextMask = nextMask,
+              nextUpper = nextUpper,
+              nextTotal = nextTotal,
+              nextSoloRemaining = nextSoloRem,
+              myNextTurnsLeft = myNextTurnsLeft,
+              opponents = opponents,
+              oppCount = oppCount,
+              multiModel = multiModel,
+              scratch = scratch,
+            )
+        }
+      } else {
+        val nextSoloRem = if (nextMask == 0) 0f else soloPredTable[nextRowBase or cappedUpper]
+        for (slot in scores.indices) {
+          val points = scores[slot]
+          val nextTotal = grandTotal + points
+          outcomeValues[base + slot] =
+            evaluateMultiAfterstateUtility(
+              playerCount = playerCount,
+              nextMask = nextMask,
+              nextUpper = cappedUpper,
+              nextTotal = nextTotal,
+              nextSoloRemaining = nextSoloRem,
+              myNextTurnsLeft = myNextTurnsLeft,
+              opponents = opponents,
+              oppCount = oppCount,
+              multiModel = multiModel,
+              scratch = scratch,
+            )
+        }
+      }
+    }
+    return outcomeValues
   }
 
   /**
@@ -710,5 +888,126 @@ object ExpertTurnEvaluator {
     require(openMask in 1..YahtzeeDiceMath.ALL_OPEN_MASK) {
       "openMask must have at least one open category in 1..${YahtzeeDiceMath.ALL_OPEN_MASK}, got $openMask"
     }
+  }
+
+  private fun validateSoloPredTable(soloPredTable: FloatArray) {
+    require(soloPredTable.size == SOLO_PRED_TABLE_SIZE) {
+      "soloPredTable length (${soloPredTable.size}) != $SOLO_PRED_TABLE_SIZE"
+    }
+  }
+
+  private fun validateMultiplayerOutcomeInputs(
+    openMask: Int,
+    cappedUpper: Int,
+    grandTotal: Int,
+    opponents: Array<OpponentSnapshot>,
+    oppCount: Int,
+    outcomeValues: FloatArray,
+  ) {
+    validateOpenMask(openMask)
+    require(cappedUpper in 0..YahtzeeDiceMath.UPPER_BONUS_CAP) {
+      "cappedUpper must be in 0..${YahtzeeDiceMath.UPPER_BONUS_CAP}, got $cappedUpper"
+    }
+    require(grandTotal >= 0) { "grandTotal must be non-negative, got $grandTotal" }
+    require(oppCount in 1 until YahtzeeRules.MAX_PLAYERS) {
+      "oppCount must be in 1..${YahtzeeRules.MAX_PLAYERS - 1}, got $oppCount"
+    }
+    require(opponents.size >= oppCount) {
+      "opponents.size (${opponents.size}) < oppCount ($oppCount)"
+    }
+    require(outcomeValues.size >= OUTCOME_TABLE_SIZE) {
+      "outcomeValues length (${outcomeValues.size}) < $OUTCOME_TABLE_SIZE"
+    }
+  }
+
+  private fun areAllOpponentsComplete(opponents: Array<OpponentSnapshot>, oppCount: Int): Boolean {
+    for (i in 0 until oppCount) {
+      if (opponents[i].openMask != 0) return false
+    }
+    return true
+  }
+
+  private fun fillTerminalMultiplayerOutcomes(
+    openMask: Int,
+    cappedUpper: Int,
+    grandTotal: Int,
+    opponents: Array<OpponentSnapshot>,
+    oppCount: Int,
+    outcomeValues: FloatArray,
+  ) {
+    val playerCount = oppCount + 1
+    for (cat in 0 until YahtzeeDiceMath.CATEGORY_COUNT) {
+      if ((openMask and (1 shl cat)) == 0) continue
+      val scores = YahtzeeDiceMath.categoryAchievableScores(cat)
+      val base = cat * YahtzeeDiceMath.MAX_SCORE_SLOTS
+      for (slot in scores.indices) {
+        val points = scores[slot]
+        val bonusDelta = YahtzeeDiceMath.upperBonusDelta(cappedUpper, cat, points)
+        val nextTotal = grandTotal + points + bonusDelta
+        var higherCount = 0
+        var tieCount = 0
+        for (i in 0 until oppCount) {
+          val oppTotal = opponents[i].grandTotal
+          if (oppTotal > nextTotal) {
+            higherCount += 1
+          } else if (oppTotal == nextTotal) {
+            tieCount += 1
+          }
+        }
+        outcomeValues[base + slot] =
+          TopHeavyRewards.computePlayerTerminalRewardFromCounts(
+            playerCount = playerCount,
+            higherCount = higherCount,
+            tieCount = tieCount,
+          )
+      }
+    }
+  }
+
+  private fun evaluateMultiAfterstateUtility(
+    playerCount: Int,
+    nextMask: Int,
+    nextUpper: Int,
+    nextTotal: Int,
+    nextSoloRemaining: Float,
+    myNextTurnsLeft: Int,
+    opponents: Array<OpponentSnapshot>,
+    oppCount: Int,
+    multiModel: DeepSetsValueModel,
+    scratch: MultiplayerEvalScratch,
+  ): Float {
+    val myNextProj = nextTotal + nextSoloRemaining
+    MultiplayerFeatures.fillSelf(
+      openMask = nextMask,
+      cappedUpper = nextUpper,
+      grandTotal = nextTotal,
+      soloExpectedRemaining = nextSoloRemaining,
+      out = scratch.selfFeatures,
+    )
+    for (i in 0 until oppCount) {
+      MultiplayerFeatures.fillOpponent(
+        opp = opponents[i],
+        myNextTotal = nextTotal,
+        myNextProj = myNextProj,
+        myNextTurnsLeft = myNextTurnsLeft,
+        out = scratch.oppFeatures[i],
+      )
+    }
+    MultiplayerFeatures.fillGlobal(
+      playerCount = playerCount,
+      myNextTotal = nextTotal,
+      myNextProj = myNextProj,
+      myNextTurnsLeft = myNextTurnsLeft,
+      opponents = opponents,
+      oppCount = oppCount,
+      out = scratch.globalFeatures,
+    )
+    return multiModel.predictUtility(
+      selfFeatures = scratch.selfFeatures,
+      oppFeatures = scratch.oppFeatures,
+      oppCount = oppCount,
+      globalFeatures = scratch.globalFeatures,
+      scratch = scratch.deepSetsScratch,
+    )
   }
 }

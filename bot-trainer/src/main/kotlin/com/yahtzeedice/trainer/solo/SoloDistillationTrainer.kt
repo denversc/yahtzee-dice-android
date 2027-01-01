@@ -86,7 +86,7 @@ data class SoloTrainingConfig(
   }
 
   companion object {
-    fun defaultWorkerCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 24)
+    fun defaultWorkerCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
 
     /** Full production-strength solo distillation preset targeting `< 0.5` pt DP gap. */
     val THOROUGH: SoloTrainingConfig = SoloTrainingConfig()
@@ -1028,6 +1028,55 @@ object SoloDistillationTrainer {
   private fun format6(v: Float): String = String.format(Locale.US, "%.6f", v)
 
   private fun formatSci(v: Float): String = String.format(Locale.US, "%.2e", v)
+}
+
+/**
+ * Precomputes [ExpertTurnEvaluator.predictSoloRemaining] for every non-terminal `(openMask,
+ * cappedUpper)` state into a flat table of size [ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE] (`8192 *
+ * 64`), indexed by `(openMask shl 6) or cappedUpper`, with exact `0f` for terminal `openMask == 0`.
+ *
+ * Results are bit-for-bit identical to [ExpertTurnEvaluator.predictSoloRemaining] regardless of
+ * [workerCount].
+ */
+fun precomputeSoloPredTable(
+  soloModel: MlpModel,
+  workerCount: Int = SoloTrainingConfig.defaultWorkerCount(),
+  executor: ExecutorService? = null,
+): FloatArray {
+  validateSoloModelSchema(soloModel)
+  require(workerCount >= 1) { "workerCount must be >= 1, got $workerCount" }
+
+  val table = FloatArray(ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE)
+  val firstNonTerminal = YahtzeeDiceMath.UPPER_BONUS_CAP + 1
+  val totalNonTerminal = ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE - firstNonTerminal
+  val effectiveWorkers = minOf(workerCount, totalNonTerminal)
+
+  executeParallelChunks(effectiveWorkers, executor) { workerIdx ->
+    val startOffset = (workerIdx.toLong() * totalNonTerminal / effectiveWorkers).toInt()
+    val endOffset = ((workerIdx + 1).toLong() * totalNonTerminal / effectiveWorkers).toInt()
+    val featureBuf = FloatArray(SoloFeatures.DIM)
+    val scratchA = FloatArray(soloModel.maxLayerWidth)
+    val scratchB = FloatArray(soloModel.maxLayerWidth)
+    for (offset in startOffset until endOffset) {
+      val idx = firstNonTerminal + offset
+      val openMask = idx ushr 6
+      val cappedUpper = idx and 0x3F
+      val pred =
+        ExpertTurnEvaluator.predictSoloRemaining(
+          soloModel = soloModel,
+          openMask = openMask,
+          cappedUpper = cappedUpper,
+          featureBuf = featureBuf,
+          scratchA = scratchA,
+          scratchB = scratchB,
+        )
+      require(pred.isFinite()) {
+        "Non-finite solo prediction at openMask=$openMask cappedUpper=$cappedUpper: $pred"
+      }
+      table[idx] = pred
+    }
+  }
+  return table
 }
 
 private fun validateSoloModelSchema(model: MlpModel) {

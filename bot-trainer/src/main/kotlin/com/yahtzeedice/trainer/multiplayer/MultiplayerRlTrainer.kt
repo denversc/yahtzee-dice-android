@@ -3,6 +3,7 @@ package com.yahtzeedice.trainer.multiplayer
 import com.yahtzeedice.app.bot.BotTemperament
 import com.yahtzeedice.app.bot.expert.Activation
 import com.yahtzeedice.app.bot.expert.DeepSetsValueModel
+import com.yahtzeedice.app.bot.expert.ExpertTurnEvaluator
 import com.yahtzeedice.app.bot.expert.MlpModel
 import com.yahtzeedice.app.bot.expert.MultiplayerFeatures
 import com.yahtzeedice.trainer.nn.AdamWOptimizer
@@ -12,6 +13,7 @@ import com.yahtzeedice.trainer.nn.DeterministicRng
 import com.yahtzeedice.trainer.nn.ScalarLoss
 import com.yahtzeedice.trainer.nn.TrainableDeepSets
 import com.yahtzeedice.trainer.nn.cosineLearningRate
+import com.yahtzeedice.trainer.solo.precomputeSoloPredTable
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.CancellationException
@@ -36,13 +38,13 @@ data class MultiplayerRlConfig(
   val oppEncoderHiddenDims: List<Int> = listOf(64, 64),
   val headHiddenDims: List<Int> = listOf(128, 128),
   val warmStartGames: Int = 60_000,
-  val warmStartEpochs: Int = 16,
+  val warmStartEpochs: Int = 14,
   val warmStartMaxLr: Float = 2e-3f,
   val warmStartMinLr: Float = 2e-4f,
-  val rlIterations: Int = 24,
-  val gamesPerIteration: Int = 24_000,
-  val replayWindowIterations: Int = 5,
-  val epochsPerIteration: Int = 4,
+  val rlIterations: Int = 20,
+  val gamesPerIteration: Int = 14_000,
+  val replayWindowIterations: Int = 4,
+  val epochsPerIteration: Int = 3,
   val batchSize: Int = 1024,
   val rlMaxLr: Float = 6e-4f,
   val rlMinLr: Float = 5e-5f,
@@ -55,11 +57,11 @@ data class MultiplayerRlConfig(
   val finalEpsilonRandom: Float = 0.005f,
   val maxLeagueSize: Int = 8,
   val leagueAddEveryIters: Int = 3,
-  val valEveryIters: Int = 3,
-  val valPairedGames2p: Int = 1_500,
-  val valPairedGames4p: Int = 800,
+  val valEveryIters: Int = 2,
+  val valPairedGames2p: Int = 1_000,
+  val valPairedGames4p: Int = 500,
   val seed: Long = 20260202L,
-  val workerCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 24),
+  val workerCount: Int = defaultWorkerCount(),
 ) {
   init {
     require(oppEncoderHiddenDims.isNotEmpty() && oppEncoderHiddenDims.all { it > 0 }) {
@@ -127,7 +129,9 @@ data class MultiplayerRlConfig(
   }
 
   companion object {
-    /** Full production training preset (~636K simulated games across Stage 2a + Stage 2b). */
+    fun defaultWorkerCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
+
+    /** Full production training preset (340K simulated games across Stage 2a + Stage 2b). */
     val THOROUGH: MultiplayerRlConfig = MultiplayerRlConfig()
 
     /** Fast end-to-end smoke preset for unit tests and CI checks (`< 5` seconds). */
@@ -200,13 +204,24 @@ object MultiplayerRlTrainer {
   private const val WORKER_RUNNING: Int = 1
   private const val WORKER_CANCELLED: Int = 2
 
-  /** Trains `W_multi` end-to-end starting from a trained Stage 1 [soloModel]. */
+  /**
+   * Trains `W_multi` end-to-end starting from a trained Stage 1 [soloModel].
+   *
+   * When [soloPredTable] is omitted, precomputes an O(1) lookup table for [soloModel] once up front
+   * so Stage 2 simulation and validation execute zero redundant `V_solo` MLP forward passes.
+   */
   fun train(
     soloModel: MlpModel,
     config: MultiplayerRlConfig = MultiplayerRlConfig.THOROUGH,
     logger: (String) -> Unit = ::println,
+    soloPredTable: FloatArray? = null,
   ): MultiplayerRlResult {
     validateSoloSchema(soloModel)
+    if (soloPredTable != null) {
+      require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+        "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+      }
+    }
     val startNanos = System.nanoTime()
 
     val baseRng = DeterministicRng(config.seed)
@@ -231,6 +246,13 @@ object MultiplayerRlTrainer {
       if (config.workerCount > 1) newDaemonPool(config.workerCount - 1) else null
 
     try {
+      val resolvedSoloPredTable =
+        soloPredTable
+          ?: precomputeSoloPredTable(
+            soloModel = soloModel,
+            workerCount = config.workerCount,
+            executor = executor,
+          )
       var totalGamesSimulated = 0L
 
       // -----------------------------------------------------------------------
@@ -256,6 +278,7 @@ object MultiplayerRlTrainer {
           workerCount = config.workerCount,
           executor = executor,
           workerScratches = workerSimScratches,
+          soloPredTable = resolvedSoloPredTable,
         )
       totalGamesSimulated += config.warmStartGames.toLong()
 
@@ -323,6 +346,7 @@ object MultiplayerRlTrainer {
           config = config,
           executor = executor,
           workerScratches = workerSimScratches,
+          soloPredTable = resolvedSoloPredTable,
         )
 
       var bestModel = warmStartModel
@@ -411,6 +435,7 @@ object MultiplayerRlTrainer {
             workerCount = config.workerCount,
             executor = executor,
             workerScratches = workerSimScratches,
+            soloPredTable = resolvedSoloPredTable,
           )
         totalGamesSimulated += config.gamesPerIteration.toLong()
 
@@ -490,6 +515,7 @@ object MultiplayerRlTrainer {
               config = config,
               executor = executor,
               workerScratches = workerSimScratches,
+              soloPredTable = resolvedSoloPredTable,
             )
           if (valMetrics.compositeScore > bestValScore) {
             bestValScore = valMetrics.compositeScore
@@ -565,6 +591,7 @@ object MultiplayerRlTrainer {
     workerCount: Int,
     executor: ExecutorService?,
     workerScratches: Array<MultiplayerSimScratch>,
+    soloPredTable: FloatArray? = null,
   ): List<DeepSetsSample> {
     val effectiveWorkers = minOf(workerCount, gameCount).coerceAtLeast(1)
     val chunkLists = Array<ArrayList<DeepSetsSample>>(effectiveWorkers) { ArrayList() }
@@ -592,6 +619,7 @@ object MultiplayerRlTrainer {
             trackedSeats = trackedSeats,
             featureSoloModel = soloModel,
             scratch = simScratch,
+            soloPredTable = soloPredTable,
           )
         val trajectory = result.trajectories[0]
         val samples =
@@ -627,6 +655,7 @@ object MultiplayerRlTrainer {
     config: MultiplayerRlConfig,
     executor: ExecutorService?,
     workerScratches: Array<MultiplayerSimScratch>,
+    soloPredTable: FloatArray? = null,
   ): MultiplayerValidationMetrics {
     val evalPolicy =
       SeatPolicy.LearnerMultiplayer(
@@ -643,6 +672,8 @@ object MultiplayerRlTrainer {
         opponentForPair = { cleanSoloPolicy },
         pairCount = config.valPairedGames2p / 2,
         baseSeed = mixSeed(config.seed, SALT_VAL_2P_SOLO),
+        soloModel = soloModel,
+        soloPredTable = soloPredTable,
         workerCount = config.workerCount,
         executor = executor,
         workerScratches = workerScratches,
@@ -654,6 +685,8 @@ object MultiplayerRlTrainer {
         baselinePolicy = cleanSoloPolicy,
         quartetCount = config.valPairedGames4p / 4,
         baseSeed = mixSeed(config.seed, SALT_VAL_4P_SOLO),
+        soloModel = soloModel,
+        soloPredTable = soloPredTable,
         workerCount = config.workerCount,
         executor = executor,
         workerScratches = workerScratches,
@@ -668,6 +701,8 @@ object MultiplayerRlTrainer {
         },
         pairCount = config.valPairedGames2p / 2,
         baseSeed = mixSeed(config.seed, SALT_VAL_2P_ADV),
+        soloModel = soloModel,
+        soloPredTable = soloPredTable,
         workerCount = config.workerCount,
         executor = executor,
         workerScratches = workerScratches,
@@ -690,6 +725,8 @@ object MultiplayerRlTrainer {
     opponentForPair: (pairIndex: Int) -> SeatPolicy,
     pairCount: Int,
     baseSeed: Long,
+    soloModel: MlpModel,
+    soloPredTable: FloatArray?,
     workerCount: Int,
     executor: ExecutorService?,
     workerScratches: Array<MultiplayerSimScratch>,
@@ -708,13 +745,17 @@ object MultiplayerRlTrainer {
           MultiplayerGameSimulator.simulateGame(
             gameSeed = pairSeed,
             policies = listOf(candidatePolicy, opp),
+            featureSoloModel = soloModel,
             scratch = simScratch,
+            soloPredTable = soloPredTable,
           )
         val resB =
           MultiplayerGameSimulator.simulateGame(
             gameSeed = pairSeed,
             policies = listOf(opp, candidatePolicy),
+            featureSoloModel = soloModel,
             scratch = simScratch,
+            soloPredTable = soloPredTable,
           )
         pairRewards[k] = resA.terminalRewards[0].toDouble() + resB.terminalRewards[1].toDouble()
       }
@@ -732,6 +773,8 @@ object MultiplayerRlTrainer {
     baselinePolicy: SeatPolicy,
     quartetCount: Int,
     baseSeed: Long,
+    soloModel: MlpModel,
+    soloPredTable: FloatArray?,
     workerCount: Int,
     executor: ExecutorService?,
     workerScratches: Array<MultiplayerSimScratch>,
@@ -752,7 +795,9 @@ object MultiplayerRlTrainer {
             MultiplayerGameSimulator.simulateGame(
               gameSeed = quartetSeed,
               policies = policies,
+              featureSoloModel = soloModel,
               scratch = simScratch,
+              soloPredTable = soloPredTable,
             )
           qSum += res.terminalRewards[seat].toDouble()
         }

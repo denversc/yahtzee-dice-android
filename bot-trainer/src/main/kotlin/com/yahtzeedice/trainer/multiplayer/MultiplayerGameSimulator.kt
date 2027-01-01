@@ -5,6 +5,7 @@ import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.expert.DeepSetsScratch
 import com.yahtzeedice.app.bot.expert.DeepSetsValueModel
 import com.yahtzeedice.app.bot.expert.ExpertTurnEvaluator
+import com.yahtzeedice.app.bot.expert.ExpertTurnScratch
 import com.yahtzeedice.app.bot.expert.MlpModel
 import com.yahtzeedice.app.bot.expert.MultiplayerEvalScratch
 import com.yahtzeedice.app.bot.expert.MultiplayerFeatures
@@ -142,6 +143,7 @@ class MultiplayerSimScratch {
   internal val held: BooleanArray = BooleanArray(YahtzeeDiceMath.DICE_COUNT)
   internal val diceListView: List<Int> = IntArrayListView(dice)
   internal val heldListView: List<Boolean> = BooleanArrayListView(held)
+  internal val turnScratch: ExpertTurnScratch = ExpertTurnScratch()
 
   private val soloScratches: IdentityHashMap<MlpModel, SoloEvalScratch> = IdentityHashMap()
   private val multiScratches:
@@ -318,6 +320,9 @@ object MultiplayerGameSimulator {
    *   when [trackedSeats] tracks at least one seat; inferred from [policies] if omitted.
    * @param scratch Optional per-worker [MultiplayerSimScratch] to eliminate hot-loop allocations.
    * @param recordScorecards When `true`, populates [SimulatedGameResult.perCategoryScores].
+   * @param soloPredTable Optional precomputed O(1) solo remaining-value table (length
+   *   [ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE]) matching `featureSoloModel` (or the inferred solo
+   *   model in [policies]) to avoid repeated `V_solo` MLP evaluations.
    */
   fun simulateGame(
     gameSeed: Long,
@@ -326,6 +331,7 @@ object MultiplayerGameSimulator {
     featureSoloModel: MlpModel? = null,
     scratch: MultiplayerSimScratch? = null,
     recordScorecards: Boolean = false,
+    soloPredTable: FloatArray? = null,
   ): SimulatedGameResult =
     simulateGameInternal(
       gameSeed = gameSeed,
@@ -334,6 +340,7 @@ object MultiplayerGameSimulator {
       featureSoloModel = featureSoloModel,
       scratch = scratch,
       recordScorecards = recordScorecards,
+      soloPredTable = soloPredTable,
       listener = null,
     )
 
@@ -344,11 +351,17 @@ object MultiplayerGameSimulator {
     featureSoloModel: MlpModel? = null,
     scratch: MultiplayerSimScratch? = null,
     recordScorecards: Boolean = false,
+    soloPredTable: FloatArray? = null,
     listener: TurnStepListener? = null,
   ): SimulatedGameResult {
     val playerCount = policies.size
     require(playerCount in TopHeavyRewards.MIN_PLAYERS..YahtzeeRules.MAX_PLAYERS) {
       "playerCount must be in ${TopHeavyRewards.MIN_PLAYERS}..${YahtzeeRules.MAX_PLAYERS}, got $playerCount"
+    }
+    if (soloPredTable != null) {
+      require(soloPredTable.size == ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE) {
+        "soloPredTable length (${soloPredTable.size}) != ${ExpertTurnEvaluator.SOLO_PRED_TABLE_SIZE}"
+      }
     }
     var anyTracked = false
     if (trackedSeats != null) {
@@ -405,15 +418,19 @@ object MultiplayerGameSimulator {
 
     val initialSoloRem =
       if (effectiveFeatureSoloModel != null) {
-        val soloScratch = sim.soloScratchFor(effectiveFeatureSoloModel)
-        ExpertTurnEvaluator.predictSoloRemaining(
-          soloModel = effectiveFeatureSoloModel,
-          openMask = YahtzeeDiceMath.ALL_OPEN_MASK,
-          cappedUpper = 0,
-          featureBuf = soloScratch.featureBuf,
-          scratchA = soloScratch.mlpScratchA,
-          scratchB = soloScratch.mlpScratchB,
-        )
+        if (soloPredTable != null) {
+          soloPredTable[(YahtzeeDiceMath.ALL_OPEN_MASK shl 6) or 0]
+        } else {
+          val soloScratch = sim.soloScratchFor(effectiveFeatureSoloModel)
+          ExpertTurnEvaluator.predictSoloRemaining(
+            soloModel = effectiveFeatureSoloModel,
+            openMask = YahtzeeDiceMath.ALL_OPEN_MASK,
+            cappedUpper = 0,
+            featureBuf = soloScratch.featureBuf,
+            scratchA = soloScratch.mlpScratchA,
+            scratchB = soloScratch.mlpScratchB,
+          )
+        }
       } else {
         0f
       }
@@ -483,14 +500,28 @@ object MultiplayerGameSimulator {
               )
             }
             is SeatPolicy.SoloExpectedScore -> {
-              val soloScratch = sim.soloScratchFor(policy.soloModel)
-              val outcomeValues =
-                ExpertTurnEvaluator.soloOutcomeTable(
-                  openMask = openMask[p],
-                  cappedUpper = cappedUpper[p],
-                  soloModel = policy.soloModel,
-                  scratch = soloScratch,
-                )
+              val turnScratch: ExpertTurnScratch
+              val outcomeValues: FloatArray
+              if (soloPredTable != null && policy.soloModel === effectiveFeatureSoloModel) {
+                turnScratch = sim.turnScratch
+                outcomeValues =
+                  ExpertTurnEvaluator.soloOutcomeTable(
+                    openMask = openMask[p],
+                    cappedUpper = cappedUpper[p],
+                    soloPredTable = soloPredTable,
+                    outcomeValues = turnScratch.outcomeValues,
+                  )
+              } else {
+                val soloScratch = sim.soloScratchFor(policy.soloModel)
+                turnScratch = soloScratch.turnScratch
+                outcomeValues =
+                  ExpertTurnEvaluator.soloOutcomeTable(
+                    openMask = openMask[p],
+                    cappedUpper = cappedUpper[p],
+                    soloModel = policy.soloModel,
+                    scratch = soloScratch,
+                  )
+              }
               if (policy.noiseStdPoints > 0f) {
                 addOutcomeNoise(
                   openMask = openMask[p],
@@ -504,7 +535,7 @@ object MultiplayerGameSimulator {
                 round = round,
                 openMask = openMask[p],
                 outcomeValues = outcomeValues,
-                turnScratch = soloScratch.turnScratch,
+                turnScratch = turnScratch,
                 allowEpsilonRandom = false,
                 epsilonRandomAction = 0f,
                 dice = dice,
@@ -536,16 +567,29 @@ object MultiplayerGameSimulator {
                 YahtzeeDiceMath.openCountTable[openMask[p]] == 1 &&
                   areAllOpponentsComplete(p, playerCount, openMask)
               val outcomeValues =
-                ExpertTurnEvaluator.multiplayerOutcomeTable(
-                  openMask = openMask[p],
-                  cappedUpper = cappedUpper[p],
-                  grandTotal = grandTotal[p],
-                  opponents = oppSnapshotsBuf,
-                  oppCount = oppCount,
-                  soloModel = policy.soloModel,
-                  multiModel = policy.multiModel,
-                  scratch = multiScratch,
-                )
+                if (soloPredTable != null && policy.soloModel === effectiveFeatureSoloModel) {
+                  ExpertTurnEvaluator.multiplayerOutcomeTable(
+                    openMask = openMask[p],
+                    cappedUpper = cappedUpper[p],
+                    grandTotal = grandTotal[p],
+                    opponents = oppSnapshotsBuf,
+                    oppCount = oppCount,
+                    soloPredTable = soloPredTable,
+                    multiModel = policy.multiModel,
+                    scratch = multiScratch,
+                  )
+                } else {
+                  ExpertTurnEvaluator.multiplayerOutcomeTable(
+                    openMask = openMask[p],
+                    cappedUpper = cappedUpper[p],
+                    grandTotal = grandTotal[p],
+                    opponents = oppSnapshotsBuf,
+                    oppCount = oppCount,
+                    soloModel = policy.soloModel,
+                    multiModel = policy.multiModel,
+                    scratch = multiScratch,
+                  )
+                }
               if (!isExactTerminal && policy.explorationNoise > 0f) {
                 addOutcomeNoise(
                   openMask = openMask[p],
@@ -600,6 +644,8 @@ object MultiplayerGameSimulator {
           val nextSoloRem =
             if (openMask[p] == 0) {
               0f
+            } else if (soloPredTable != null) {
+              soloPredTable[(openMask[p] shl 6) or cappedUpper[p]]
             } else {
               val soloScratch = sim.soloScratchFor(effectiveFeatureSoloModel)
               ExpertTurnEvaluator.predictSoloRemaining(
@@ -772,7 +818,7 @@ object MultiplayerGameSimulator {
     round: Int,
     openMask: Int,
     outcomeValues: FloatArray,
-    turnScratch: com.yahtzeedice.app.bot.expert.ExpertTurnScratch,
+    turnScratch: ExpertTurnScratch,
     allowEpsilonRandom: Boolean,
     epsilonRandomAction: Float,
     dice: IntArray,

@@ -87,17 +87,39 @@ class DenseLayer(
 
   /**
    * Computes `output[0 until outDim] = activation(W * input[0 until inDim] + b)` with zero allocs.
+   *
+   * Uses a deterministic 4-way unrolled dot product matching `TrainableDenseLayer.forward`
+   * bit-for-bit.
    */
   fun forward(input: FloatArray, output: FloatArray) {
     require(input !== output) { "input and output buffers must not alias" }
     require(input.size >= inDim) { "input length (${input.size}) < inDim ($inDim)" }
     require(output.size >= outDim) { "output length (${output.size}) < outDim ($outDim)" }
+    val weights = this.weights
+    val biases = this.biases
+    val inDim = this.inDim
+    val outDim = this.outDim
+    val inDim4 = inDim and 3.inv()
     var rowOffset = 0
     for (o in 0 until outDim) {
-      var acc = biases[o]
-      for (i in 0 until inDim) {
-        acc += weights[rowOffset + i] * input[i]
+      var acc0 = 0f
+      var acc1 = 0f
+      var acc2 = 0f
+      var acc3 = 0f
+      var i = 0
+      while (i < inDim4) {
+        val base = rowOffset + i
+        acc0 += weights[base] * input[i]
+        acc1 += weights[base + 1] * input[i + 1]
+        acc2 += weights[base + 2] * input[i + 2]
+        acc3 += weights[base + 3] * input[i + 3]
+        i += 4
       }
+      while (i < inDim) {
+        acc0 += weights[rowOffset + i] * input[i]
+        i += 1
+      }
+      val acc = biases[o] + ((acc0 + acc1) + (acc2 + acc3))
       output[o] = activation.apply(acc)
       rowOffset += inDim
     }

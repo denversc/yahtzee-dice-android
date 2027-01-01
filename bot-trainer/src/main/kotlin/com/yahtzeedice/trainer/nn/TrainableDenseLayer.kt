@@ -97,7 +97,8 @@ class TrainableDenseLayer(
    * Forward pass recording both pre-activation ([preActOut]) and post-activation ([postActOut])
    * vectors with zero allocations.
    *
-   * Uses the exact same float accumulation order as [DenseLayer.forward] for bit-identical parity.
+   * Uses the exact same 4-way unrolled float accumulation order as [DenseLayer.forward] for
+   * bit-identical parity.
    */
   fun forward(input: FloatArray, preActOut: FloatArray, postActOut: FloatArray) {
     require(input !== preActOut) { "input and preActOut must not alias" }
@@ -108,12 +109,31 @@ class TrainableDenseLayer(
     require(postActOut.size >= outDim) {
       "postActOut length (${postActOut.size}) < outDim ($outDim)"
     }
+    val weights = this.weights
+    val biases = this.biases
+    val inDim = this.inDim
+    val outDim = this.outDim
+    val inDim4 = inDim and 3.inv()
     var rowOffset = 0
     for (o in 0 until outDim) {
-      var acc = biases[o]
-      for (i in 0 until inDim) {
-        acc += weights[rowOffset + i] * input[i]
+      var acc0 = 0f
+      var acc1 = 0f
+      var acc2 = 0f
+      var acc3 = 0f
+      var i = 0
+      while (i < inDim4) {
+        val base = rowOffset + i
+        acc0 += weights[base] * input[i]
+        acc1 += weights[base + 1] * input[i + 1]
+        acc2 += weights[base + 2] * input[i + 2]
+        acc3 += weights[base + 3] * input[i + 3]
+        i += 4
       }
+      while (i < inDim) {
+        acc0 += weights[rowOffset + i] * input[i]
+        i += 1
+      }
+      val acc = biases[o] + ((acc0 + acc1) + (acc2 + acc3))
       preActOut[o] = acc
       postActOut[o] = activation.apply(acc)
       rowOffset += inDim
@@ -128,12 +148,31 @@ class TrainableDenseLayer(
     require(input !== output) { "input and output buffers must not alias" }
     require(input.size >= inDim) { "input length (${input.size}) < inDim ($inDim)" }
     require(output.size >= outDim) { "output length (${output.size}) < outDim ($outDim)" }
+    val weights = this.weights
+    val biases = this.biases
+    val inDim = this.inDim
+    val outDim = this.outDim
+    val inDim4 = inDim and 3.inv()
     var rowOffset = 0
     for (o in 0 until outDim) {
-      var acc = biases[o]
-      for (i in 0 until inDim) {
-        acc += weights[rowOffset + i] * input[i]
+      var acc0 = 0f
+      var acc1 = 0f
+      var acc2 = 0f
+      var acc3 = 0f
+      var i = 0
+      while (i < inDim4) {
+        val base = rowOffset + i
+        acc0 += weights[base] * input[i]
+        acc1 += weights[base + 1] * input[i + 1]
+        acc2 += weights[base + 2] * input[i + 2]
+        acc3 += weights[base + 3] * input[i + 3]
+        i += 4
       }
+      while (i < inDim) {
+        acc0 += weights[rowOffset + i] * input[i]
+        i += 1
+      }
+      val acc = biases[o] + ((acc0 + acc1) + (acc2 + acc3))
       output[o] = activation.apply(acc)
       rowOffset += inDim
     }
@@ -180,6 +219,10 @@ class TrainableDenseLayer(
       gradInputOut.fill(0f, 0, inDim)
     }
 
+    val weights = this.weights
+    val inDim = this.inDim
+    val outDim = this.outDim
+    val inDim4 = inDim and 3.inv()
     var rowOffset = 0
     for (o in 0 until outDim) {
       val delta =
@@ -191,13 +234,38 @@ class TrainableDenseLayer(
       gradBAccum[o] += delta
       if (delta != 0f) {
         if (gradInputOut != null) {
-          for (i in 0 until inDim) {
-            gradWAccum[rowOffset + i] += delta * input[i]
-            gradInputOut[i] += weights[rowOffset + i] * delta
+          var i = 0
+          while (i < inDim4) {
+            val base = rowOffset + i
+            gradWAccum[base] += delta * input[i]
+            gradWAccum[base + 1] += delta * input[i + 1]
+            gradWAccum[base + 2] += delta * input[i + 2]
+            gradWAccum[base + 3] += delta * input[i + 3]
+            gradInputOut[i] += weights[base] * delta
+            gradInputOut[i + 1] += weights[base + 1] * delta
+            gradInputOut[i + 2] += weights[base + 2] * delta
+            gradInputOut[i + 3] += weights[base + 3] * delta
+            i += 4
+          }
+          while (i < inDim) {
+            val idx = rowOffset + i
+            gradWAccum[idx] += delta * input[i]
+            gradInputOut[i] += weights[idx] * delta
+            i += 1
           }
         } else {
-          for (i in 0 until inDim) {
+          var i = 0
+          while (i < inDim4) {
+            val base = rowOffset + i
+            gradWAccum[base] += delta * input[i]
+            gradWAccum[base + 1] += delta * input[i + 1]
+            gradWAccum[base + 2] += delta * input[i + 2]
+            gradWAccum[base + 3] += delta * input[i + 3]
+            i += 4
+          }
+          while (i < inDim) {
             gradWAccum[rowOffset + i] += delta * input[i]
+            i += 1
           }
         }
       }

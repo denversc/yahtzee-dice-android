@@ -25,6 +25,7 @@ import com.yahtzeedice.app.engine.YahtzeeRules
 import com.yahtzeedice.trainer.nn.DeterministicRng
 import com.yahtzeedice.trainer.nn.TrainableDeepSets
 import com.yahtzeedice.trainer.nn.TrainableMlp
+import com.yahtzeedice.trainer.solo.precomputeSoloPredTable
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -1131,5 +1132,166 @@ class MultiplayerRlTrainerTest {
     shouldThrow<IllegalArgumentException> {
       MultiplayerRlConfig.SMOKE.copy(warmStartMinLr = 1e-2f, warmStartMaxLr = 1e-3f)
     }
+
+    val thorough = MultiplayerRlConfig.THOROUGH
+    thorough.warmStartGames shouldBe 60_000
+    thorough.warmStartEpochs shouldBe 14
+    thorough.rlIterations shouldBe 20
+    thorough.gamesPerIteration shouldBe 14_000
+    thorough.replayWindowIterations shouldBe 4
+    thorough.epochsPerIteration shouldBe 3
+    thorough.valEveryIters shouldBe 2
+    thorough.valPairedGames2p shouldBe 1_000
+    thorough.valPairedGames4p shouldBe 500
+    thorough.workerCount shouldBe Runtime.getRuntime().availableProcessors().coerceIn(1, 64)
+  }
+
+  @Test
+  fun precomputedSoloPredTableMatchesDirectSoloModelBitForBitInSimulatorAndTrainer() {
+    val soloModel = createTestSoloModel(seed = 12345L)
+    val multiModel = createTestMultiModel(seed = 67890L)
+    val soloPredTable = precomputeSoloPredTable(soloModel, workerCount = 4)
+
+    // 1. Direct game simulation across 2P, 4P, and 6P with heterogeneous seat policies.
+    val tables =
+      listOf(
+        listOf(
+          SeatPolicy.LearnerMultiplayer(multiModel, soloModel, explorationNoise = 0.02f),
+          SeatPolicy.SoloExpectedScore(soloModel, noiseStdPoints = 0f),
+        ),
+        listOf(
+          SeatPolicy.LearnerMultiplayer(multiModel, soloModel, epsilonRandomAction = 0.05f),
+          SeatPolicy.SoloExpectedScore(soloModel, noiseStdPoints = 8f),
+          MixedOpponentPool.advancedPolicy(BotTemperament.BALANCED),
+          SeatPolicy.SoloExpectedScore(soloModel, noiseStdPoints = 0f),
+        ),
+        listOf(
+          SeatPolicy.LearnerMultiplayer(multiModel, soloModel),
+          SeatPolicy.SoloExpectedScore(soloModel, noiseStdPoints = 3f),
+          MixedOpponentPool.advancedPolicy(BotTemperament.AGGRESSIVE),
+          MixedOpponentPool.intermediatePolicy(BotTemperament.CONSERVATIVE),
+          MixedOpponentPool.BEGINNER_POLICY,
+          MixedOpponentPool.MONKEY_POLICY,
+        ),
+      )
+
+    for ((idx, policies) in tables.withIndex()) {
+      val tracked = BooleanArray(policies.size) { true }
+      val seed = 42_000L + idx
+      val direct =
+        MultiplayerGameSimulator.simulateGame(
+          gameSeed = seed,
+          policies = policies,
+          trackedSeats = tracked,
+          featureSoloModel = soloModel,
+          soloPredTable = null,
+        )
+      val cached =
+        MultiplayerGameSimulator.simulateGame(
+          gameSeed = seed,
+          policies = policies,
+          trackedSeats = tracked,
+          featureSoloModel = soloModel,
+          soloPredTable = soloPredTable,
+        )
+
+      cached.finalScores.contentEquals(direct.finalScores).shouldBeTrue()
+      cached.terminalRewards.contentEquals(direct.terminalRewards).shouldBeTrue()
+      cached.trajectories.size shouldBe direct.trajectories.size
+      for (t in direct.trajectories.indices) {
+        val a = direct.trajectories[t]
+        val b = cached.trajectories[t]
+        b.seatIndex shouldBe a.seatIndex
+        b.finalScore shouldBe a.finalScore
+        b.terminalReward.toRawBits() shouldBe a.terminalReward.toRawBits()
+        b.afterstates.size shouldBe a.afterstates.size
+        for (s in a.afterstates.indices) {
+          b.afterstates[s].selfFeatures.contentEquals(a.afterstates[s].selfFeatures).shouldBeTrue()
+          b.afterstates[s]
+            .globalFeatures
+            .contentEquals(a.afterstates[s].globalFeatures)
+            .shouldBeTrue()
+          for (k in 0 until a.afterstates[s].oppCount) {
+            b.afterstates[s]
+              .oppFeatures[k]
+              .contentEquals(a.afterstates[s].oppFeatures[k])
+              .shouldBeTrue()
+          }
+        }
+      }
+    }
+
+    // 2. Batch simulation and paired validation parity.
+    val pool =
+      MixedOpponentPool(
+        soloModel = soloModel,
+        leagueCheckpoints = listOf(createTestMultiModel(seed = 54321L)),
+        currentModel = multiModel,
+      )
+    val learnerPolicy =
+      SeatPolicy.LearnerMultiplayer(
+        multiModel = multiModel,
+        soloModel = soloModel,
+        explorationNoise = 0.015f,
+        epsilonRandomAction = 0.03f,
+      )
+    val directSamples =
+      MultiplayerRlTrainer.simulateBatchGames(
+        gameCount = 16,
+        baseSeed = 808_080L,
+        pool = pool,
+        learnerPolicy = learnerPolicy,
+        soloModel = soloModel,
+        targetModel = multiModel,
+        tdLambda = 0.7f,
+        workerCount = 2,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = null,
+      )
+    val tableSamples =
+      MultiplayerRlTrainer.simulateBatchGames(
+        gameCount = 16,
+        baseSeed = 808_080L,
+        pool = pool,
+        learnerPolicy = learnerPolicy,
+        soloModel = soloModel,
+        targetModel = multiModel,
+        tdLambda = 0.7f,
+        workerCount = 2,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = soloPredTable,
+      )
+    tableSamples.size shouldBe directSamples.size
+    for (i in directSamples.indices) {
+      tableSamples[i].target.toRawBits() shouldBe directSamples[i].target.toRawBits()
+      tableSamples[i].selfFeatures.contentEquals(directSamples[i].selfFeatures).shouldBeTrue()
+      tableSamples[i].globalFeatures.contentEquals(directSamples[i].globalFeatures).shouldBeTrue()
+    }
+
+    val valConfig = MultiplayerRlConfig.SMOKE.copy(workerCount = 2)
+    val directVal =
+      MultiplayerRlTrainer.evaluateValidation(
+        candidateModel = multiModel,
+        soloModel = soloModel,
+        config = valConfig,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = null,
+      )
+    val tableVal =
+      MultiplayerRlTrainer.evaluateValidation(
+        candidateModel = multiModel,
+        soloModel = soloModel,
+        config = valConfig,
+        executor = null,
+        workerScratches = Array(2) { MultiplayerSimScratch() },
+        soloPredTable = soloPredTable,
+      )
+    tableVal.val2pVsSolo.toBits() shouldBe directVal.val2pVsSolo.toBits()
+    tableVal.val4pVsSolo.toBits() shouldBe directVal.val4pVsSolo.toBits()
+    tableVal.val2pVsAdv.toBits() shouldBe directVal.val2pVsAdv.toBits()
+    tableVal.compositeScore.toBits() shouldBe directVal.compositeScore.toBits()
   }
 }
