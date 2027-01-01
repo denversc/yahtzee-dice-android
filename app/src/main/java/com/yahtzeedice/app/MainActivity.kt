@@ -147,12 +147,17 @@ private fun YahtzeeApp(
                   onBotIntelligenceChange = viewModel::updateSetupBotIntelligence,
                   onColorChange = viewModel::updateSetupPlayerColor,
                   onMovePlayer = viewModel::moveSetupPlayer,
-                  onAddGuest = viewModel::addSetupGuest,
-                  onAddProfile = viewModel::addSetupProfile,
-                  onCreateAndAddProfile = { name, colorIndex ->
-                    viewModel.createAndAddHumanProfile(name = name, colorIndex = colorIndex)
-                  },
+                  onAddHuman = viewModel::addSetupHuman,
                   onAddBot = viewModel::addSetupBot,
+                  onReplaceWithProfile = viewModel::replaceSetupPlayerWithProfile,
+                  onCreateAndReplaceWithProfile = { index, name, colorIndex, onResult ->
+                    viewModel.createAndReplaceSetupPlayerWithProfile(
+                      index = index,
+                      name = name,
+                      colorIndex = colorIndex,
+                      onResult = onResult,
+                    )
+                  },
                   onRemovePlayer = viewModel::removeSetupPlayer,
                   onStartGame = viewModel::startGameFromSetup,
                   onCancel = viewModel::cancelSetup,

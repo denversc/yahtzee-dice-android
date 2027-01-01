@@ -241,4 +241,65 @@ class SetupPlayersTest {
       listOf(SetupPlayer("Bot 1", PlayerType.Bot(BotIntelligence.MONKEY)))
     SetupPlayers.removePlayer(pair, 1) shouldBe listOf(SetupPlayer("Alice"))
   }
+
+  @Test
+  fun updateNameIgnoresProfilePlayers() {
+    val players =
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0, profileId = null),
+        SetupPlayer("Alice", PlayerType.Human, colorIndex = 1, profileId = 42L),
+      )
+    assertSame(players, SetupPlayers.updateName(players, 1, "Alicia"))
+    SetupPlayers.updateName(players, 0, "Bob")[0].name shouldBe "Bob"
+  }
+
+  @Test
+  fun isDefaultHumanNameMatchesOnlyPositiveDefaultPlayerNames() {
+    SetupPlayers.isDefaultHumanName("Player 1") shouldBe true
+    SetupPlayers.isDefaultHumanName("  Player 12 ") shouldBe true
+    SetupPlayers.isDefaultHumanName("Player 0") shouldBe false
+    SetupPlayers.isDefaultHumanName("Player 01") shouldBe false
+    SetupPlayers.isDefaultHumanName("Player") shouldBe false
+    SetupPlayers.isDefaultHumanName("Alice") shouldBe false
+    SetupPlayers.isDefaultHumanName("Player 1a") shouldBe false
+  }
+
+  @Test
+  fun replaceWithProfileConvertsGuestRejectsBotsAndDuplicates() {
+    val players =
+      listOf(
+        SetupPlayer("Player 1", PlayerType.Human, colorIndex = 0, profileId = null),
+        SetupPlayer(
+          "Bot 1",
+          PlayerType.Bot(BotIntelligence.EXPERT),
+          colorIndex = 1,
+          profileId = 99L,
+        ),
+        SetupPlayer("Alice", PlayerType.Human, colorIndex = 2, profileId = 10L),
+      )
+    val oversized = "B".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH + 10)
+    val replaced =
+      SetupPlayers.replaceWithProfile(
+        players = players,
+        index = 0,
+        name = oversized,
+        profileId = 20L,
+        colorIndex = -1,
+      )
+    replaced[0] shouldBe
+      SetupPlayer(
+        name = "B".repeat(SetupPlayers.MAX_PLAYER_NAME_LENGTH),
+        type = PlayerType.Human,
+        colorIndex = SetupPlayers.COLOR_SLOT_COUNT - 1,
+        profileId = 20L,
+      )
+    replaced[1] shouldBe players[1]
+    replaced[2] shouldBe players[2]
+
+    // Rejects bots, duplicate profile IDs on other rows, and out-of-bounds indices.
+    assertSame(players, SetupPlayers.replaceWithProfile(players, 1, "Bob", 20L, 3))
+    assertSame(players, SetupPlayers.replaceWithProfile(players, 0, "Alice", 10L, 3))
+    assertSame(players, SetupPlayers.replaceWithProfile(players, -1, "Bob", 20L, 3))
+    assertSame(players, SetupPlayers.replaceWithProfile(players, 5, "Bob", 20L, 3))
+  }
 }

@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Check
@@ -26,7 +28,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -76,20 +79,18 @@ internal fun PlayerSetupRow(
   player: SetupPlayer,
   canReorder: Boolean,
   isDragging: Boolean,
-  stackTierChipBelow: Boolean,
+  stackControlsBelow: Boolean,
   focusRequester: FocusRequester,
-  autoFocusAndSelectAll: Boolean,
-  onAutoFocusHandled: () -> Unit,
   onNextFocus: () -> Unit,
   onDoneFocus: () -> Unit,
   onNameChange: (String) -> Unit,
-  onBotIntelligenceChange: (BotIntelligence) -> Unit,
+  onBotClick: () -> Unit,
+  onSwitchToProfile: () -> Unit,
   onColorChange: (Int) -> Unit,
   onRemove: () -> Unit,
   modifier: Modifier = Modifier,
   dragHandleModifier: Modifier = Modifier,
 ) {
-  var menuExpanded by remember { mutableStateOf(false) }
   var colorMenuExpanded by remember { mutableStateOf(false) }
   val tier = player.botIntelligence
   val colorDescription = stringResource(R.string.cd_setup_player_color, index + 1)
@@ -114,38 +115,47 @@ internal fun PlayerSetupRow(
       Spacer(modifier = Modifier.width(4.dp))
     }
 
-    if (tier != null) {
-      BotSetupCard(
-        tier = tier,
-        colorIndex = player.colorIndex,
-        colorContentDescription = colorDescription,
-        colorMenuExpanded = colorMenuExpanded,
-        onColorMenuExpandChange = { colorMenuExpanded = it },
-        onColorSelect = onColorChange,
-        stackTierChipBelow = stackTierChipBelow,
-        expanded = menuExpanded,
-        onExpandChange = { menuExpanded = it },
-        onSelect = onBotIntelligenceChange,
-        modifier = Modifier.weight(1f),
-      )
-    } else {
-      HumanSetupField(
-        name = player.name,
-        isSavedProfile = player.profileId != null,
-        colorIndex = player.colorIndex,
-        colorContentDescription = colorDescription,
-        colorMenuExpanded = colorMenuExpanded,
-        onColorMenuExpandChange = { colorMenuExpanded = it },
-        onColorSelect = onColorChange,
-        isLast = isLast,
-        focusRequester = focusRequester,
-        autoFocusAndSelectAll = autoFocusAndSelectAll,
-        onAutoFocusHandled = onAutoFocusHandled,
-        onNextFocus = onNextFocus,
-        onDoneFocus = onDoneFocus,
-        onNameChange = onNameChange,
-        modifier = Modifier.weight(1f),
-      )
+    when {
+      tier != null ->
+        BotSetupCard(
+          tier = tier,
+          colorIndex = player.colorIndex,
+          colorContentDescription = colorDescription,
+          colorMenuExpanded = colorMenuExpanded,
+          onColorMenuExpandChange = { colorMenuExpanded = it },
+          onColorSelect = onColorChange,
+          stackTierChipBelow = stackControlsBelow,
+          onClick = onBotClick,
+          modifier = Modifier.weight(1f),
+        )
+      player.profileId != null ->
+        ProfileSetupCard(
+          name = player.name,
+          colorIndex = player.colorIndex,
+          colorContentDescription = colorDescription,
+          colorMenuExpanded = colorMenuExpanded,
+          onColorMenuExpandChange = { colorMenuExpanded = it },
+          onColorSelect = onColorChange,
+          modifier = Modifier.weight(1f),
+        )
+      else ->
+        HumanSetupField(
+          index = index,
+          name = player.name,
+          colorIndex = player.colorIndex,
+          colorContentDescription = colorDescription,
+          colorMenuExpanded = colorMenuExpanded,
+          onColorMenuExpandChange = { colorMenuExpanded = it },
+          onColorSelect = onColorChange,
+          stackProfilePillBelow = stackControlsBelow,
+          isLast = isLast,
+          focusRequester = focusRequester,
+          onNextFocus = onNextFocus,
+          onDoneFocus = onDoneFocus,
+          onNameChange = onNameChange,
+          onSwitchToProfile = onSwitchToProfile,
+          modifier = Modifier.weight(1f),
+        )
     }
 
     IconButton(
@@ -169,23 +179,24 @@ internal fun PlayerSetupRow(
 
 @Composable
 private fun HumanSetupField(
+  index: Int,
   name: String,
-  isSavedProfile: Boolean,
   colorIndex: Int,
   colorContentDescription: String,
   colorMenuExpanded: Boolean,
   onColorMenuExpandChange: (Boolean) -> Unit,
   onColorSelect: (Int) -> Unit,
+  stackProfilePillBelow: Boolean,
   isLast: Boolean,
   focusRequester: FocusRequester,
-  autoFocusAndSelectAll: Boolean,
-  onAutoFocusHandled: () -> Unit,
   onNextFocus: () -> Unit,
   onDoneFocus: () -> Unit,
   onNameChange: (String) -> Unit,
+  onSwitchToProfile: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var textFieldValue by remember { mutableStateOf(TextFieldValue(text = name)) }
+  val switchDescription = stringResource(R.string.cd_setup_switch_to_profile, index + 1)
 
   LaunchedEffect(name) {
     if (name != textFieldValue.text) {
@@ -197,58 +208,143 @@ private fun HumanSetupField(
     }
   }
 
-  LaunchedEffect(autoFocusAndSelectAll) {
-    if (autoFocusAndSelectAll) {
-      textFieldValue = TextFieldValue(text = name, selection = TextRange(0, name.length))
-      focusRequester.requestFocus()
-      onAutoFocusHandled()
-    }
-  }
-
-  OutlinedTextField(
-    value = textFieldValue,
-    onValueChange = { updated ->
-      textFieldValue = updated
-      if (updated.text != name) {
-        onNameChange(updated.text)
-      }
-    },
-    singleLine = true,
-    leadingIcon =
-      if (isSavedProfile) {
-        {
-          Icon(
-            imageVector = Icons.Rounded.Person,
-            contentDescription = stringResource(R.string.cd_saved_profile),
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
+  Column(
+    verticalArrangement = Arrangement.spacedBy(if (stackProfilePillBelow) 0.dp else 6.dp),
+    modifier = modifier,
+  ) {
+    OutlinedTextField(
+      value = textFieldValue,
+      onValueChange = { updated ->
+        textFieldValue = updated
+        if (updated.text != name) {
+          onNameChange(updated.text)
+        }
+      },
+      singleLine = true,
+      trailingIcon = {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.padding(end = 6.dp),
+        ) {
+          if (!stackProfilePillBelow) {
+            ProfileSwitchPill(
+              contentDescription = switchDescription,
+              onClick = onSwitchToProfile,
+            )
+          }
+          PlayerColorSwatchButton(
+            selectedColorIndex = colorIndex,
+            contentDescription = colorContentDescription,
+            expanded = colorMenuExpanded,
+            onExpandChange = onColorMenuExpandChange,
+            onSelectColor = onColorSelect,
           )
         }
-      } else {
-        null
       },
-    trailingIcon = {
+      keyboardOptions =
+        KeyboardOptions(
+          capitalization = KeyboardCapitalization.Words,
+          imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+        ),
+      keyboardActions =
+        KeyboardActions(
+          onNext = { onNextFocus() },
+          onDone = { onDoneFocus() },
+        ),
+      modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+    )
+
+    if (stackProfilePillBelow) {
+      ProfileSwitchPill(
+        contentDescription = switchDescription,
+        onClick = onSwitchToProfile,
+        modifier = Modifier.padding(start = 4.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun ProfileSwitchPill(
+  contentDescription: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(99.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = modifier.semantics { this.contentDescription = contentDescription },
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Person,
+        contentDescription = null,
+        modifier = Modifier.size(14.dp),
+      )
+      Text(
+        text = stringResource(R.string.setup_profile_chip_label),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        softWrap = false,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ProfileSetupCard(
+  name: String,
+  colorIndex: Int,
+  colorContentDescription: String,
+  colorMenuExpanded: Boolean,
+  onColorMenuExpandChange: (Boolean) -> Unit,
+  onColorSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val iconSize = 20.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+  Surface(
+    shape = RoundedCornerShape(4.dp),
+    color = Color.Transparent,
+    border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
+    modifier = modifier.heightIn(min = 56.dp),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier =
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Person,
+        contentDescription = stringResource(R.string.cd_saved_profile),
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(iconSize),
+      )
+      Text(
+        text = name,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
       PlayerColorSwatchButton(
         selectedColorIndex = colorIndex,
         contentDescription = colorContentDescription,
         expanded = colorMenuExpanded,
         onExpandChange = onColorMenuExpandChange,
         onSelectColor = onColorSelect,
-        modifier = Modifier.padding(end = 6.dp),
       )
-    },
-    keyboardOptions =
-      KeyboardOptions(
-        capitalization = KeyboardCapitalization.Words,
-        imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
-      ),
-    keyboardActions =
-      KeyboardActions(
-        onNext = { onNextFocus() },
-        onDone = { onDoneFocus() },
-      ),
-    modifier = modifier.focusRequester(focusRequester),
-  )
+    }
+  }
 }
 
 @Composable
@@ -260,17 +356,15 @@ private fun BotSetupCard(
   onColorMenuExpandChange: (Boolean) -> Unit,
   onColorSelect: (Int) -> Unit,
   stackTierChipBelow: Boolean,
-  expanded: Boolean,
-  onExpandChange: (Boolean) -> Unit,
-  onSelect: (BotIntelligence) -> Unit,
+  onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val tierLabel = stringResource(tier.presentation().labelRes)
   val clickDescription = stringResource(R.string.bot_tier_change_description, tierLabel)
   Surface(
-    onClick = { onExpandChange(true) },
+    onClick = onClick,
     shape = RoundedCornerShape(4.dp),
-    color = androidx.compose.ui.graphics.Color.Transparent,
+    color = Color.Transparent,
     border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
     modifier =
       modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
@@ -297,11 +391,12 @@ private fun BotSetupCard(
             onSelectColor = onColorSelect,
           )
         }
-        BotTierSelector(
+        BotTierBadge(
           tier = tier,
-          expanded = expanded,
-          onExpandChange = onExpandChange,
-          onSelect = onSelect,
+          containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+          contentColor = MaterialTheme.colorScheme.onSurface,
+          verticalPadding = 5.dp,
+          showDropdownIcon = true,
         )
       }
     } else {
@@ -316,11 +411,12 @@ private fun BotSetupCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          BotTierSelector(
+          BotTierBadge(
             tier = tier,
-            expanded = expanded,
-            onExpandChange = onExpandChange,
-            onSelect = onSelect,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            verticalPadding = 5.dp,
+            showDropdownIcon = true,
           )
           PlayerColorSwatchButton(
             selectedColorIndex = colorIndex,
@@ -336,7 +432,7 @@ private fun BotSetupCard(
 }
 
 @Composable
-private fun rememberPlayerPalettes() =
+internal fun rememberPlayerPalettes() =
   with(MaterialTheme.colorScheme) {
     val isDark = LocalIsDarkTheme.current
     remember(primary, onPrimary, primaryContainer, onPrimaryContainer, isDark) {
@@ -454,106 +550,6 @@ private fun BotCardLabel(
 }
 
 @Composable
-private fun BotTierSelector(
-  tier: BotIntelligence,
-  expanded: Boolean,
-  onExpandChange: (Boolean) -> Unit,
-  onSelect: (BotIntelligence) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  Box(modifier = modifier) {
-    BotTierBadge(
-      tier = tier,
-      containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-      contentColor = MaterialTheme.colorScheme.onSurface,
-      verticalPadding = 5.dp,
-      showDropdownIcon = true,
-    )
-
-    BotTierDropdownMenu(
-      expanded = expanded,
-      currentTier = tier,
-      onSelect = { selectedTier ->
-        onExpandChange(false)
-        onSelect(selectedTier)
-      },
-      onDismiss = { onExpandChange(false) },
-    )
-  }
-}
-
-@Composable
-private fun BotTierDropdownMenu(
-  expanded: Boolean,
-  currentTier: BotIntelligence,
-  onSelect: (BotIntelligence) -> Unit,
-  onDismiss: () -> Unit,
-) {
-  DropdownMenu(
-    expanded = expanded,
-    onDismissRequest = onDismiss,
-  ) {
-    BotIntelligence.entries.forEach { tier ->
-      val presentation = tier.presentation()
-      BotTierMenuItem(
-        label = stringResource(presentation.labelRes),
-        subtitle = stringResource(presentation.subtitleRes),
-        selected = currentTier == tier,
-        onClick = { onSelect(tier) },
-      )
-    }
-  }
-}
-
-@Composable
-private fun BotTierMenuItem(
-  label: String,
-  subtitle: String,
-  selected: Boolean,
-  onClick: () -> Unit,
-) {
-  DropdownMenuItem(
-    text = {
-      Column(
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.padding(vertical = 2.dp),
-      ) {
-        Text(
-          text = label,
-          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    },
-    leadingIcon = {
-      Icon(
-        imageVector = Icons.Rounded.SmartToy,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-    },
-    trailingIcon =
-      if (selected) {
-        {
-          Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = stringResource(R.string.cd_selected),
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-          )
-        }
-      } else {
-        null
-      },
-    onClick = onClick,
-  )
-}
-
-@Composable
 internal fun AddPlayerButton(
   label: String,
   icon: ImageVector,
@@ -582,49 +578,122 @@ internal fun AddPlayerButton(
 }
 
 @Composable
-internal fun AddBotDifficultyDialog(
+internal fun BotDifficultyDialog(
   onSelect: (BotIntelligence) -> Unit,
   onDismiss: () -> Unit,
+  selectedTier: BotIntelligence? = null,
+  selectedColorIndex: Int? = null,
 ) {
+  val palettes = rememberPlayerPalettes()
+  val previewPalette = selectedColorIndex?.let {
+    palettes[Math.floorMod(it, SetupPlayers.COLOR_SLOT_COUNT)]
+  }
+
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(text = stringResource(R.string.setup_choose_bot_difficulty_title)) },
     text = {
       Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
       ) {
-        BotIntelligence.entries.forEach { tier ->
-          val presentation = tier.presentation()
+        if (selectedTier != null && previewPalette != null) {
           Surface(
-            onClick = { onSelect(tier) },
-            shape = RoundedCornerShape(12.dp),
-            color = androidx.compose.ui.graphics.Color.Transparent,
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-              Icon(
-                imageVector = Icons.Rounded.SmartToy,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
+              BotCardLabel(modifier = Modifier.weight(1f))
+              BotTierBadge(
+                tier = selectedTier,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                verticalPadding = 4.dp,
+                showDropdownIcon = false,
               )
-              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                  text = stringResource(presentation.labelRes),
-                  style = MaterialTheme.typography.bodyLarge,
-                  fontWeight = FontWeight.Medium,
-                  color = MaterialTheme.colorScheme.onSurface,
+              Box(
+                modifier = Modifier.size(18.dp).clip(CircleShape).background(previewPalette.accent),
+              )
+            }
+          }
+          HorizontalDivider()
+        }
+
+        Column(
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          BotIntelligence.entries.forEach { tier ->
+            val presentation = tier.presentation()
+            val isSelected = selectedTier == tier
+            val rowContainer =
+              if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+            val primaryContent =
+              if (isSelected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+              } else {
+                MaterialTheme.colorScheme.onSurface
+              }
+            val secondaryContent =
+              if (isSelected) {
+                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              }
+            val iconTint =
+              if (isSelected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+              } else {
+                MaterialTheme.colorScheme.primary
+              }
+
+            Surface(
+              onClick = { onSelect(tier) },
+              shape = RoundedCornerShape(12.dp),
+              color = rowContainer,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.SmartToy,
+                  contentDescription = null,
+                  tint = iconTint,
+                  modifier = Modifier.size(22.dp),
                 )
-                Text(
-                  text = stringResource(presentation.subtitleRes),
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text(
+                    text = stringResource(presentation.labelRes),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = primaryContent,
+                  )
+                  Text(
+                    text = stringResource(presentation.subtitleRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryContent,
+                  )
+                }
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = stringResource(R.string.cd_selected),
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
               }
             }
           }

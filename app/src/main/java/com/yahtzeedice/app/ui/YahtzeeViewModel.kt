@@ -269,8 +269,22 @@ class YahtzeeViewModel(
           SetupPlayers.unanimousBotIntelligence(restoredSetupPlayers)
         lastPersistedSettings = persisted.settings
         lastPersistedSession = session.copy(lastPlayers = initialPlayers)
+        var shouldPersistRestoredSync = false
         synchronized(stateLock) {
-          latestSession = session.copy(lastPlayers = initialPlayers)
+          val syncedSetupPlayers =
+            syncSetupProfileNames(restoredSetupPlayers, _uiState.value.allProfiles)
+          val setupSyncedChanged = syncedSetupPlayers != restoredSetupPlayers
+          val syncedSession =
+            if (setupSyncedChanged && restoredIsSetupOpen) {
+              shouldPersistRestoredSync = true
+              session.copy(
+                lastPlayers = initialPlayers,
+                draftSetupPlayers = syncedSetupPlayers,
+              )
+            } else {
+              session.copy(lastPlayers = initialPlayers)
+            }
+          latestSession = syncedSession
           currentGameId = session.gameId
           currentOrderRandomized = session.orderRandomized
           botProfiles = resolvedProfiles
@@ -282,7 +296,7 @@ class YahtzeeViewModel(
             YahtzeeUiState(
               isLoaded = true,
               game = restoredGame,
-              setupPlayers = restoredSetupPlayers,
+              setupPlayers = syncedSetupPlayers,
               orderRandomized = true,
               activeProfiles = _uiState.value.activeProfiles,
               allProfiles = _uiState.value.allProfiles,
@@ -296,18 +310,40 @@ class YahtzeeViewModel(
             )
           botTurnRunner.sync()
         }
+        if (shouldPersistRestoredSync) {
+          persistSession()
+        }
       }
     }
     repository?.let { repo ->
       viewModelScope.launch {
         repo.observeAllProfiles(includeArchived = true).collect { all ->
           val active = all.filterNot { it.isArchived }
-          synchronized(stateLock) {
-            _uiState.value =
-              _uiState.value.copy(
-                activeProfiles = active,
-                allProfiles = all,
-              )
+          val sessionChanged =
+            synchronized(stateLock) {
+              val current = _uiState.value
+              val refreshedSetup = syncSetupProfileNames(current.setupPlayers, all)
+              val setupChanged = refreshedSetup != current.setupPlayers
+              _uiState.value =
+                current.copy(
+                  activeProfiles = active,
+                  allProfiles = all,
+                  setupPlayers = if (setupChanged) refreshedSetup else current.setupPlayers,
+                )
+              val baseSession = latestSession
+              if (setupChanged && current.game.phase == GamePhase.SETUP && baseSession != null) {
+                latestSession =
+                  baseSession.copy(
+                    isSetupOpen = true,
+                    draftSetupPlayers = refreshedSetup,
+                  )
+                true
+              } else {
+                false
+              }
+            }
+          if (sessionChanged) {
+            persistSession()
           }
         }
       }
@@ -495,6 +531,120 @@ class YahtzeeViewModel(
       result.onSuccess { created -> addSetupProfile(created) }
       onResult?.invoke(result)
     }
+  }
+
+  fun replaceSetupPlayerWithProfile(index: Int, profile: PlayerProfileRecord): Boolean {
+    if (profile.playerKind != PlayerKind.HUMAN || profile.isArchived) return false
+    var replaced = false
+    val sessionChanged =
+      synchronized(stateLock) {
+        val current = _uiState.value
+        val result = replaceSetupPlayerWithProfileLocked(current, index, profile)
+        replaced = result.first
+        result.second
+      }
+    if (sessionChanged) {
+      persistSession()
+    }
+    return replaced
+  }
+
+  fun createAndReplaceSetupPlayerWithProfile(
+    index: Int,
+    name: String,
+    colorIndex: Int? = null,
+    onResult: ((Result<PlayerProfileRecord>, Int?) -> Unit)? = null,
+  ) {
+    val repo = repository ?: return
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    val expectedTarget = synchronized(stateLock) { _uiState.value.setupPlayers.getOrNull(index) }
+    if (expectedTarget == null || expectedTarget.isBot || expectedTarget.profileId != null) return
+    viewModelScope.launch {
+      val result = runCatching {
+        val resolvedColor =
+          colorIndex ?: Math.floorMod(expectedTarget.colorIndex, SetupPlayers.COLOR_SLOT_COUNT)
+        repo.createHumanProfile(trimmed, resolvedColor)
+      }
+      var replacedIndex: Int? = null
+      var sessionChanged = false
+      result.onSuccess { created ->
+        synchronized(stateLock) {
+          val current = _uiState.value
+          val targetIndex =
+            when {
+              current.setupPlayers.getOrNull(index) == expectedTarget -> index
+              else ->
+                current.setupPlayers.indexOfFirst {
+                  !it.isBot &&
+                    it.profileId == null &&
+                    it.name == expectedTarget.name &&
+                    it.colorIndex == expectedTarget.colorIndex
+                }
+            }
+          if (targetIndex >= 0) {
+            val (replaced, changed) =
+              replaceSetupPlayerWithProfileLocked(current, targetIndex, created)
+            if (replaced) {
+              replacedIndex = targetIndex
+            }
+            sessionChanged = changed
+          }
+        }
+      }
+      if (sessionChanged) {
+        persistSession()
+      }
+      onResult?.invoke(result, replacedIndex)
+    }
+  }
+
+  private fun replaceSetupPlayerWithProfileLocked(
+    current: YahtzeeUiState,
+    index: Int,
+    profile: PlayerProfileRecord,
+  ): Pair<Boolean, Boolean> {
+    if (current.game.phase != GamePhase.SETUP) return false to false
+    val target = current.setupPlayers.getOrNull(index) ?: return false to false
+    if (target.isBot) return false to false
+    if (
+      current.setupPlayers.indices.any {
+        it != index &&
+          !current.setupPlayers[it].isBot &&
+          current.setupPlayers[it].profileId == profile.id
+      }
+    ) {
+      return false to false
+    }
+    val otherUsedColors =
+      current.setupPlayers
+        .filterIndexed { i, _ -> i != index }
+        .map { Math.floorMod(it.colorIndex, SetupPlayers.COLOR_SLOT_COUNT) }
+        .toSet()
+    val preferred = profile.colorIndex?.let { Math.floorMod(it, SetupPlayers.COLOR_SLOT_COUNT) }
+    val targetColor = Math.floorMod(target.colorIndex, SetupPlayers.COLOR_SLOT_COUNT)
+    val resolvedColor =
+      when {
+        preferred != null && preferred !in otherUsedColors -> preferred
+        targetColor !in otherUsedColors -> targetColor
+        else -> nextUnusedColorSlot(current.setupPlayers.filterIndexed { i, _ -> i != index })
+      }
+    val updated =
+      SetupPlayers.replaceWithProfile(
+        players = current.setupPlayers,
+        index = index,
+        name = profile.displayName,
+        profileId = profile.id,
+        colorIndex = resolvedColor,
+      )
+    if (updated == current.setupPlayers) return false to false
+    val sessionChanged =
+      applySetupPlayersLocked(
+        current = current,
+        updated = updated,
+        defaultBotIntelligence = current.defaultBotIntelligence,
+      )
+    return true to sessionChanged
   }
 
   fun addSetupBot(intelligence: BotIntelligence) {
@@ -700,10 +850,11 @@ class YahtzeeViewModel(
       val baseCells =
         pending?.takeIf { it.flushStartGameOnPause }?.startLastScoredCells
           ?: current.lastScoredCells
-      val roster =
+      val rawRoster =
         baseGame.players.map(PlayerScorecard::toSetupPlayer).ifEmpty {
           current.setupPlayers.ifEmpty { SetupPlayers.DEFAULT_PLAYERS }
         }
+      val roster = syncSetupProfileNames(rawRoster, current.allProfiles)
       val initialDefault = SetupPlayers.unanimousBotIntelligence(roster)
       lastAddedBotIndex = null
       hasAddedBotInSetup = false
@@ -1349,6 +1500,33 @@ class YahtzeeViewModel(
       }
     }
   }
+}
+
+private fun syncSetupProfileNames(
+  players: List<SetupPlayer>,
+  allProfiles: List<PlayerProfileRecord>,
+): List<SetupPlayer> {
+  if (allProfiles.isEmpty() || players.none { !it.isBot && it.profileId != null }) {
+    return players
+  }
+  val profilesById = allProfiles.filter { it.playerKind == PlayerKind.HUMAN }.associateBy { it.id }
+  var changed = false
+  val updated = players.map { player ->
+    val profileId = player.profileId
+    val profile = if (!player.isBot && profileId != null) profilesById[profileId] else null
+    if (profile != null) {
+      val syncedName = profile.displayName.take(SetupPlayers.MAX_PLAYER_NAME_LENGTH)
+      if (syncedName != player.name) {
+        changed = true
+        player.copy(name = syncedName)
+      } else {
+        player
+      }
+    } else {
+      player
+    }
+  }
+  return if (changed) updated else players
 }
 
 private fun nextUnusedColorSlot(players: List<SetupPlayer>): Int {

@@ -14,8 +14,12 @@ object SetupPlayers {
       ),
     )
 
+  private val DEFAULT_HUMAN_NAME_REGEX = Regex("^Player [1-9]\\d*$")
+
   fun defaultName(type: PlayerType, number: Int): String =
     "${if (type.isBot) "Bot" else "Player"} $number"
+
+  fun isDefaultHumanName(name: String): Boolean = DEFAULT_HUMAN_NAME_REGEX.matches(name.trim())
 
   fun canAdd(players: List<SetupPlayer>): Boolean = players.size < YahtzeeRules.MAX_PLAYERS
 
@@ -34,10 +38,37 @@ object SetupPlayers {
 
   fun updateName(players: List<SetupPlayer>, index: Int, name: String): List<SetupPlayer> {
     if (index !in players.indices) return players
-    if (players[index].isBot) return players
+    if (players[index].isBot || players[index].profileId != null) return players
     val clamped = name.take(MAX_PLAYER_NAME_LENGTH)
     if (players[index].name == clamped) return players
     return players.toMutableList().apply { this[index] = this[index].copy(name = clamped) }
+  }
+
+  fun replaceWithProfile(
+    players: List<SetupPlayer>,
+    index: Int,
+    name: String,
+    profileId: Long,
+    colorIndex: Int,
+  ): List<SetupPlayer> {
+    if (index !in players.indices) return players
+    val current = players[index]
+    if (current.isBot) return players
+    if (
+      players.indices.any {
+        it != index && !players[it].isBot && players[it].profileId == profileId
+      }
+    ) {
+      return players
+    }
+    val next =
+      current.copy(
+        name = name.take(MAX_PLAYER_NAME_LENGTH),
+        colorIndex = Math.floorMod(colorIndex, COLOR_SLOT_COUNT),
+        profileId = profileId,
+      )
+    if (current == next) return players
+    return players.toMutableList().apply { this[index] = next }
   }
 
   fun addHuman(players: List<SetupPlayer>): List<SetupPlayer> = addPlayer(players, PlayerType.Human)

@@ -217,6 +217,90 @@ class YahtzeeViewModelMatchupsTest {
   }
 
   @Test
+  fun profileRenameWhilePlayingSyncsWhenOpeningNewGameSetup() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val persistence = FakeGamePersistence()
+    val alice = repo.createHumanProfile("Alice", colorIndex = 2)
+    val viewModel = YahtzeeViewModel(persistence = persistence, repository = repo)
+    advanceUntilIdle()
+
+    viewModel.replaceSetupPlayerWithProfile(0, alice) shouldBe true
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
+
+    // StatsScreen is only reachable while PLAYING or GAME_OVER.
+    repo.updateProfile(alice.id, "Alicia", colorIndex = 2)
+    advanceUntilIdle()
+
+    viewModel.openNewGameSetup()
+    advanceUntilIdle()
+
+    viewModel.uiState.value.setupPlayers.single().name shouldBe "Alicia"
+    viewModel.uiState.value.setupPlayers.single().profileId shouldBe alice.id
+    persistence.savedSessions.last().draftSetupPlayers?.single()?.name shouldBe "Alicia"
+  }
+
+  @Test
+  fun profileRenameLiveSyncsIntoSetupPlayers() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val persistence = FakeGamePersistence()
+    val alice = repo.createHumanProfile("Alice", colorIndex = 2)
+    val viewModel = YahtzeeViewModel(persistence = persistence, repository = repo)
+    advanceUntilIdle()
+
+    viewModel.replaceSetupPlayerWithProfile(0, alice) shouldBe true
+    viewModel.uiState.value.setupPlayers.single().name shouldBe "Alice"
+
+    repo.updateProfile(alice.id, "Alicia", colorIndex = 2)
+    advanceUntilIdle()
+
+    viewModel.uiState.value.setupPlayers.single().name shouldBe "Alicia"
+    viewModel.uiState.value.setupPlayers.single().profileId shouldBe alice.id
+    persistence.savedSessions.last().draftSetupPlayers?.single()?.name shouldBe "Alicia"
+  }
+
+  @Test
+  fun replaceSetupPlayerWithProfileConvertsInPlaceAndRejectsDuplicates() = runTest {
+    val repo = FakeYahtzeeRepository()
+    val alice = repo.createHumanProfile("Alice", colorIndex = 2)
+    val bob = repo.createHumanProfile("Bob", colorIndex = 3)
+    val viewModel = YahtzeeViewModel(persistence = FakeGamePersistence(), repository = repo)
+    advanceUntilIdle()
+
+    viewModel.addSetupBot(BotIntelligence.EXPERT)
+    viewModel.addSetupHuman()
+    // Roster: [Player 1, Bot 1, Player 2]
+    viewModel.replaceSetupPlayerWithProfile(0, alice) shouldBe true
+    viewModel.replaceSetupPlayerWithProfile(2, alice) shouldBe false
+    viewModel.replaceSetupPlayerWithProfile(1, bob) shouldBe false
+
+    var createdIndex: Int? = null
+    var createdProfileId: Long? = null
+    viewModel.createAndReplaceSetupPlayerWithProfile(2, "Cara", colorIndex = 4) { result, idx ->
+      result.isSuccess shouldBe true
+      createdProfileId = result.getOrNull()?.id
+      createdIndex = idx
+    }
+    advanceUntilIdle()
+
+    val setup = viewModel.uiState.value.setupPlayers
+    createdIndex shouldBe 2
+    setup[0].name shouldBe "Alice"
+    setup[0].profileId shouldBe alice.id
+    setup[1].isBot shouldBe true
+    setup[2].name shouldBe "Cara"
+    setup[2].profileId shouldBe createdProfileId
+    setup[2].colorIndex shouldBe 4
+
+    // Rejects replacement once a game is no longer in SETUP.
+    viewModel.startGameFromSetup()
+    advanceUntilIdle()
+    viewModel.uiState.value.game.phase shouldBe GamePhase.PLAYING
+    viewModel.replaceSetupPlayerWithProfile(0, bob) shouldBe false
+  }
+
+  @Test
   fun finishThenImmediateUndoLeavesNoZombieGame() = runTest {
     val repo = FakeYahtzeeRepository()
     val alice = repo.createHumanProfile("Alice", colorIndex = 0)
@@ -316,7 +400,16 @@ private class FakeYahtzeeRepository : YahtzeeRepository {
     return created
   }
 
-  override suspend fun updateProfile(id: Long, name: String, colorIndex: Int?) = Unit
+  override suspend fun updateProfile(id: Long, name: String, colorIndex: Int?) {
+    profilesFlow.value =
+      profilesFlow.value.map { profile ->
+        if (profile.id == id) {
+          profile.copy(displayName = name.trim(), colorIndex = colorIndex)
+        } else {
+          profile
+        }
+      }
+  }
 
   override suspend fun deleteOrArchiveProfile(id: Long): DeleteProfileResult =
     DeleteProfileResult.Deleted
