@@ -39,11 +39,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.yahtzeedice.app.data.AppSettings
+import com.yahtzeedice.app.data.BotPlayByPlayEntry
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.GamePhase
 import com.yahtzeedice.app.engine.YahtzeeCategory
 import com.yahtzeedice.app.engine.YahtzeeGameState
 import com.yahtzeedice.app.ui.bot.BotStatusCard
+import com.yahtzeedice.app.ui.bot.PlayByPlayBottomSheet
 import com.yahtzeedice.app.ui.dice.DiceTrayCard
 import com.yahtzeedice.app.ui.help.ScoringHelpBottomSheet
 import com.yahtzeedice.app.ui.help.ScoringHelpTarget
@@ -190,6 +192,7 @@ fun GameScreen(
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
   botStatusText: String? = null,
+  botPlayByPlay: List<BotPlayByPlayEntry> = emptyList(),
   instantBotVisualState: InstantBotVisualState = InstantBotVisualState.NONE,
   onRollAnimationSettled: (Int) -> Unit = {},
   onHelpSheetVisibleChanged: (Boolean) -> Unit = {},
@@ -208,10 +211,12 @@ fun GameScreen(
     rememberSaveable(stateSaver = ScoringHelpTargetSaver) {
       mutableStateOf<ScoringHelpTarget?>(null)
     }
+  var isPlayByPlaySheetOpen by rememberSaveable { mutableStateOf(false) }
   var savedBorderTraceProgress by rememberSaveable { mutableFloatStateOf(0f) }
   val latestOnHelpSheetVisibleChanged by rememberUpdatedState(onHelpSheetVisibleChanged)
-  LaunchedEffect(helpSheetTarget != null) {
-    latestOnHelpSheetVisibleChanged(helpSheetTarget != null)
+  val isAnySheetOpen = helpSheetTarget != null || isPlayByPlaySheetOpen
+  LaunchedEffect(isAnySheetOpen) {
+    latestOnHelpSheetVisibleChanged(isAnySheetOpen)
   }
   DisposableEffect(Unit) { onDispose { latestOnHelpSheetVisibleChanged(false) } }
 
@@ -298,6 +303,7 @@ fun GameScreen(
         },
         onNewGameClick = onNewGameClick,
         onStatsClick = onStatsClick,
+        onPlayByPlayClick = { isPlayByPlaySheetOpen = true },
         onHelpClick = onHelpClick,
         onSettingsClick = onSettingsClick,
       )
@@ -403,6 +409,15 @@ fun GameScreen(
       target = target,
       hideStatusBar = hideStatusBar,
       onDismiss = { helpSheetTarget = null },
+    )
+  }
+
+  if (isPlayByPlaySheetOpen) {
+    PlayByPlayBottomSheet(
+      entries = botPlayByPlay,
+      players = game.players,
+      hideStatusBar = hideStatusBar,
+      onDismiss = { isPlayByPlaySheetOpen = false },
     )
   }
 }

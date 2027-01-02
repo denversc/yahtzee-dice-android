@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
@@ -83,6 +84,7 @@ internal fun GameTopBar(
   onUndo: () -> Unit,
   onNewGameClick: () -> Unit,
   onStatsClick: () -> Unit,
+  onPlayByPlayClick: () -> Unit = {},
   onHelpClick: () -> Unit,
   onSettingsClick: () -> Unit,
   playerAccentPalette: PlayerAccentPalette? = null,
@@ -173,6 +175,19 @@ internal fun GameTopBar(
           onClick = {
             menuExpanded = false
             onStatsClick()
+          },
+        )
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.menu_play_by_play)) },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.History,
+              contentDescription = null,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onPlayByPlayClick()
           },
         )
         DropdownMenuItem(

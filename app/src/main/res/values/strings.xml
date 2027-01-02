@@ -73,7 +73,17 @@
   <string name="menu_undo_last_score">Undo Last Score</string>
   <string name="menu_new_game">New Game</string>
   <string name="menu_how_to_score">How to Score</string>
+  <string name="menu_play_by_play">Play-by-play</string>
   <string name="menu_stats">Stats</string>
+  <string name="play_by_play_title">Play-by-play</string>
+  <string name="play_by_play_empty_title">No bot turns yet</string>
+  <string name="play_by_play_empty_subtitle">Bot commentary and scores will appear here after bots take their turns.</string>
+  <string name="play_by_play_round">Round %1$d</string>
+  <string name="play_by_play_roll_short">R%1$d</string>
+  <string name="play_by_play_scored_label">Scored %1$s</string>
+  <string name="play_by_play_points">%1$d pts</string>
+  <string name="play_by_play_die_cd">Die %1$d</string>
+  <string name="play_by_play_die_held_cd">Die %1$d, held</string>
   <string name="action_stats">Stats</string>
   <string name="stats_title">Stats</string>
   <string name="stats_tab_matchups">Matchups</string>
