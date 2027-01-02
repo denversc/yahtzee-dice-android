@@ -123,4 +123,100 @@ class BotPlayByPlayCodecTest {
         ),
       )
   }
+
+  @Test
+  fun skipsOnlyBrokenItemInArrayAndDeduplicatesAndValidatesRanges() {
+    val raw =
+      """
+      {
+        "game_id": "pbp-hardened",
+        "bot_play_by_play": [
+          {
+            "player_index": 1,
+            "bot_intelligence": "BEGINNER",
+            "round_number": 1,
+            "scored_category": "ONES",
+            "scored_points": 3
+          },
+          {
+            "player_index": -1,
+            "player_name": "Neg Player",
+            "bot_intelligence": "BEGINNER",
+            "round_number": 1,
+            "rolls": [],
+            "scored_category": "ONES",
+            "scored_points": 3
+          },
+          {
+            "player_index": 1,
+            "player_name": "Zero Round",
+            "bot_intelligence": "BEGINNER",
+            "round_number": 0,
+            "rolls": [],
+            "scored_category": "ONES",
+            "scored_points": 3
+          },
+          {
+            "player_index": 1,
+            "player_name": "Valid Bot",
+            "bot_intelligence": "BEGINNER",
+            "round_number": 1,
+            "rolls": [
+              {
+                "roll_number": 4,
+                "dice": [1, 2, 3, 4, 5],
+                "held": [false, false, false, false, false],
+                "message": "Invalid roll number"
+              },
+              {
+                "roll_number": 1,
+                "dice": [1, 2, 7, 4, 5],
+                "held": [false, false, false, false, false],
+                "message": "Invalid die value"
+              },
+              {
+                "roll_number": 1,
+                "dice": [6, 6, 6, 2, 3],
+                "held": [true, true, true, false, false],
+                "message": "Keeping sixes."
+              }
+            ],
+            "scored_category": "SIXES",
+            "scored_points": 18
+          },
+          {
+            "player_index": 1,
+            "player_name": "Duplicate Valid Bot",
+            "bot_intelligence": "BEGINNER",
+            "round_number": 1,
+            "rolls": [],
+            "scored_category": "SIXES",
+            "scored_points": 12
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val decoded = GameStateCodec.decodeSession(raw)
+    decoded.botPlayByPlay shouldBe
+      listOf(
+        BotPlayByPlayEntry(
+          playerIndex = 1,
+          playerName = "Valid Bot",
+          botIntelligence = BotIntelligence.BEGINNER,
+          roundNumber = 1,
+          rolls =
+            listOf(
+              BotPlayByPlayRoll(
+                rollNumber = 1,
+                dice = listOf(6, 6, 6, 2, 3),
+                held = listOf(true, true, true, false, false),
+                message = "Keeping sixes.",
+              ),
+            ),
+          scoredCategory = YahtzeeCategory.SIXES,
+          scoredPoints = 18,
+        ),
+      )
+  }
 }

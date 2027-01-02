@@ -18,6 +18,7 @@ import kotlin.enums.enumEntries
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -309,15 +310,25 @@ object GameStateCodec {
     )
 
   private fun decodeBotPlayByPlay(element: JsonElement?): List<BotPlayByPlayEntry> {
-    val entries = decodeElementOrNull<List<BotPlayByPlayEntryDto>>(element) ?: return emptyList()
-    return entries.mapNotNull { entry ->
-      val intelligence = enumValueOrNull<BotIntelligence>(entry.botIntelligence) ?: return@mapNotNull null
-      val category = enumValueOrNull<YahtzeeCategory>(entry.scoredCategory) ?: return@mapNotNull null
+    val array = element as? JsonArray ?: return emptyList()
+    val seen = mutableSetOf<Triple<Int, Int, YahtzeeCategory>>()
+    return array.mapNotNull { item ->
+      val entry = decodeElementOrNull<BotPlayByPlayEntryDto>(item) ?: return@mapNotNull null
+      if (entry.playerIndex < 0 || entry.roundNumber < 1) return@mapNotNull null
+      val intelligence =
+        enumValueOrNull<BotIntelligence>(entry.botIntelligence) ?: return@mapNotNull null
+      val category =
+        enumValueOrNull<YahtzeeCategory>(entry.scoredCategory) ?: return@mapNotNull null
+      if (!seen.add(Triple(entry.roundNumber, entry.playerIndex, category))) {
+        return@mapNotNull null
+      }
       val rolls =
         entry.rolls.mapNotNull { roll ->
+          if (roll.rollNumber !in 1..YahtzeeRules.MAX_ROLLS_PER_TURN) return@mapNotNull null
           if (roll.dice.size != YahtzeeRules.DICE_COUNT || roll.held.size != YahtzeeRules.DICE_COUNT) {
             return@mapNotNull null
           }
+          if (roll.dice.any { it !in 1..6 }) return@mapNotNull null
           if (roll.message.isBlank()) return@mapNotNull null
           BotPlayByPlayRoll(
             rollNumber = roll.rollNumber,
