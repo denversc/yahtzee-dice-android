@@ -299,6 +299,8 @@ class YahtzeeViewModel(
           lastAddedBotIndex = null
           hasAddedBotInSetup = false
           consumedBotTurnSheenSequence = 0
+          pendingBotRolls.clear()
+          botLogCommentary.clear()
           _settledRollSequence.value = session.state.rollSequence
           _uiState.value =
             YahtzeeUiState(
@@ -414,6 +416,10 @@ class YahtzeeViewModel(
             !nextSettings.bots.commentaryEnabled || !nextSettings.bots.animateTurns
           if (clearCommentary) {
             botCommentary.clear()
+          }
+          if (!nextSettings.bots.animateTurns) {
+            pendingBotRolls.clear()
+            botLogCommentary.clear()
           }
           if (nextSettings.bots.animateTurns && !current.settings.bots.animateTurns) {
             shouldPersistSession = abortPendingInstantBatchLocked(clearBlankBoard = true)
@@ -1350,6 +1356,8 @@ class YahtzeeViewModel(
             current.game.phase == GamePhase.GAME_OVER
         val isNewGameOver =
           next.phase == GamePhase.GAME_OVER && (pending?.isNewSession == true || !wasGameOver)
+        pendingBotRolls.clear()
+        botLogCommentary.clear()
         _uiState.value =
           current.copy(
             game = next,

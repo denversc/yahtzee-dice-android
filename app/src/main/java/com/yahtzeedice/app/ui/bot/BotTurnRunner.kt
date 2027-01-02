@@ -223,7 +223,7 @@ internal class BotTurnRunner(
   }
 
   private suspend fun runInstantBotTurns(currentJob: Job?) {
-    val snapshot =
+    val pair =
       synchronized(stateLock) {
         if (
           botRunnerJob !== currentJob ||
@@ -232,10 +232,15 @@ internal class BotTurnRunner(
         ) {
           return
         }
-        host.captureInstantBatchSnapshotLocked() ?: return
+        val snapshot = host.captureInstantBatchSnapshotLocked() ?: return
+        snapshot to Random(commentaryRandom.nextLong())
       }
+    val (snapshot, instantCommentaryRandom) = pair
 
-    val result = withContext(decisionDispatcher) { simulateInstantBotTurns(snapshot) }
+    val result =
+      withContext(decisionDispatcher) {
+        simulateInstantBotTurns(snapshot, instantCommentaryRandom)
+      }
     host.commitInstantBatch(
       expectedStartGame = snapshot.game,
       result = result,
@@ -245,13 +250,15 @@ internal class BotTurnRunner(
 
   private suspend fun simulateInstantBotTurns(
     snapshot: InstantBotBatchSnapshot,
+    instantCommentaryRandom: Random,
   ): InstantBotBatchResult {
     var game = snapshot.game
     var lastScoredCells = snapshot.lastScoredCells
     var botScoredCount = 0
     val playByPlay = mutableListOf<BotPlayByPlayEntry>()
     val currentTurnRolls = mutableListOf<BotPlayByPlayRoll>()
-    val commentaryState = BotCommentaryState(formatter = intentFormatter, random = commentaryRandom)
+    val commentaryState =
+      BotCommentaryState(formatter = intentFormatter, random = instantCommentaryRandom)
 
     while (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
       currentCoroutineContext().ensureActive()
