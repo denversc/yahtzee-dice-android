@@ -5,6 +5,8 @@ import com.yahtzeedice.app.bot.BotDecisionPacing
 import com.yahtzeedice.app.bot.BotIntent
 import com.yahtzeedice.app.bot.BotProfile
 import com.yahtzeedice.app.bot.BotStrategyResolver
+import com.yahtzeedice.app.data.BotPlayByPlayEntry
+import com.yahtzeedice.app.data.BotPlayByPlayRoll
 import com.yahtzeedice.app.data.LastScoredCell
 import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.GamePhase
@@ -47,6 +49,7 @@ internal data class InstantBotBatchResult(
   val game: YahtzeeGameState,
   val lastScoredCells: List<LastScoredCell>,
   val botScoredCount: Int,
+  val newPlayByPlay: List<BotPlayByPlayEntry> = emptyList(),
 )
 
 /**
@@ -64,6 +67,7 @@ internal class BotTurnRunner(
   private val decisionRandom: Random,
   private val nextDie: () -> Int,
   private val host: Host,
+  private val intentFormatter: BotIntentFormatter = CuratedBotIntentFormatter,
 ) {
   internal interface Host {
     fun shouldRunBotsLocked(): Boolean
@@ -78,7 +82,7 @@ internal class BotTurnRunner(
       isCurrentJobLocked: () -> Boolean,
     ): Boolean
 
-    fun publishBotIntent(intent: BotIntent?)
+    fun publishBotIntent(intent: BotIntent?, heldForLog: List<Boolean>? = null)
 
     fun roll(): YahtzeeGameState?
 
@@ -167,7 +171,10 @@ internal class BotTurnRunner(
           is BotDecision.Score -> {
             val suspenseDelayMs = currentSuspenseDelayMs(decision.pacing)
             if (decision.intent != null) {
-              host.publishBotIntent(decision.intent)
+              host.publishBotIntent(
+                decision.intent,
+                heldForLog = List(YahtzeeRules.DICE_COUNT) { false },
+              )
             } else if (suspenseDelayMs > 0L) {
               host.publishBotIntent(null)
             }
@@ -178,7 +185,7 @@ internal class BotTurnRunner(
             completedBotTurnInLoop = true
           }
           is BotDecision.HoldAndRoll -> {
-            host.publishBotIntent(decision.intent)
+            host.publishBotIntent(decision.intent, heldForLog = decision.targetHeld)
             val unholdIndices =
               (0 until YahtzeeRules.DICE_COUNT).filter {
                 snapshot.game.held[it] && !decision.targetHeld[it]
@@ -241,6 +248,9 @@ internal class BotTurnRunner(
     var game = snapshot.game
     var lastScoredCells = snapshot.lastScoredCells
     var botScoredCount = 0
+    val playByPlay = mutableListOf<BotPlayByPlayEntry>()
+    val currentTurnRolls = mutableListOf<BotPlayByPlayRoll>()
+    val commentaryState = BotCommentaryState(formatter = intentFormatter, random = decisionRandom)
 
     while (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
       currentCoroutineContext().ensureActive()
@@ -251,18 +261,66 @@ internal class BotTurnRunner(
         continue
       }
 
-      val tier = game.currentPlayer?.botIntelligence ?: break
-      val strategy = strategyResolver.resolve(tier, snapshot.botProfiles[game.currentPlayerIndex])
+      val playerIndex = game.currentPlayerIndex
+      val player = game.currentPlayer ?: break
+      val tier = player.botIntelligence ?: break
+      val strategy = strategyResolver.resolve(tier, snapshot.botProfiles[playerIndex])
       when (val decision = strategy.decide(game, decisionRandom)) {
         is BotDecision.Score -> {
+          val scoreMessage =
+            commentaryState.publish(
+              intent = decision.intent,
+              commentaryEnabled = true,
+              currentStatusText = null,
+            )
+          if (scoreMessage != null) {
+            currentTurnRolls.add(
+              BotPlayByPlayRoll(
+                rollNumber = game.rollCount,
+                dice = game.dice,
+                held = List(YahtzeeRules.DICE_COUNT) { false },
+                message = scoreMessage,
+              ),
+            )
+          }
           val scored = YahtzeeRules.scoreCategory(game, decision.category)
           if (scored == game) break
+          val scoredPoints = scored.players.getOrNull(playerIndex)?.scores?.get(decision.category) ?: 0
+          playByPlay.add(
+            BotPlayByPlayEntry(
+              playerIndex = playerIndex,
+              playerName = player.name,
+              botIntelligence = tier,
+              roundNumber = player.scores.size + 1,
+              rolls = currentTurnRolls.toList(),
+              scoredCategory = decision.category,
+              scoredPoints = scoredPoints,
+            ),
+          )
+          currentTurnRolls.clear()
+          commentaryState.clear()
           lastScoredCells =
             nextLastScoredCellsAfterScore(game, scored, lastScoredCells, decision.category)
           botScoredCount++
           game = scored
         }
         is BotDecision.HoldAndRoll -> {
+          val holdMessage =
+            commentaryState.publish(
+              intent = decision.intent,
+              commentaryEnabled = true,
+              currentStatusText = null,
+            )
+          if (holdMessage != null) {
+            currentTurnRolls.add(
+              BotPlayByPlayRoll(
+                rollNumber = game.rollCount,
+                dice = game.dice,
+                held = decision.targetHeld,
+                message = holdMessage,
+              ),
+            )
+          }
           val heldGame = applyTargetHeld(game, decision.targetHeld)
           val rolled = YahtzeeRules.roll(heldGame, nextDie = nextDie)
           if (rolled == heldGame) break
@@ -275,6 +333,7 @@ internal class BotTurnRunner(
       game = game,
       lastScoredCells = lastScoredCells,
       botScoredCount = botScoredCount,
+      newPlayByPlay = playByPlay,
     )
   }
 

@@ -1,6 +1,7 @@
 package com.yahtzeedice.app.data
 
 import com.yahtzeedice.app.bot.BotProfile
+import com.yahtzeedice.app.engine.BotIntelligence
 import com.yahtzeedice.app.engine.SetupPlayer
 import com.yahtzeedice.app.engine.SetupPlayers
 import com.yahtzeedice.app.engine.YahtzeeCategory
@@ -54,6 +55,23 @@ data class LastScoredCell(
   val category: YahtzeeCategory,
 )
 
+data class BotPlayByPlayRoll(
+  val rollNumber: Int,
+  val dice: List<Int>,
+  val held: List<Boolean>,
+  val message: String,
+)
+
+data class BotPlayByPlayEntry(
+  val playerIndex: Int,
+  val playerName: String,
+  val botIntelligence: BotIntelligence,
+  val roundNumber: Int,
+  val rolls: List<BotPlayByPlayRoll> = emptyList(),
+  val scoredCategory: YahtzeeCategory,
+  val scoredPoints: Int,
+)
+
 data class GameSession(
   val gameId: String = UUID.randomUUID().toString(),
   val orderRandomized: Boolean = false,
@@ -61,6 +79,7 @@ data class GameSession(
   val lastScoredCells: List<LastScoredCell> = emptyList(),
   val lastPlayers: List<SetupPlayer> = SetupPlayers.DEFAULT_PLAYERS,
   val botProfiles: Map<Int, BotProfile> = emptyMap(),
+  val botPlayByPlay: List<BotPlayByPlayEntry> = emptyList(),
   val isSetupOpen: Boolean = false,
   val draftSetupPlayers: List<SetupPlayer>? = null,
 )

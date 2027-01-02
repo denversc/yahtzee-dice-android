@@ -64,6 +64,12 @@ object GameStateCodec {
           },
         isSetupOpen = session.isSetupOpen,
         draftSetupPlayers = session.draftSetupPlayers?.map { it.toDto() },
+        botPlayByPlay =
+          if (session.botPlayByPlay.isEmpty()) {
+            null
+          } else {
+            json.encodeToJsonElement(session.botPlayByPlay.map { it.toDto() })
+          },
       ),
     )
 
@@ -76,6 +82,7 @@ object GameStateCodec {
     val lastScoredCells = decodeLastScoredCells(dto.lastScoredCells, state)
     val lastPlayers = decodeLastPlayers(dto.lastPlayers)
     val botProfiles = decodeBotProfiles(dto.botProfiles, state)
+    val botPlayByPlay = decodeBotPlayByPlay(dto.botPlayByPlay)
     return GameSession(
       gameId = dto.gameId,
       orderRandomized = dto.orderRandomized,
@@ -83,6 +90,7 @@ object GameStateCodec {
       lastScoredCells = lastScoredCells,
       lastPlayers = lastPlayers,
       botProfiles = botProfiles,
+      botPlayByPlay = botPlayByPlay,
       isSetupOpen = dto.isSetupOpen,
       draftSetupPlayers = dto.draftSetupPlayers?.let(::decodeDraftSetupPlayers),
     )
@@ -299,6 +307,55 @@ object GameStateCodec {
       playerIndex = playerIndex,
       category = category.name,
     )
+
+  private fun decodeBotPlayByPlay(element: JsonElement?): List<BotPlayByPlayEntry> {
+    val entries = decodeElementOrNull<List<BotPlayByPlayEntryDto>>(element) ?: return emptyList()
+    return entries.mapNotNull { entry ->
+      val intelligence = enumValueOrNull<BotIntelligence>(entry.botIntelligence) ?: return@mapNotNull null
+      val category = enumValueOrNull<YahtzeeCategory>(entry.scoredCategory) ?: return@mapNotNull null
+      val rolls =
+        entry.rolls.mapNotNull { roll ->
+          if (roll.dice.size != YahtzeeRules.DICE_COUNT || roll.held.size != YahtzeeRules.DICE_COUNT) {
+            return@mapNotNull null
+          }
+          if (roll.message.isBlank()) return@mapNotNull null
+          BotPlayByPlayRoll(
+            rollNumber = roll.rollNumber,
+            dice = roll.dice,
+            held = roll.held,
+            message = roll.message,
+          )
+        }
+      BotPlayByPlayEntry(
+        playerIndex = entry.playerIndex,
+        playerName = entry.playerName,
+        botIntelligence = intelligence,
+        roundNumber = entry.roundNumber,
+        rolls = rolls,
+        scoredCategory = category,
+        scoredPoints = entry.scoredPoints,
+      )
+    }
+  }
+
+  private fun BotPlayByPlayEntry.toDto(): BotPlayByPlayEntryDto =
+    BotPlayByPlayEntryDto(
+      playerIndex = playerIndex,
+      playerName = playerName,
+      botIntelligence = botIntelligence.name,
+      roundNumber = roundNumber,
+      rolls =
+        rolls.map { roll ->
+          BotPlayByPlayRollDto(
+            rollNumber = roll.rollNumber,
+            dice = roll.dice,
+            held = roll.held,
+            message = roll.message,
+          )
+        },
+      scoredCategory = scoredCategory.name,
+      scoredPoints = scoredPoints,
+    )
 }
 
 @Serializable
@@ -311,6 +368,7 @@ private data class GameSessionDto(
   @SerialName("bot_profiles") val botProfiles: JsonElement? = null,
   @SerialName("is_setup_open") val isSetupOpen: Boolean = false,
   @SerialName("draft_setup_players") val draftSetupPlayers: List<SetupPlayerDto>? = null,
+  @SerialName("bot_play_by_play") val botPlayByPlay: JsonElement? = null,
 )
 
 @Serializable
@@ -358,4 +416,23 @@ private data class PlayerScorecardDto(
 private data class LastScoredCellDto(
   @SerialName("player_index") val playerIndex: Int,
   @SerialName("category") val category: String,
+)
+
+@Serializable
+private data class BotPlayByPlayRollDto(
+  @SerialName("roll_number") val rollNumber: Int,
+  @SerialName("dice") val dice: List<Int>,
+  @SerialName("held") val held: List<Boolean>,
+  @SerialName("message") val message: String,
+)
+
+@Serializable
+private data class BotPlayByPlayEntryDto(
+  @SerialName("player_index") val playerIndex: Int,
+  @SerialName("player_name") val playerName: String,
+  @SerialName("bot_intelligence") val botIntelligence: String,
+  @SerialName("round_number") val roundNumber: Int,
+  @SerialName("rolls") val rolls: List<BotPlayByPlayRollDto> = emptyList(),
+  @SerialName("scored_category") val scoredCategory: String,
+  @SerialName("scored_points") val scoredPoints: Int,
 )
