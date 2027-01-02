@@ -173,6 +173,7 @@ class YahtzeeViewModel(
       decisionRandom = botDecisionRandom,
       nextDie = nextDie,
       intentFormatter = botIntentFormatter,
+      commentaryRandom = botRandom,
       host =
         object : BotTurnRunner.Host {
           override fun shouldRunBotsLocked(): Boolean = shouldRunBotsLocked(_uiState.value)

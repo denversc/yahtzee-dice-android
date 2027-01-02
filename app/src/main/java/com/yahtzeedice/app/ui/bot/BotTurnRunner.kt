@@ -68,6 +68,7 @@ internal class BotTurnRunner(
   private val nextDie: () -> Int,
   private val host: Host,
   private val intentFormatter: BotIntentFormatter = CuratedBotIntentFormatter,
+  private val commentaryRandom: Random = Random.Default,
 ) {
   internal interface Host {
     fun shouldRunBotsLocked(): Boolean
@@ -250,7 +251,7 @@ internal class BotTurnRunner(
     var botScoredCount = 0
     val playByPlay = mutableListOf<BotPlayByPlayEntry>()
     val currentTurnRolls = mutableListOf<BotPlayByPlayRoll>()
-    val commentaryState = BotCommentaryState(formatter = intentFormatter, random = decisionRandom)
+    val commentaryState = BotCommentaryState(formatter = intentFormatter, random = commentaryRandom)
 
     while (game.phase == GamePhase.PLAYING && game.isCurrentPlayerBot) {
       currentCoroutineContext().ensureActive()
